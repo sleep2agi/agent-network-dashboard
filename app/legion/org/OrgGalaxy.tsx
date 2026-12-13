@@ -526,7 +526,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     requestDraw();
     if (e.type === 'pointercancel' || !d || d.moved) return;
     const { body } = pick(e.clientX, e.clientY);
-    onSelect(body && body.id === selected?.id ? null : body);
+    onSelect(body && body.kind !== 'agent' && body.id === selected?.id ? null : body);
   };
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const { body } = pick(e.clientX, e.clientY);

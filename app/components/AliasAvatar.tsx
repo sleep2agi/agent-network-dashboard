@@ -36,15 +36,17 @@ function isGrokAlias(alias: string) {
 
 interface AliasAvatarProps {
   alias: string;
+  avatarUrl?: string;
   size?: number;
   className?: string;
 }
 
-export function AliasAvatar({ alias, size = 28, className = '' }: AliasAvatarProps) {
+export function AliasAvatar({ alias, avatarUrl, size = 28, className = '' }: AliasAvatarProps) {
   // R24 (Vincent: 头像换血): a custom image (user-set or designed default)
   // wins over every generated style — ONE seam, all 13 avatar surfaces.
   // Shimmer while loading, silent fallback to the pill on error.
-  const url = useAvatarUrl(alias);
+  const fallback = useAvatarUrl(alias);
+  const url = avatarUrl || fallback;
   // 水合一致性（.441）：头像 URL 来自「localStorage / hub 映射 / 清单文件」，
   // 这些都是浏览器侧的东西 —— 服务端拿不到，只能画首字药丸。
   // 若客户端第一次渲染就画插画，React 会判定文本节点不一致（#418）并整段重渲染。

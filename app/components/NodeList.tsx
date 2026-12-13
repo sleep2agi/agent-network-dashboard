@@ -43,6 +43,7 @@ export interface NodeListProps {
    *  table shows, not a second filter chain. Sharing keeps the two
    *  views from disagreeing while filter chips are being toggled. */
   sessions: SessionRow[];
+  onProfile?: (session: SessionRow) => void;
   /** Currently-selected alias (drives visual highlight). Passing null
    *  means nothing selected — the rail still lists everything. */
   selectedAlias: string | null;
@@ -67,6 +68,7 @@ export interface NodeListProps {
 // callback conditionally; each row is its own component so React
 // mounts a fresh hook state per alias.
 interface NodeListRowProps {
+  onProfile?: NodeListProps['onProfile'];
   session: SessionRow;
   height: number;
   selected: boolean;
@@ -75,14 +77,13 @@ interface NodeListRowProps {
   onSelect: (alias: string) => void;
   onContextMenu: (alias: string, e: React.MouseEvent) => void;
 }
-function NodeListRow({ session: s, height, selected, unread, description, onSelect, onContextMenu }: NodeListRowProps) {
+function NodeListRow({ session: s, height, selected, unread, description, onSelect, onProfile, onContextMenu }: NodeListRowProps) {
   const pinned = usePinned(s.alias);
   const muted = useMuted(s.alias);
   const density = useDensity();
   return (
-    <button
+    <div
       key={s.alias}
-      type="button"
       data-node-list-item
       data-node-list-alias={s.alias}
       data-selected={selected ? 'true' : 'false'}
@@ -95,7 +96,6 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
       // empty. See feedback_tolerant_assertion_accepts_noncompliance.
       data-node-pinned={pinned ? 'true' : 'false'}
       data-node-muted={muted ? 'true' : 'false'}
-      onClick={() => onSelect(s.alias)}
       onContextMenu={e => onContextMenu(s.alias, e)}
       // 键盘等价于右键：Shift+F10（Windows 惯例）或菜单键。否则这三项
       //（pin/mute/已读）只能鼠标右键——虽然别处有入口，标准行为仍应支持。
@@ -118,7 +118,8 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
             : 'hover:bg-[var(--bg-elevated)]'
       }`}
     >
-      <div className="relative shrink-0">
+      <button type="button" className="relative shrink-0 rounded-full" aria-label={onProfile ? `查看${s.alias}的名片` : s.alias}
+        onClick={() => onProfile ? onProfile(s) : onSelect(s.alias)}>
         <AliasAvatar alias={s.alias} size={densityAvatarSize(density, 32)} />
         {s.online && (
           <span
@@ -126,8 +127,8 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
             className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 ring-2 ring-[var(--col-list)]"
           />
         )}
-      </div>
-      <div className="flex-1 min-w-0">
+      </button>
+      <button type="button" className="flex-1 min-w-0 text-left" onClick={() => onSelect(s.alias)}>
         <div className="flex items-center justify-between gap-2">
           {/* SPEC §11: alias + optional bell-slash icon at RIGHT of
               alias when muted (12×12, #64748B). NO pin icon — pinned
@@ -191,8 +192,8 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
         <div className="mt-0.5 flex items-center gap-1.5">
           <LastLine alias={s.alias} session={s} />
         </div>
-      </div>
-    </button>
+      </button>
+    </div>
   );
 }
 
@@ -253,7 +254,7 @@ function LastLine({ alias, session }: { alias: string; session: SessionRow }) {
   return <span title={modelTitle} className="text-[11px] text-gray-600">{t('空闲', 'idle')}{modelSuffix}</span>;
 }
 
-export function NodeList({ sessions, selectedAlias, onSelect, search, onSearchChange }: NodeListProps) {
+export function NodeList({ sessions, selectedAlias, onSelect, onProfile, search, onSearchChange }: NodeListProps) {
   const { unreadCount } = useChatUnread();
   const density = useDensity();
   const fontScale = useFontScale();
@@ -443,6 +444,7 @@ export function NodeList({ sessions, selectedAlias, onSelect, search, onSearchCh
               unread={unreadCount(s.alias)}
               description={descriptionByAlias[s.alias] || ''}
               onSelect={onSelect}
+              onProfile={onProfile}
               onContextMenu={(alias, e) => {
                 e.preventDefault();
                 setMenu({ alias, x: e.clientX, y: e.clientY });
