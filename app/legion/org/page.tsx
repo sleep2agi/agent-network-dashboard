@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { EmployeeCard, type Employee } from '../../components/EmployeeCard';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { deptFetcher, legionFetcher, legionReadError, scopedUrl, type DepartmentsResponse, type PeopleResponse } from '../../lib/legion-data';
@@ -126,11 +127,41 @@ export default function LegionOrg3DPage() {
   const readError = legionReadError(people.error, hierarchy.error);
   const statusError = legionReadError(nodes.error, status.error);
   const fatal = readError?.status === 401 ? 'login' : networkReady && !networkId ? 'no-network' : readError ? 'error' : null;
-  const select = (b: OrgBody | null) => setSelection(b ? { network: networkId, id: b.id } : null);
+  const [card,setCard] = useState<{network:string; employee:Employee} | null>(null);
+  const select = (b: OrgBody | null) => {
+    setSelection(b ? { network: networkId, id: b.id } : null);
+    if (b?.kind !== 'agent') return;
+    const path: string[] = [];
+    let dept = scene.depts.find(d => d.id === b.deptId);
+    while (dept && path.length < scene.depts.length) {
+      path.unshift(dept.name);
+      const parent = dept.parentId;
+      dept = scene.depts.find(d => d.id === parent);
+    }
+    setCard({network:networkId,employee:{alias:b.name,node_id:b.agent.node_id,
+      department_id:b.deptId.startsWith('dept:') ? b.deptId.slice(5) : undefined,department_path:path.join(' - ')}});
+  };
   const pick = (b: OrgBody) => { select(b); galaxy.current?.focus(b); };
+  const located = useRef(false);
+  useEffect(() => {
+    if (located.current || !networkId) return;
+    const id = new URLSearchParams(location.search).get('department');
+    const dept = id && scene.depts.find(d => d.id === `dept:${id}`);
+    if (!dept || !galaxy.current) return;
+    const frame = requestAnimationFrame(() => {
+      located.current = true;
+      setSelection({network:networkId,id:dept.id});
+      galaxy.current?.focus(dept);
+    });
+    return () => { cancelAnimationFrame(frame); };
+  }, [networkId,scene]);
   const empty = scene.depts.length === 0 || (scene.totals.people === 0 && scene.totals.agents === 0);
 
   return <div className="flex min-h-screen min-w-0 flex-col bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-5" data-testid="org3d-page">
+    {card?.network === networkId && <EmployeeCard employee={card.employee} onClose={()=>setCard(null)} onDepartment={id=>{
+      const dept = scene.depts.find(d => d.id === `dept:${id}`);
+      if (dept) pick(dept);
+    }}/>}
     <header className="mb-3 flex flex-wrap items-start justify-between gap-3 lg:pr-10">
       <div>
         <h1 className="text-xl font-semibold">军团 · 组织 3D</h1>

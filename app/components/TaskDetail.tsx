@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { relativeAgo } from '../lib/time';
 import useSWR from 'swr';
 import { AliasAvatar } from './AliasAvatar';
+import { EmployeeCard } from './EmployeeCard';
+import { useNetworkId } from '../lib/network-context';
 import { STATUS_CHIP_CLASS as STATUS_CHIP } from '../lib/status';
 
 // Detail pane for the /tasks two-column layout.
@@ -26,6 +28,8 @@ import { STATUS_CHIP_CLASS as STATUS_CHIP } from '../lib/status';
 interface TaskDetailData {
   task_id: string;
   network_id?: string;
+  from_node_id?: string | null;
+  to_node_id?: string | null;
   from_name: string;
   to_name: string;
   status: string;
@@ -123,9 +127,24 @@ export function TaskDetail({
     { refreshInterval: POLL_EVENTS_MS },
   );
   const [retrying, setRetrying] = useState(false);
+  const { networkId } = useNetworkId();
+  const [participant, setParticipant] = useState<string | null>(null);
 
   const task = taskData?.tasks?.[0];
   const events = eventsData?.events || [];
+  const renderParticipant = (side: 'from' | 'to') => {
+    const alias = task?.[`${side}_name`];
+    const id = task?.[`${side}_node_id`];
+    const content = <>{alias && <AliasAvatar alias={alias} size={20} />}<span className="truncate">{alias || '--'}</span></>;
+    if (!alias || !id || !networkId || task?.network_id !== networkId || task.task_id !== taskId) return content;
+    const key = JSON.stringify([networkId, taskId, side, id]);
+    return <>
+      <button type="button" aria-label={`查看${alias}的名片`} aria-haspopup="dialog"
+        className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-1 text-[var(--accent-text)] hover:bg-[var(--hover-tint)]"
+        onClick={() => setParticipant(key)}>{content}</button>
+      {participant === key && <EmployeeCard key={key} employee={{ alias, node_id: id }} onClose={() => setParticipant(null)} />}
+    </>;
+  };
 
   const doRetry = async () => {
     if (!task) return;
@@ -299,11 +318,9 @@ export function TaskDetail({
                 className="mt-4 pt-3 border-t border-[var(--border)] flex items-center gap-2 text-sm text-[var(--fg)]"
                 data-testid="task-detail-participants"
               >
-                {task.from_name && <AliasAvatar alias={task.from_name} size={20} />}
-                <span className="truncate">{task.from_name || '--'}</span>
+                {renderParticipant('from')}
                 <span className="text-[var(--fg-dim)] shrink-0">→</span>
-                {task.to_name && <AliasAvatar alias={task.to_name} size={20} />}
-                <span className="truncate">{task.to_name || '--'}</span>
+                {renderParticipant('to')}
               </div>
               <div className="mt-2 text-[11px]">
                 <span
