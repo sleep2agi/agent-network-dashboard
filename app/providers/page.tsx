@@ -13,7 +13,8 @@ import {
   hostOfBaseUrl,
   parseHubProviderCatalog,
   parseHubProviderTestResult,
-  protocolShortLabel,
+  providerBadge,
+  wireEndpoints,
   verificationBadgeInfo,
   type HubProvider,
   type HubProviderTestResult,
@@ -146,6 +147,7 @@ export default function ProvidersPage() {
             enabled: nextEnabled,
             protocol: p.protocol,
             baseUrl: p.baseUrl,
+            endpoints: wireEndpoints(p),
             models: p.models,
           },
         }),
@@ -372,7 +374,7 @@ export default function ProvidersPage() {
                               className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--fg-muted)]"
                               title={p.protocol}
                             >
-                              {protocolShortLabel(p.protocol)}
+                              {providerBadge(p, lang)}
                             </span>
                             <span
                               data-verification={badge.status}
@@ -582,6 +584,7 @@ export default function ProvidersPage() {
                     {/* Cross-runtime bindings & one-click batch sync */}
                     {bindingsOpen && (
                       <ProviderBindingsPanel
+                        provider={p}
                         providerId={p.id}
                         providerEnabled={p.enabled}
                         networkId={networkId}
