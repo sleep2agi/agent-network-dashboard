@@ -25,9 +25,19 @@ export type HubProviderProtocol =
   | 'openai-chat-completions'
   | 'anthropic-messages';
 
+export type HubProviderEndpoints = Partial<Record<'openai' | 'anthropic' | 'gemini' | 'openai-codex', string>>;
+
+// core#4296 uses wire protocols rather than provider-family names. Gemini has no wire protocol yet.
+export const endpointKey = {
+  'openai-chat-completions': 'openai',
+  'anthropic-messages': 'anthropic',
+  'openai-responses': 'openai-codex',
+} as const;
+
 export type HubProviderVerification = 'verified' | 'failed' | 'not_checked';
 
 export interface HubProvider {
+  endpoints?: HubProviderEndpoints;
   id: string;
   label: string;
   enabled: boolean;
@@ -47,6 +57,7 @@ export interface HubProvider {
 }
 
 export interface HubProviderForm {
+  endpoints?: HubProviderEndpoints;
   id: string;
   label: string;
   enabled: boolean;
@@ -82,6 +93,7 @@ export type HubProviderPresetId =
 
 export interface HubProviderPreset {
   presetId: HubProviderPresetId;
+  endpoints?: HubProviderEndpoints;
   id: string;
   labelZh: string;
   labelEn: string;
@@ -114,6 +126,7 @@ export const HUB_PROVIDER_PRESETS: readonly HubProviderPreset[] = [
   },
   {
     presetId: 'deepseek',
+    endpoints: { openai: 'https://api.deepseek.com/v1', anthropic: 'https://api.deepseek.com/anthropic' },
     id: 'deepseek',
     labelZh: 'DeepSeek',
     labelEn: 'DeepSeek',
@@ -134,6 +147,7 @@ export const HUB_PROVIDER_PRESETS: readonly HubProviderPreset[] = [
   },
   {
     presetId: 'dashscope',
+    endpoints: { openai: 'https://dashscope.aliyuncs.com/compatible-mode/v1', anthropic: 'https://dashscope.aliyuncs.com/apps/anthropic' },
     id: 'dashscope',
     labelZh: '阿里云百炼 (DashScope)',
     labelEn: 'Alibaba DashScope',
@@ -144,6 +158,7 @@ export const HUB_PROVIDER_PRESETS: readonly HubProviderPreset[] = [
   },
   {
     presetId: 'kimi',
+    endpoints: { openai: 'https://api.moonshot.cn/v1', anthropic: 'https://api.moonshot.cn/anthropic' },
     id: 'kimi',
     labelZh: 'Kimi (Moonshot)',
     labelEn: 'Kimi (Moonshot)',
@@ -154,6 +169,7 @@ export const HUB_PROVIDER_PRESETS: readonly HubProviderPreset[] = [
   },
   {
     presetId: 'minimax',
+    endpoints: { openai: 'https://api.minimaxi.com/v1', anthropic: 'https://api.minimaxi.com/anthropic' },
     id: 'minimax',
     labelZh: 'MiniMax',
     labelEn: 'MiniMax',
@@ -164,6 +180,7 @@ export const HUB_PROVIDER_PRESETS: readonly HubProviderPreset[] = [
   },
   {
     presetId: 'zhipu',
+    endpoints: { openai: 'https://open.bigmodel.cn/api/paas/v4', anthropic: 'https://open.bigmodel.cn/api/anthropic' },
     id: 'zhipu',
     labelZh: '智谱 GLM',
     labelEn: 'Zhipu GLM',
@@ -213,6 +230,64 @@ export const HUB_PROVIDER_PROTOCOLS: ReadonlyArray<{
 export function protocolShortLabel(protocol: string): string {
   const hit = HUB_PROVIDER_PROTOCOLS.find((p) => p.id === protocol);
   return hit ? hit.shortLabel : protocol;
+}
+
+type EndpointConfig = Pick<HubProvider, 'protocol' | 'baseUrl' | 'endpoints'>;
+
+export function wireEndpoints({ protocol, baseUrl, endpoints }: EndpointConfig) {
+  if (!endpoints) return undefined;
+  const map: Partial<Record<HubProviderProtocol, string>> = { [protocol]: baseUrl.trim() };
+  for (const { id } of HUB_PROVIDER_PROTOCOLS) {
+    const url = endpoints[endpointKey[id]]?.trim();
+    if (id !== protocol && url) map[id] = url;
+  }
+  return Object.keys(map).length > 1 ? map : undefined;
+}
+
+function readEndpoints(raw: unknown, protocol: HubProviderProtocol, baseUrl: string) {
+  if (!isRecord(raw)) return undefined;
+  const map: HubProviderEndpoints = { [endpointKey[protocol]]: baseUrl };
+  for (const { id } of HUB_PROVIDER_PROTOCOLS) {
+    const key = endpointKey[id];
+    const url = raw[id] ?? raw[key];
+    if (id !== protocol && typeof url === 'string' && isSecondaryUrl(url)) map[key] = url.trim();
+  }
+  return Object.keys(map).length > 1 ? map : undefined;
+}
+
+function isSecondaryUrl(url: string) {
+  return isValidHubProviderBaseUrl(url) && new URL(url).protocol === 'https:';
+}
+
+export function providerBadge(config: EndpointConfig, lang: ProviderLang) {
+  const map = wireEndpoints(config);
+  return map?.['anthropic-messages'] && (map['openai-chat-completions'] || map['openai-responses'])
+    ? `${lang === 'zh' ? '支持' : 'Supports'} OpenAI + Anthropic`
+    : protocolShortLabel(config.protocol);
+}
+
+// Older strict schemas report invalid_hub_provider for any extra property. Only
+// retry this ambiguous error for a known, unmodified same-origin preset pair.
+export function legacyEndpointRejection(status: number, error: unknown, provider: Record<string, unknown>) {
+  if (!isRecord(provider.endpoints) || (status !== 400 && status !== 422)) return false;
+  if (typeof error !== 'string') return false;
+  if (/\b(?:unknown|unexpected|unrecognized)[ _-]+(?:field|property|key)[:\s_-]+["']?endpoints\b/i.test(error)) return true;
+  if (error !== 'invalid_hub_provider') return false;
+  const map = provider.endpoints;
+  return HUB_PROVIDER_PRESETS.some(p => p.endpoints && p.protocol === provider.protocol && p.baseUrl === provider.baseUrl &&
+    Object.keys(map).length === 2 && map['anthropic-messages'] === p.endpoints.anthropic &&
+    map['openai-chat-completions'] === p.endpoints.openai);
+}
+
+export function bindingProtocol(config: EndpointConfig, runtime: string): HubProviderProtocol | null {
+  const map = wireEndpoints(config) ?? { [config.protocol]: config.baseUrl };
+  if (runtime === 'claude-agent-sdk' || runtime === 'claude-code') return map['anthropic-messages'] ? 'anthropic-messages' : null;
+  if (runtime === 'codex-tui') return map['openai-responses'] ? 'openai-responses' : null;
+  if (runtime === 'codex' && config.protocol === 'anthropic-messages') {
+    if (map['openai-responses']) return 'openai-responses';
+    return map['openai-chat-completions'] ? 'openai-chat-completions' : null;
+  }
+  return config.protocol;
 }
 
 const INVISIBLE_EDGE_RE =
@@ -294,6 +369,7 @@ export function applyHubProviderPreset(
       id: '',
       label: '',
       protocol: preset.protocol,
+      endpoints: undefined,
       baseUrl: '',
       models: '',
     };
@@ -304,6 +380,7 @@ export function applyHubProviderPreset(
     label: lang === 'zh' ? preset.labelZh : preset.labelEn,
     protocol: preset.protocol,
     baseUrl: preset.baseUrl,
+    endpoints: preset.endpoints,
     models: preset.models.join(', '),
   };
 }
@@ -333,6 +410,7 @@ export interface HubProviderPutPayload {
     enabled: boolean;
     protocol: HubProviderProtocol;
     baseUrl: string;
+    endpoints?: Partial<Record<HubProviderProtocol, string>>;
     models: string[];
     key?: string;
     secretKeyRef?: string;
@@ -363,6 +441,10 @@ export function validateHubProviderForm(
     return { ok: false, error: 'invalid_label' };
   }
   if (!isValidHubProviderBaseUrl(baseUrl)) return { ok: false, error: 'invalid_url' };
+  const endpoints = wireEndpoints(form);
+  if (endpoints && Object.entries(endpoints).some(([id, url]) => id !== form.protocol && !isSecondaryUrl(url))) {
+    return { ok: false, error: 'invalid_url' };
+  }
   if (models.length === 0 || models.length > 200 || models.some((m) => !isValidHubProviderModelId(m))) {
     return { ok: false, error: 'invalid_models' };
   }
@@ -393,6 +475,7 @@ export function validateHubProviderForm(
         enabled: form.enabled,
         protocol: form.protocol,
         baseUrl,
+        ...(endpoints ? { endpoints } : {}),
         models,
         ...(cleanKey ? { key: cleanKey } : {}),
         ...(secretKeyRef ? { secretKeyRef } : {}),
@@ -458,6 +541,7 @@ export function parseHubProvider(value: unknown): HubProvider | null {
     enabled: value.enabled,
     protocol,
     baseUrl,
+    endpoints: readEndpoints(value.endpoints, protocol, baseUrl),
     models,
     revision: value.revision,
     updated_at:

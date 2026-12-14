@@ -2,6 +2,7 @@ import { requireDashboardAuth } from '@/app/lib/dashboard-auth';
 import { hubFetch } from '@/app/lib/hub';
 import {
   buildHubProviderQuery,
+  legacyEndpointRejection,
   isLegacyHubProviderEndpointResponse,
   sanitizeHubProviderKey,
   type HubProvider,
@@ -183,6 +184,7 @@ export async function PUT(req: Request) {
     label: typeof p.label === 'string' ? p.label.trim() : p.label,
     enabled: p.enabled,
     protocol: p.protocol,
+    ...(p.endpoints !== undefined ? { endpoints: p.endpoints } : {}),
     baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl.trim() : p.baseUrl,
     models: Array.isArray(p.models)
       ? p.models.map((m) => (typeof m === 'string' ? m.trim() : m))
@@ -214,11 +216,20 @@ export async function PUT(req: Request) {
   }
 
   try {
-    const res = await hubFetch(`/api/providers${buildHubProviderQuery(networkId)}`, {
+    const put = (provider: Record<string, unknown>) => hubFetch(`/api/providers${buildHubProviderQuery(networkId)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ revision, provider: forwardedProvider }),
+      body: JSON.stringify({ revision, provider }),
     });
+    let res = await put(forwardedProvider);
+    if (res.status === 400 || res.status === 422) {
+      const failure = await res.clone().json().catch(() => null);
+      if (legacyEndpointRejection(res.status, failure?.error, forwardedProvider)) {
+        const legacy = { ...forwardedProvider };
+        delete legacy.endpoints;
+        res = await put(legacy);
+      }
+    }
     const ct = res.headers.get('content-type') || '';
     const text = await res.text().catch(() => '');
     const parsed = tryParseJson(text);

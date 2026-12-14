@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   buildHubProviderQuery,
   formatBindingRuntimeLabel,
+  bindingProtocol,
+  protocolShortLabel,
+  type HubProvider,
   outdatedBindingTargetIds,
   parseHubProviderBindings,
   parseHubProviderSyncResult,
@@ -20,12 +23,14 @@ import { tProvider, type ProviderLang } from '../lib/hub-providers-i18n';
  */
 export function ProviderBindingsPanel({
   providerId,
+  provider,
   providerEnabled,
   networkId,
   lang,
   onUnsupported,
 }: {
   providerId: string;
+  provider: HubProvider;
   providerEnabled: boolean;
   networkId?: string;
   lang: ProviderLang;
@@ -274,6 +279,7 @@ export function ProviderBindingsPanel({
             const checked = selectedIds.includes(row.target_id);
             const receipt = receiptByTarget.get(row.target_id);
             const runtimeLabel = formatBindingRuntimeLabel(row.runtime, row.target_kind);
+            const protocol = bindingProtocol(provider, row.runtime);
             const driftBadge =
               row.drift === 'in_sync'
                 ? {
@@ -322,6 +328,7 @@ export function ProviderBindingsPanel({
                       )}
                       <span className="rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
                         {runtimeLabel}
+                        {provider.endpoints && ` · ${protocol ? protocolShortLabel(protocol) : lang === 'zh' ? '协议不匹配' : 'Incompatible'}`}
                       </span>
                       <span className={`rounded-full border px-1.5 py-0.5 text-[11px] ${driftBadge.cls}`}>
                         {driftBadge.label}

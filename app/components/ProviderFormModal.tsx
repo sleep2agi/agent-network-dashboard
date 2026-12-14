@@ -5,6 +5,8 @@ import { useReturnFocus } from '../lib/useReturnFocus';
 import { useIsZh } from '../lib/ui-lang';
 import {
   applyHubProviderPreset,
+  endpointKey,
+  providerBadge,
   buildHubProviderQuery,
   detectHubProviderPresetId,
   EMPTY_HUB_PROVIDER_FORM,
@@ -47,6 +49,7 @@ function buildInitialForm(initial?: HubProvider | null, extraModels?: string[]):
     enabled: initial.enabled,
     protocol: initial.protocol,
     baseUrl: initial.baseUrl,
+    endpoints: initial.endpoints,
     models: mergedModels.join(', '),
     key: '',
     revision: initial.revision,
@@ -277,6 +280,10 @@ export function ProviderFormModal({
             </p>
           </div>
 
+          <details key={selectedPreset} open={!activePreset?.endpoints} className="space-y-3">
+            <summary className="cursor-pointer text-xs text-[var(--fg-muted)]">
+              {lang === 'zh' ? '高级设置' : 'Advanced settings'} · {providerBadge(form, lang)}
+            </summary>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1">
               <span className="text-xs text-[var(--fg-muted)]">
@@ -299,7 +306,7 @@ export function ProviderFormModal({
                 {tProvider(lang, 'modalLabelLabel')} <span className="text-[var(--danger)]">*</span>
               </span>
               <input
-                autoFocus={!editing}
+                autoFocus={!editing && !activePreset?.endpoints}
                 value={form.label}
                 onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
                 placeholder="OpenRouter"
@@ -314,9 +321,11 @@ export function ProviderFormModal({
             </span>
             <select
               value={form.protocol}
-              onChange={(e) =>
-                setForm((prev) => ({ ...prev, protocol: e.target.value as HubProviderProtocol }))
-              }
+              onChange={(e) => {
+                const protocol = e.target.value as HubProviderProtocol;
+                const endpoints = { ...form.endpoints, [endpointKey[form.protocol]]: form.baseUrl };
+                setForm({ ...form, protocol, endpoints, baseUrl: endpoints[endpointKey[protocol]] ?? '' });
+              }}
               className={inputCls}
             >
               {HUB_PROVIDER_PROTOCOLS.map((proto) => (
@@ -336,13 +345,22 @@ export function ProviderFormModal({
               onChange={(e) => {
                 const nextUrl = e.target.value;
                 setForm((prev) => ({ ...prev, baseUrl: nextUrl }));
-                setSelectedPreset(detectHubProviderPresetId({ id: form.id, baseUrl: nextUrl }));
               }}
               placeholder="https://openrouter.ai/api/v1"
               className={`${inputCls} font-mono`}
             />
           </label>
 
+          {HUB_PROVIDER_PROTOCOLS.filter(({ id }) => id !== form.protocol).map(({ id, shortLabel }) => {
+            const key = endpointKey[id];
+            return (
+              <label key={id} className="block space-y-1 text-xs text-[var(--fg-muted)]">
+                {shortLabel} · {lang === 'zh' ? '选填，共用此 Key' : 'Optional, shares this key'}
+                <input className={`${inputCls} font-mono`} placeholder="https://…" value={form.endpoints?.[key] ?? ''}
+                  onChange={(e) => setForm({ ...form, endpoints: { ...form.endpoints, [key]: e.target.value } })} />
+              </label>
+            );
+          })}
           <div className="space-y-1.5">
             <span className="block text-xs text-[var(--fg-muted)]">
               {tProvider(lang, 'modalModelsLabel')} <span className="text-[var(--danger)]">*</span>
@@ -384,6 +402,7 @@ export function ProviderFormModal({
               {tProvider(lang, 'modalModelsHint')}
             </span>
           </div>
+          </details>
 
           <label className="block space-y-1">
             <span className="text-xs text-[var(--fg-muted)]">

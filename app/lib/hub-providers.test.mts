@@ -5,6 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   applyHubProviderPreset,
+  bindingProtocol,
+  legacyEndpointRejection,
+  parseHubProvider,
+  providerBadge,
+  wireEndpoints,
   buildHubProviderQuery,
   detectHubProviderPresetId,
   EMPTY_HUB_PROVIDER_FORM,
@@ -26,6 +31,40 @@ import {
 import { PROBE_REASON_MESSAGES, tProbeReason } from './hub-providers-i18n';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+describe('#6261 single key across runtimes', () => {
+  for (const id of ['deepseek', 'minimax', 'kimi', 'zhipu', 'dashscope'] as const) {
+    test(`${id}: create, read and toggle retain both wire protocols`, () => {
+      const form = applyHubProviderPreset(EMPTY_HUB_PROVIDER_FORM, id, 'zh');
+      const result = validateHubProviderForm({ ...form, key: 'fixture' });
+      assert.ok(result.ok);
+      const provider = result.payload.provider;
+      const parsed = parseHubProvider({ ...provider, revision: 1 });
+      assert.ok(parsed);
+      assert.equal(providerBadge(parsed, 'zh'), '支持 OpenAI + Anthropic');
+      assert.deepEqual(wireEndpoints(parsed), provider.endpoints);
+      assert.equal(bindingProtocol(parsed, 'claude-agent-sdk'), 'anthropic-messages');
+      assert.equal(bindingProtocol(parsed, 'codex'), 'openai-chat-completions');
+      assert.equal(bindingProtocol(parsed, 'codex-tui'), null);
+      assert.equal(bindingProtocol(parsed, 'opencode-v2'), form.protocol);
+      assert.equal(legacyEndpointRejection(400, 'invalid_hub_provider', provider), true);
+      assert.equal(legacyEndpointRejection(409, 'invalid_hub_provider', provider), false);
+      const legacy = parseHubProvider({ ...provider, endpoints: undefined, revision: 1 });
+      assert.ok(legacy);
+      assert.equal(wireEndpoints(legacy), undefined);
+      assert.doesNotMatch(providerBadge(legacy, 'zh'), /支持/);
+    });
+  }
+  test('custom secondary validation errors never silently remove an endpoint', () => {
+    const form = applyHubProviderPreset(EMPTY_HUB_PROVIDER_FORM, 'deepseek', 'zh');
+    const endpoints = { anthropic: 'http://example.org/messages' };
+    assert.deepEqual(validateHubProviderForm({ ...form, endpoints, key: 'fixture' }), { ok: false, error: 'invalid_url' });
+    const provider = { ...form, endpoints: wireEndpoints({ ...form, endpoints }) };
+    assert.equal(legacyEndpointRejection(400, 'invalid_hub_provider', provider), false);
+    assert.equal(legacyEndpointRejection(422, 'unknown field: endpoints', provider), true);
+    assert.equal(legacyEndpointRejection(403, 'unknown field: endpoints', provider), false);
+  });
+});
 
 describe('Dashboard /providers — 9 provider presets', () => {
   test('exposes all 9 required presets with valid URLs, protocols, and model IDs', () => {
