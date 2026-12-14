@@ -148,8 +148,8 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
   // nodes is zero-operation and the conversation pane swaps in place.
   const [chatAlias, setChatAlias] = useState<string | null>(initialAlias);
   const { networkId } = useNetworkId();
-  const [profile,setProfile] = useState<{network:string; employee:Employee} | null>(null);
-  const openProfile = (s: SessionRow) => setProfile({network:networkId, employee:{alias:s.alias, node_id:s.node_id || nodeIdByAlias[s.alias], online:s.online}});
+  const [profile,setProfile] = useState<{network:string; employee:Employee; anchor:DOMRect} | null>(null);
+  const openProfile = (s: SessionRow, anchor: DOMRect) => setProfile({network:networkId, anchor, employee:{alias:s.alias, node_id:s.node_id || nodeIdByAlias[s.alias], online:s.online}});
   const isDesktop = useIsDesktop();
   const selectNode = (alias: string) => {
     try {
@@ -450,7 +450,7 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
       data-rail-visible={showRail ? 'true' : 'false'}
       className="h-full max-w-full overflow-hidden bg-[var(--bg)] text-gray-100 flex"
     >
-      {profile?.network === networkId && <EmployeeCard employee={profile.employee} onClose={()=>setProfile(null)} onChat={selectNode}/>}
+      {profile?.network === networkId && <EmployeeCard key={profile.employee.alias} anchor={profile.anchor} employee={profile.employee} onClose={()=>setProfile(null)} onChat={selectNode}/>}
       {/* #Stage A rail — only mounted when showRail is true AND we're
           past the mobile breakpoint (below sm, rail is hidden by CSS
           to give the table full width on small screens; the toggle
@@ -769,8 +769,8 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
                 tabIndex={0}
                 data-node-card
                 data-node-alias={s.alias}
-                onClick={() => openProfile(s)}
-                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfile(s); } }}
+                onClick={e => openProfile(s, e.currentTarget.getBoundingClientRect())}
+                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfile(s, e.currentTarget.getBoundingClientRect()); } }}
                 className={`relative min-w-0 max-w-full overflow-hidden rounded-2xl bg-[var(--bg-secondary)] p-4 transition-colors hover:bg-[var(--hover-tint)] cursor-pointer ${!s.online ? 'opacity-60' : ''}`}
               >
                 {!s.online && (
@@ -882,8 +882,8 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
                 tabIndex={0}
                 data-node-card
                 data-node-alias={s.alias}
-                onClick={() => openProfile(s)}
-                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfile(s); } }}
+                onClick={e => openProfile(s, e.currentTarget.getBoundingClientRect())}
+                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfile(s, e.currentTarget.getBoundingClientRect()); } }}
                 className={`rounded-lg bg-[var(--bg-secondary)] px-3 py-2 sm:px-4 sm:py-3 transition-colors hover:bg-[var(--hover-tint)] cursor-pointer ${!s.online ? 'opacity-50' : ''}`}
               >
                 <div className="hidden sm:grid sm:grid-cols-10 gap-2 items-center">
