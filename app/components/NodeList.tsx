@@ -43,7 +43,7 @@ export interface NodeListProps {
    *  table shows, not a second filter chain. Sharing keeps the two
    *  views from disagreeing while filter chips are being toggled. */
   sessions: SessionRow[];
-  onProfile?: (session: SessionRow) => void;
+  onProfile?: (session: SessionRow, anchor: DOMRect) => void;
   /** Currently-selected alias (drives visual highlight). Passing null
    *  means nothing selected — the rail still lists everything. */
   selectedAlias: string | null;
@@ -119,7 +119,7 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
       }`}
     >
       <button type="button" className="relative shrink-0 rounded-full" aria-label={onProfile ? `查看${s.alias}的名片` : s.alias}
-        onClick={() => onProfile ? onProfile(s) : onSelect(s.alias)}>
+        onClick={e => onProfile ? onProfile(s, e.currentTarget.getBoundingClientRect()) : onSelect(s.alias)}>
         <AliasAvatar alias={s.alias} size={densityAvatarSize(density, 32)} />
         {s.online && (
           <span

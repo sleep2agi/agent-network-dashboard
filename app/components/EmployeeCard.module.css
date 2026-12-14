@@ -1,0 +1,113 @@
+.card[data-theme] {
+  --accent: #3370ff;
+  --accent-text: var(--accent);
+  --hover: #245bdb;
+  --muted: #8f959e;
+  --secondary: #646a73;
+  --divider: #eff0f1;
+  --border: #dee0e3;
+  --fg: #1f2329;
+  --soft: #ebf2ff;
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  margin: 0;
+  padding: 0;
+  width: 416px;
+  max-width: calc(100vw - 20px);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  background: white;
+  border: 1px solid rgba(31,35,41,.06);
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(31,35,41,.10), 0 2px 8px rgba(31,35,41,.04);
+  font: 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;
+}
+.card button, .card summary { cursor: pointer; }
+.head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--divider);
+  background: radial-gradient(240px 110px at 88% 0%, rgba(51,112,255,.14), transparent 75%),
+    linear-gradient(180deg, #fafcff, white);
+}
+.head h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.head p { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.head button { color: var(--secondary); border-radius: 6px; }
+.head button[aria-label="分享名片"] { width: 30px; height: 30px; }
+.head button:hover { color: var(--accent); background: rgba(31,35,41,.06); }
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--accent);
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.avatar i {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c9cdd4;
+  border: 2px solid white;
+}
+.avatar i[data-online=true] { background: #00b42a; }
+.status, .pending, .badges span {
+  display: inline-flex;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: #f2f3f5;
+  color: var(--secondary);
+}
+.status[data-online=true] { background: #e8ffea; color: #00802b; }
+.card dl { padding: 12px 22px 18px; }
+.row { display: grid; grid-template-columns: 82px minmax(0,1fr); padding: 9px 0; font-size: 13.5px; }
+.row dt { padding-top: 1px; color: var(--muted); font-size: 13px; }
+.row:not(:has(details)) + .row:has(details) { border-top: 1px solid var(--divider); margin-top: 5px; }
+.link, .copy { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); text-align: left; }
+.link:hover { color: var(--hover); text-decoration: underline; }
+.copy { font: 13px SFMono-Regular,Consolas,Menlo,monospace; color: var(--fg); gap: 6px; }
+.copy:hover { color: var(--accent); }
+.copy svg, .separator { color: var(--muted); }
+.badges { display: flex; gap: 5px; flex-wrap: wrap; }
+.badges span { font-size: 11.5px; border-radius: 4px; white-space: normal; }
+.badges [data-category=DE] { color: var(--accent); background: var(--soft); }
+.badges [data-category=ME] { color: #0d9488; background: #e6f7f5; }
+.panel { margin-top: 8px; padding: 11px 12px; background: #f8f9fa; border: 1px solid #ebecee; border-radius: 8px; font-size: 12.5px; }
+.redline { background: #feecec; border-left: 3px solid #f54a45; color: #b91c1c; padding: 7px 9px; border-radius: 4px; font-size: 12px; }
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 12px 22px 16px;
+  background: #fafbfc;
+  border-top: 1px solid var(--divider);
+}
+.actions a, .actions button { display: grid; place-items: center; height: 34px; border-radius: 7px; }
+.actions a { flex: 1; background: var(--accent); color: white; font-size: 13px; font-weight: 500; }
+.actions a:hover { background: var(--hover); }
+.actions button { padding: 0 12px; background: white; border: 1px solid var(--border); font-size: 12.5px; }
+.actions button:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 639px) {
+  .card[data-theme] { inset: auto 0 max(8px,env(safe-area-inset-bottom)); margin: auto; }
+  .card::backdrop { background: var(--scrim); }
+  .head, .card dl, .actions { padding-inline: 14px; }
+  .head { gap: 6px; }
+  .row { min-height: 44px; padding-block: 0; align-items: baseline; }
+  .row dt { line-height: 44px; }
+  .row button, .row summary { min-height: 44px; }
+}

@@ -26,13 +26,13 @@ function Row({ name, value }: { name: string; value: string }) {
 }
 
 function Details({ scene, body, onPick, snapshots }: {
-  scene: OrgScene; body: OrgBody | null; onPick: (b: OrgBody) => void;
+  scene: OrgScene; body: OrgBody | null; onPick: (b: OrgBody, anchor?: DOMRect) => void;
   snapshots: ReturnType<typeof plazaAgentSnapshots>;
 }) {
   const deptName = (id: string) => scene.depts.find(d => d.id === id)?.name ?? '—';
   const totals = useMemo(() => orgSubtreeCounts(scene.depts), [scene.depts]);
   const item = (b: OrgBody, extra: string) => <li key={b.id}>
-    <button type="button" onClick={() => onPick(b)} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-xs hover:bg-[var(--hover-tint)]">
+    <button type="button" onClick={e => onPick(b, e.currentTarget.getBoundingClientRect())} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-xs hover:bg-[var(--hover-tint)]">
       <span className="min-w-0 truncate">{b.name}</span><span className="shrink-0 text-[var(--fg-muted)]">{extra}</span>
     </button>
   </li>;
@@ -127,8 +127,8 @@ export default function LegionOrg3DPage() {
   const readError = legionReadError(people.error, hierarchy.error);
   const statusError = legionReadError(nodes.error, status.error);
   const fatal = readError?.status === 401 ? 'login' : networkReady && !networkId ? 'no-network' : readError ? 'error' : null;
-  const [card,setCard] = useState<{network:string; employee:Employee} | null>(null);
-  const select = (b: OrgBody | null) => {
+  const [card,setCard] = useState<{network:string; employee:Employee; anchor?:DOMRect} | null>(null);
+  const select = (b: OrgBody | null, anchor?: DOMRect) => {
     setSelection(b ? { network: networkId, id: b.id } : null);
     if (b?.kind !== 'agent') return;
     const path: string[] = [];
@@ -138,10 +138,10 @@ export default function LegionOrg3DPage() {
       const parent = dept.parentId;
       dept = scene.depts.find(d => d.id === parent);
     }
-    setCard({network:networkId,employee:{alias:b.name,node_id:b.agent.node_id,
+    setCard({network:networkId,anchor,employee:{alias:b.name,node_id:b.agent.node_id,
       department_id:b.deptId.startsWith('dept:') ? b.deptId.slice(5) : undefined,department_path:path.join(' - ')}});
   };
-  const pick = (b: OrgBody) => { select(b); galaxy.current?.focus(b); };
+  const pick = (b: OrgBody, anchor?: DOMRect) => { select(b, anchor); galaxy.current?.focus(b); };
   const located = useRef(false);
   useEffect(() => {
     if (located.current || !networkId) return;
@@ -158,7 +158,7 @@ export default function LegionOrg3DPage() {
   const empty = scene.depts.length === 0 || (scene.totals.people === 0 && scene.totals.agents === 0);
 
   return <div className="flex min-h-screen min-w-0 flex-col bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-5" data-testid="org3d-page">
-    {card?.network === networkId && <EmployeeCard employee={card.employee} onClose={()=>setCard(null)} onDepartment={id=>{
+    {card?.network === networkId && <EmployeeCard key={card.employee.node_id} anchor={card.anchor} employee={card.employee} onClose={()=>setCard(null)} onDepartment={id=>{
       const dept = scene.depts.find(d => d.id === `dept:${id}`);
       if (dept) pick(dept);
     }}/>}
@@ -174,10 +174,10 @@ export default function LegionOrg3DPage() {
         <div className="relative">
           <label className="sr-only" htmlFor="org3d-search">搜索部门、成员或 Agent</label>
           <input id="org3d-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索部门 / 成员 / Agent" data-testid="org3d-search"
-            onKeyDown={e => { if (e.key === 'Enter' && results[0]) { pick(results[0]); setQuery(''); } if (e.key === 'Escape') setQuery(''); }}
+            onKeyDown={e => { if (e.key === 'Enter' && results[0]) { pick(results[0], e.currentTarget.getBoundingClientRect()); setQuery(''); } if (e.key === 'Escape') setQuery(''); }}
             className="min-h-11 w-60 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 text-sm text-[var(--fg)]" />
           {query && <ul className="absolute right-0 z-20 mt-1 w-72 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] shadow-lg" data-testid="org3d-search-results">
-            {results.length ? results.map(r => <li key={r.id}><button type="button" onClick={() => { pick(r); setQuery(''); }}
+            {results.length ? results.map(r => <li key={r.id}><button type="button" onClick={e => { pick(r, e.currentTarget.getBoundingClientRect()); setQuery(''); }}
               className="flex min-h-10 w-full items-center justify-between gap-2 px-3 text-left text-sm hover:bg-[var(--hover-tint)]">
               <span className="min-w-0 truncate">{r.name}</span><span className="shrink-0 text-[11px] text-[var(--fg-muted)]">{KIND[r.kind]}</span>
             </button></li>) : <li className="px-3 py-2 text-xs text-[var(--fg-muted)]">没有匹配项</li>}

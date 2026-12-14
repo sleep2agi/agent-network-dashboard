@@ -128,7 +128,7 @@ export function TaskDetail({
   );
   const [retrying, setRetrying] = useState(false);
   const { networkId } = useNetworkId();
-  const [participant, setParticipant] = useState<string | null>(null);
+  const [participant, setParticipant] = useState<{key:string; anchor:DOMRect} | null>(null);
 
   const task = taskData?.tasks?.[0];
   const events = eventsData?.events || [];
@@ -141,8 +141,8 @@ export function TaskDetail({
     return <>
       <button type="button" aria-label={`查看${alias}的名片`} aria-haspopup="dialog"
         className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-1 text-[var(--accent-text)] hover:bg-[var(--hover-tint)]"
-        onClick={() => setParticipant(key)}>{content}</button>
-      {participant === key && <EmployeeCard key={key} employee={{ alias, node_id: id }} onClose={() => setParticipant(null)} />}
+        onClick={e => setParticipant({key, anchor:e.currentTarget.getBoundingClientRect()})}>{content}</button>
+      {participant?.key === key && <EmployeeCard key={key} anchor={participant.anchor} employee={{ alias, node_id: id }} onClose={() => setParticipant(null)} />}
     </>;
   };
 

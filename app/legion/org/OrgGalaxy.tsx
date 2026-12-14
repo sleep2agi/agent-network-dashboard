@@ -76,7 +76,7 @@ const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFilter, handleRef }: {
   scene: OrgScene;
   selected: OrgBody | null;
-  onSelect: (body: OrgBody | null) => void;
+  onSelect: (body: OrgBody | null, anchor?: DOMRect) => void;
   statusFilter: OrgStatus | null;
   onStatusFilter: (s: OrgStatus | null) => void;
   handleRef?: Ref<OrgGalaxyHandle>;
@@ -526,11 +526,11 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     requestDraw();
     if (e.type === 'pointercancel' || !d || d.moved) return;
     const { body } = pick(e.clientX, e.clientY);
-    onSelect(body && body.kind !== 'agent' && body.id === selected?.id ? null : body);
+    onSelect(body && body.kind !== 'agent' && body.id === selected?.id ? null : body, new DOMRect(e.clientX, e.clientY));
   };
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const { body } = pick(e.clientX, e.clientY);
-    if (body) { userMoved.current = true; onSelect(body); animateTo(focusView(scene, body, viewRef.current)); }
+    if (body) { userMoved.current = true; onSelect(body, new DOMRect(e.clientX, e.clientY)); animateTo(focusView(scene, body, viewRef.current)); }
   };
   useEffect(() => {
     const canvas = canvasRef.current;
