@@ -4523,6 +4523,7 @@ export default function Legion3DPage() {
   const orgDept = !demo && orgTarget && hierarchy.data?.departments?.find(
     d => `dept:${d.id}` === orgTarget.id && d.name === orgTarget.label);
   const orgHref = orgDept ? `/legion/org?${new URLSearchParams({ department: orgDept.id })}` : '/legion/org';
+  const OrgLink = orgDept ? 'a' : Link;
   const focusAncestors = useMemo(() => {
     if (!focusedDepartment?.parentId) return [];
     const byId = new Map(layout.nodes.map(n => [n.id, n]));
@@ -5180,7 +5181,8 @@ export default function Legion3DPage() {
         >
           平台视角
         </Link>
-        <Link href={orgHref} title={orgDept ? `在组织架构图中查看 ${orgDept.name}` : undefined} data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织架构图</Link>
+        {/* On a department deep link the destination owns initial scroll, including the mobile nav inset. */}
+        <OrgLink href={orgHref} title={orgDept ? `在组织架构图中查看 ${orgDept.name}` : undefined} data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织架构图</OrgLink>
         <p className="col-span-3 px-2 py-1 text-[11px] text-[var(--fg-muted)] min-[1600px]:hidden">净屏后轻点画布恢复，也可按 Esc。</p>
         </div>
         <Link

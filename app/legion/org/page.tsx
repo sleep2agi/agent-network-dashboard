@@ -145,12 +145,15 @@ export default function LegionOrg3DPage() {
   };
   const pick = (b: OrgBody, anchor?: DOMRect) => { select(b, anchor); galaxy.current?.focus(b); };
   const stage = useRef<HTMLDivElement>(null);
+  const revealStage = () => {
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      stage.current?.scrollIntoView({ block: 'end', inline: 'nearest' });
+    }
+  };
   const pickSearchResult = (body: OrgBody, anchor: DOMRect) => {
     pick(body, anchor);
     setQuery('');
-    if (body.kind !== 'agent' && window.matchMedia('(max-width: 1023px)').matches) {
-      requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'end', inline: 'nearest' }));
-    }
+    if (body.kind !== 'agent') requestAnimationFrame(revealStage);
   };
   const topologyDept = selected?.kind === 'dept' && hierarchy.data?.departments?.find(
     d => `dept:${d.id}` === selected.id && d.name === selected.name);
@@ -158,6 +161,7 @@ export default function LegionOrg3DPage() {
     ? `/legion/3d?${new URLSearchParams({ focus: topologyDept.name, focusId: `dept:${topologyDept.id}` })}`
     : '/legion/3d';
   const located = useRef(false);
+  const pendingReveal = useRef<string | null>(null);
   useEffect(() => {
     if (located.current || !networkId) return;
     const id = new URLSearchParams(location.search).get('department');
@@ -165,11 +169,21 @@ export default function LegionOrg3DPage() {
     if (!dept || !galaxy.current) return;
     const frame = requestAnimationFrame(() => {
       located.current = true;
+      pendingReveal.current = dept.id;
       setSelection({network:networkId,id:dept.id});
       galaxy.current?.focus(dept);
     });
     return () => { cancelAnimationFrame(frame); };
   }, [networkId,scene]);
+  // Wait for the selected details to commit: the router can scroll the page root during that commit.
+  useEffect(() => {
+    if (!selectedId || pendingReveal.current !== selectedId) return;
+    const frame = requestAnimationFrame(() => {
+      pendingReveal.current = null;
+      revealStage();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId]);
   const empty = scene.depts.length === 0 || (scene.totals.people === 0 && scene.totals.agents === 0);
 
   return <div className="flex min-h-screen min-w-0 flex-col bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-5" data-testid="org3d-page"
