@@ -3,8 +3,8 @@ import useSWR from 'swr';
 import { Canvas } from './Canvas';
 import { Inspector, Screens, Viewer } from './Panels';
 import { endpoints, links, progress, type Card, type Person, type Task } from './model';
-import { read, type Activity, type Snapshot } from './source';
-import { previews, pulse, versions, when, type Frame, type Screen } from './timeline';
+import { read, replayUrls, type Activity, type Snapshot } from './source';
+import { previews, pulse, versions, when, stamp, wallTime, replayStart, type ReplayStart, type ReplayPlan, type Frame, type Screen } from './timeline';
 import s from './studio.module.css';
 
 const filters = ['全部','P0 核心','进行中','已验收'];
@@ -12,7 +12,70 @@ const core = (c: Card) => ['high','P0'].includes(c.priority);
 const stages: Record<string,string> = { pool:'待启动', doing:'进行中', done:'已验收' };
 const time = (at: number) => Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'}) : '—';
 
-export function Workspace({ query, hub, people, mes, rows, warning }: {
+function useReplay(query:string, enabled:boolean) {
+  const urls = replayUrls(query);
+  const {data:plan,error} = useSWR<ReplayPlan>(enabled ? urls.plan : null,read,{revalidateOnFocus:false});
+  const [start,begin] = useState<ReplayStart>();
+  const [buffer,store] = useState<{at:number;event:Activity}[]>([]);
+  const [failed,fail] = useState(false);
+  const [paused,pause] = useState(false);
+  const [position,seek] = useState(0);
+  const [cursor,jump] = useState<number|null>(null);
+  const [held,hold] = useState(0);
+  const [attempt,retry] = useState(0);
+  const duration = start?.planned_seconds ?? 3600;
+  useEffect(()=>{
+    if (!enabled) return;
+    const source = new EventSource(urls.stream);
+    let epoch = 0, remaining = 0;
+    const stop = () => {source.close(); fail(true);};
+    source.onerror = stop;
+    source.onmessage = ({data})=>{
+      try {
+        const event = JSON.parse(data);
+        if (event.type==='replay.start') {
+          begin(replayStart(event)); epoch=performance.now(); remaining=event.count;
+        } else if (event.type==='replay.end') { source.close(); if (remaining) fail(true); }
+        else if (remaining && Number.isFinite(when(event))) {
+          const at = (performance.now()-epoch)/1000;
+          store(list=>[...list,{at,event}]);
+          if (!--remaining) source.close();
+        } else stop();
+      } catch { stop(); }
+    };
+    return ()=>source.close();
+  },[enabled,urls.stream,attempt]);
+  const waiting = cursor!==null && cursor>buffer.length;
+  const playing = enabled && !!start && !failed && !paused && !waiting && position<duration;
+  useEffect(()=>{
+    if (!playing) return;
+    let last=performance.now();
+    const timer=window.setInterval(()=>{
+      const now=performance.now(), elapsed=(now-last)/1000; last=now;
+      seek(p=>Math.min(duration,p+elapsed));
+    },500);
+    return ()=>clearInterval(timer);
+  },[playing,duration]);
+  const visible=cursor===null ? buffer.filter(row=>row.at<=position || position===duration) : buffer.slice(0,waiting ? held : cursor);
+  const clock=visible.length ? when(visible[visible.length-1].event) : stamp(start?.first_ts);
+  function reset() {begin(undefined);store([]);seek(0);jump(null);fail(false);pause(false);retry(n=>n+1);}
+  function togglePlay() {
+    if (playing) {jump(visible.length);pause(true);return;}
+    seek(visible.length===start?.count ? 0 : cursor===null ? position : visible.at(-1)?.at ?? 0);
+    jump(null);pause(false);
+  }
+  const controls=<><strong className={s.clock}>当前回放：{wallTime(clock)}</strong>
+    <div>{error?'回放计划不可用':plan && `跨度 ${plan.span_hours}h · 活跃 ${plan.active_hours}h · ${plan.suggested_speed_by_active}×`} · {visible.length}/{start?.count ?? '—'}</div>
+    <div className={s.controls}>{failed ? <button onClick={reset}>回放中断 · 重试</button> :
+      <button disabled={!start || waiting} onClick={togglePlay}>{playing?'暂停':'播放'}</button>}
+      <input aria-label="回放进度" type="range" disabled={!start} max={start?.count ?? 0} value={cursor ?? visible.length}
+        onChange={e=>{pause(true);hold(visible.length);jump(+e.target.value);}} />
+      {waiting ? `等待第 ${cursor} 条` : `计划 ${Math.round(duration/60)} 分`}</div></>;
+  return {clock,events:visible.map(r=>r.event).reverse(),controls,reset};
+}
+
+export function Workspace({ query, hub, people, mes, rows, warning, realtime, toggle }: {
+  realtime:boolean; toggle:()=>void;
   query: string; hub: Person; people: Person[]; mes: Snapshot | null; rows: Card[]; warning: string;
 }) {
   const [filter, setFilter] = useState(0);
@@ -34,8 +97,10 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
     return mes || a || b;
   }).sort((a,b) => when(b)-when(a));
   const { bars, peaks, start, end } = pulse(mes, all, now);
-  const clock = seconds === null ? null : start + (end-start)*seconds/90;
-  const feed = clock === null ? all : all.filter(e => when(e) >= start && when(e) <= clock);
+  const compressed = !!mes && !realtime;
+  const replayData = useReplay(query,compressed);
+  const clock = compressed ? replayData.clock : seconds === null ? null : start + (end-start)*seconds/90;
+  const feed = compressed ? replayData.events : clock === null ? all : all.filter(e => when(e) >= start && when(e) <= clock);
   const paths = links(feed,taskList,people,hub);
   function direction(e: Activity) {
     const {a,b,action} = resolve(e);
@@ -106,11 +171,12 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
         <h2>8 小时{mes?'冲刺 · 提交':'协作脉冲'} <small>{peaks.map(h=>`${h.label}时 ${h.value}`).join(' · ')}</small></h2>
         <div className={s.bars}>{bars.map(h => <div key={h.at} data-peak={peaks.includes(h)} style={{opacity:clock!==null && clock<h.at ? .35:1}}>
           {h.value}<i style={{height:Math.max(2,h.value/(peaks[0]?.value || 1)*48)}}/>{h.label}</div>)}</div>
-        <div className={s.controls}><button onClick={() => running ? play(0) : replay(1)}>{running?'暂停':'90s 回放'}</button>
+        {mes ? <div className={s.replay}><button onClick={()=>{replayData.reset(); toggle();}}>{compressed?'切换 LIVE':'60 分钟回放'}</button>
+          {compressed && replayData.controls}</div> : <div className={s.controls}><button onClick={() => running ? play(0) : replay(1)}>{running?'暂停':'90s 回放'}</button>
           <input aria-label="回放进度" type="range" max={90} value={seconds ?? 0} onChange={e => {seek(+e.target.value); play(0);}} />
           {clock!==null && time(clock)}{[5,20].map(rate=><button key={rate} onClick={()=>replay(rate)}>{rate}×</button>)}
-          <button onClick={()=>{seek(null);play(0);}}>实时</button></div>
-        {mes ? <Screens frames={frames} query={query} show={show} error={!!pages.error} /> : <>
+          <button onClick={()=>{seek(null);play(0);}}>实时</button></div>}
+        {mes ? <Screens frames={frames} query={query} show={show} error={!!pages.error} clock={clock} /> : <>
           <h2>组织代码仓与在岗统计</h2><p>{repositories.join(' · ') || '暂无关联仓库'}</p>
           <p>工作中 {people.filter(p=>p.state==='working').length} · 空闲 {people.filter(p=>p.state==='idle').length} · 离线 {people.filter(p=>p.state==='offline').length}</p></>}
         <h2>最近协作流 <small>{clock===null?'最近事件':'历史回放'}</small></h2>
@@ -118,6 +184,6 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
           <div key={e.id}><time>{time(when(e))}</time> {e.type || e.event_type || e.to_status} · {direction(e)}</div>) : '暂无协作事件'}</div>
       </>}
     </aside>
-    {open && <Viewer query={query} initial={open} frames={versions(screens)} close={()=>show(null)} />}
+    {open && <Viewer query={query} initial={open} frames={versions(screens)} close={()=>show(null)} clock={clock} controls={compressed ? replayData.controls : null} />}
   </>;
 }

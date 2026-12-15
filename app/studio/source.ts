@@ -78,3 +78,8 @@ export function scopedNodes(status: Status, network: string, id: string, tree: T
   return nodes.map(node => ({ ...node, dept: placement.get(node.node_id ?? '') ?? '' }))
     .filter(node => !id || departments.has(node.dept));
 }
+export const replayUrls = (query:string) => ({
+  plan:`/api/studio/replay-plan${query}&target_minutes=60`,
+  stream:`/api/studio/events${query}&mode=replay&duration_minutes=60`,
+  page:(screen:string,at:number)=>`/api/studio/mes/page-at${query}&${new URLSearchParams({screen,ts:new Date(at).toISOString()})}`,
+});

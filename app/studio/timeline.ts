@@ -9,6 +9,14 @@ export function stamp(value = '') {
     ? value.replace(' ', 'T') + (value.length === 13 ? ':00' : '') + ':00+08:00' : value);
 }
 export const when = (e: Activity) => stamp(e.ts || e.created_at);
+export const wallTime = (at:number) => Number.isFinite(at) ? new Date(at+8*hour).toISOString().slice(0,16).replace('T',' ') : '—';
+export type ReplayPlan = { span_hours:number; active_hours:number; suggested_speed_by_active:number };
+export type ReplayStart = { first_ts:string; planned_seconds:number; count:number };
+export function replayStart(value: ReplayStart) {
+  if (!Number.isFinite(stamp(value.first_ts)) || !Number.isFinite(value.planned_seconds) || value.planned_seconds<=0 ||
+      !Number.isInteger(value.count) || value.count<1) throw Error('回放计划无效');
+  return value;
+}
 export function versions(screens: Screen[]) {
   return screens.flatMap(s => s.revisions.filter(r => /^[a-f0-9]{40}$/.test(r.commit) && Number.isFinite(stamp(r.ts)))
     .map(r => ({ screen: s.screen, commit: r.commit, at: stamp(r.ts) }))).sort((a,b) => b.at-a.at);

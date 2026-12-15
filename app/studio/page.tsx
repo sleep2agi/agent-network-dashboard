@@ -76,8 +76,11 @@ function Studio({ network }: { network: string }) {
   const hub = { id: lead || 'overview', alias: owner?.display_name || choice?.path || '全网总览', group: '',
     state: '组织枢纽', label: '', ...commander, pct };
   const [stream, setStream] = useState('');
+  const [liveKey, goLive] = useState('');
+  const key = `${query}:${id}:${live}`;
+  const realtime = live && liveKey === key;
   useEffect(() => {
-    if (!live) return;
+    if (!realtime) return;
     const events = new EventSource(`/api/studio/events${query}&mode=live`);
     events.onopen = () => setStream('SSE 已连接');
     events.onerror = () => setStream('事件断开 · 轮询中');
@@ -88,22 +91,22 @@ function Studio({ network }: { network: string }) {
     events.onmessage = refresh;
     for (const type of ['snapshot', 'event', 'task.dispatch', 'task.deliver', 'task.progress', 'git.push', 'git.merge', 'page.changed', 'artifact.ready']) events.addEventListener(type, refresh);
     return () => { events.close(); window.clearTimeout(pending); };
-  }, [query, live, mutate]);
+  }, [query, realtime, mutate]);
 
   const issue = tree.error || status.error || cards.error || (id && people.error);
   const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
-  const key = `${id}:${live}`;
   return <div className={s.studio}>
     <header>
       <DepartmentPicker choices={choices} id={id} select={switchTo} />
       <h1>协同作战台</h1>
       <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
-      <span role="status">{mode} {live && stream}</span>
+      <span role="status">{mode} {live && (realtime ? stream : '60 分钟压缩回放')}</span>
     </header>
     <div className={s.progress}>交付进度 <b>{pct === null ? '—' : `${pct}%`}</b><i><em style={{width:`${pct ?? 0}%`}} /></i>
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
+      realtime={realtime} toggle={()=>goLive(realtime ? '' : key)}
       warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />
   </div>;
 }
