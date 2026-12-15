@@ -38,7 +38,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ source: string 
       if (!screens.some(s => s.screen === screen && s.revisions.some(r => r.commit === commit))) return failure(404);
       const page = await screenFetch(`page?${new URLSearchParams({ screen, commit })}`);
       return new Response(page.body, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'" } });
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" } });
     }
     const result = await screenFetch(source === 'events' ? 'events?mode=live' : source, source === 'events');
     if (source === 'events') {

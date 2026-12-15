@@ -1,6 +1,7 @@
 import { read, type Activity } from './source';
 
-type Card = { column: string; agent_owner?: { id: string }; checklist_count?: { done: number; total: number } };
+export type Card = { id: string; seq: number; name: string; priority: string; column: string; external_ref?: string;
+  agent_owner?: { id: string }; checklist_count?: { done: number; total: number } };
 export async function delivery(url: string) {
   const rows: Card[] = [], seen = new Set<string>();
   let cursor = '';

@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { useNetworkId } from '../lib/network-context';
 import { directory, mesPath, options, read, scopedNodes, type Snapshot, type Status, type Tree } from './source';
 import s from './studio.module.css';
-import { Canvas } from './Canvas';
+import { Workspace } from './Workspace';
 import { delivery, progress, type Person } from './model';
 
 export default function StudioPage() {
@@ -17,7 +17,6 @@ export default function StudioPage() {
 function Studio({ network }: { network: string }) {
   const [selected, select] = useState('');
   const [explicit, setExplicit] = useState(false);
-  const [focus, setFocus] = useState('');
   const query = `?network_id=${encodeURIComponent(network)}`;
   const tree = useSWR<Tree>(`/api/hub/departments${query}`, read, { refreshInterval: 30000 });
   const choices = options(tree.data?.departments ?? []);
@@ -64,14 +63,14 @@ function Studio({ network }: { network: string }) {
       if (!pending) pending = window.setTimeout(() => { pending = undefined; void mutate(); }, 500);
     };
     events.onmessage = refresh;
-    for (const type of ['snapshot', 'event', 'task.dispatch', 'task.deliver', 'task.progress', 'git.push', 'git.merge']) events.addEventListener(type, refresh);
+    for (const type of ['snapshot', 'event', 'task.dispatch', 'task.deliver', 'task.progress', 'git.push', 'git.merge', 'page.changed', 'artifact.ready']) events.addEventListener(type, refresh);
     return () => { events.close(); window.clearTimeout(pending); };
   }, [query, live, mutate]);
 
   const issue = tree.error || status.error || cards.error || (id && people.error);
   const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
   const key = `${scope}:${live}`;
-  return <div className={s.studio} data-selected-node={focus.startsWith(key + '/') ? focus.slice(key.length + 1) : ''}>
+  return <div className={s.studio}>
     <header>
       <select aria-label="选择组织架构" value={id} onChange={event => { select(event.target.value); setExplicit(false); }}>
         <option value="">全网总览 · All Networks</option>
@@ -84,15 +83,7 @@ function Studio({ network }: { network: string }) {
     <div className={s.progress}>交付进度 <b>{pct === null ? '—' : `${pct}%`}</b><i><em style={{width:`${pct ?? 0}%`}} /></i>
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
-    <Canvas key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes}
-      selected={focus.startsWith(key + '/') ? focus.slice(key.length + 1) : ''} select={v => setFocus(v ? key + '/' + v : '')} />
-    <section className={s.board}><h2>项目管理看板</h2>
-      <p>进行中需求 · {cards.data ? stages[1] + stages[2] : '—'}</p>
-    </section>
-    <aside><h2>实时台账</h2>
-      <p>{issue ? '部分数据更新失败，正在重试' : !nodes || !cards.data || !tree.data ? '正在同步…' : 'CommHub · 自动刷新'}</p>
-      <div>组织部门 <strong>{choices.length || (tree.data ? 0 : '—')}</strong></div>
-      <div>范围内节点 <strong>{mes?.nodes.length ?? nodes?.length ?? '—'}</strong></div>
-    </aside>
+    <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
+      warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || (scope !== undefined && !cards.data) ? '正在同步…' : ''} />
   </div>;
 }
