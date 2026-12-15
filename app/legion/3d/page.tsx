@@ -2451,11 +2451,11 @@ export default function Legion3DPage() {
         ctx.restore();
       }
       let edgeEnergy = 0;
-      // 沿选中部门向上追溯，避免把同名部门或下级分支一起加粗。
+      // 按节点 ID 向上追溯，让成员、Agent 和部门共用同一条聚焦路径。
       const selectedId = selectedRef.current;
       let ancestor = selectedId ? byId.get(selectedId)?.item : undefined;
       const route = new Set<string>();
-      while (ancestor?.kind === 'group' && !route.has(ancestor.id)) {
+      while (ancestor && ancestor.kind !== 'core' && !route.has(ancestor.id)) {
         route.add(ancestor.id);
         ancestor = ancestor.parentId ? byId.get(ancestor.parentId)?.item : undefined;
       }
@@ -2491,10 +2491,10 @@ export default function Legion3DPage() {
         if (edgeReveal <= 0) continue;
         ctx.globalAlpha = Math.min(1, baseAlpha * LINK_BOOST * edgeReveal * lenFade) * (e.lit ? branchContrast(e) : 1);
         ctx.lineWidth = e.trunk ? 1.8 : huge ? 0.7 : e.lit && activeSet ? 1.4 : dark ? 0.75 : 0.8;
-        if (e.trunk && e.lit && route.has(e.b.item.id)) {
+        if (e.lit && route.has(e.b.item.id)) {
           const terminal = e.b.item.id === selectedId;
           ctx.globalAlpha = (terminal ? 1 : 0.84) * edgeReveal;
-          ctx.lineWidth = terminal ? 2.8 : 2.2;
+          ctx.lineWidth = (terminal ? 2.8 : 2.2) * (e.trunk ? 1 : 0.8);
           if (terminal) {
             const beam = ctx.createLinearGradient(e.a.projected.x, e.a.projected.y, e.b.projected.x, e.b.projected.y);
             beam.addColorStop(0, tk.accent);
@@ -2516,13 +2516,13 @@ export default function Legion3DPage() {
       let flowDrawn = 0;
       ctx.save();
       ctx.lineCap = 'round';
-      // 优先给选中部门和上级路径分配光流，保留原索引，切换选中项时光点不跳相位。
+      // 优先给选中节点和上级路径分配光流，保留原索引，切换选中项时光点不跳相位。
       edgeDraws.map((edge, index) => {
-        const onRoute = edge.trunk && route.has(edge.b.item.id);
+        const onRoute = route.has(edge.b.item.id);
         const terminal = onRoute && edge.b.item.id === selectedId;
         return { edge, index, terminal, priority: terminal ? 3 : onRoute ? 2 : edge.trunk ? 1 : 0 };
-      }).sort((a, b) => b.priority - a.priority).forEach(({ edge: e, index: i, terminal }) => {
-        if (interacting || !e.lit || (!e.trunk && i % cometStride !== 0) || flowDrawn >= flowBudget) return;
+      }).sort((a, b) => b.priority - a.priority).forEach(({ edge: e, index: i, terminal, priority }) => {
+        if (interacting || !e.lit || (priority === 0 && i % cometStride !== 0) || flowDrawn >= flowBudget) return;
         const ax = e.a.projected.x, ay = e.a.projected.y, bx = e.b.projected.x, by = e.b.projected.y;
         const length = Math.hypot(e.cx - ax, e.cy - ay) + Math.hypot(bx - e.cx, by - e.cy);
         if (length < 24) return;
