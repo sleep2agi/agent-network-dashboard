@@ -4970,7 +4970,8 @@ export default function Legion3DPage() {
         // flex 子项默认会收缩：只写 nowrap 会把按钮压到 48px、标签折成两行（实拍）。
         // 用 [&>*]:shrink-0 保持自然宽度，整行横向滚动。
         // 手机首屏五个常用按钮按容器等分，切换自转状态时光流入口也保持原位。
-        className="pointer-events-auto flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [&>*]:shrink-0 max-sm:gap-1 max-sm:[&>button[data-primary]]:basis-[calc((100%_-_1rem)/5)] max-sm:[&>button[data-primary]]:min-h-11 max-sm:[&>button[data-primary]]:px-0.5 max-sm:[&>button[data-primary]]:whitespace-nowrap sm:flex-wrap sm:justify-end sm:gap-1 sm:overflow-visible sm:pb-0"
+        // 展开时五个常用按钮留在首行，菜单独占下一行，避免横向裁切组织图入口。
+        className={`pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5 [&>*]:shrink-0 max-sm:gap-1 max-sm:[&>button[data-primary]]:basis-[calc((100%_-_1rem)/5)] max-sm:[&>button[data-primary]]:min-h-11 max-sm:[&>button[data-primary]]:px-0.5 max-sm:[&>button[data-primary]]:whitespace-nowrap sm:flex-wrap sm:justify-end sm:gap-1 sm:overflow-visible sm:pb-0 ${toolsOpen ? 'max-sm:flex-wrap max-sm:[&>button[data-primary]]:order-first max-sm:max-h-[50dvh] max-sm:overscroll-contain' : 'flex-nowrap'}`}
         onKeyDown={e => {
           // Enter activates the focused control, even when a node is selected.
           if (e.key === 'Enter') e.stopPropagation();
