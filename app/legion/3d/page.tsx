@@ -2373,11 +2373,13 @@ export default function Legion3DPage() {
 
       // Structural light channels stay visible in a dense scene. Moving streaks
       // illustrate parent-to-child relationships, not live task traffic.
-      const curveOf = (ax: number, ay: number, bx: number, by: number, i: number) => {
+      const curveOf = (ax: number, ay: number, bx: number, by: number, i: number, selectedLeaf: boolean) => {
         const dx = bx - ax;
         const dy = by - ay;
         const d = Math.hypot(dx, dy) || 1;
-        const off = Math.min(56, d * 0.16) * (i % 2 ? -1 : 1);
+        // 近邻投影容易被头像盖住。仅给选中末段留一段可见弧线，重合时平滑收起。
+        const bend = selectedLeaf ? Math.min(d * 4, Math.max(0, 24 - d)) : 0;
+        const off = Math.max(bend, Math.min(56, d * 0.16)) * (i % 2 ? -1 : 1);
         return { cx: (ax + bx) / 2 - (dy / d) * off, cy: (ay + by) / 2 + (dx / d) * off };
       };
       const quadAt = (ax: number, ay: number, cx: number, cy: number, bx: number, by: number, t: number) => {
@@ -2391,7 +2393,8 @@ export default function Legion3DPage() {
         const b = byId.get(edge.to);
         if (!a || !b) return;
         const lit = !activeSet || (activeSet.has(edge.from) && activeSet.has(edge.to));
-        const { cx, cy } = curveOf(a.projected.x, a.projected.y, b.projected.x, b.projected.y, i);
+        const { cx, cy } = curveOf(a.projected.x, a.projected.y, b.projected.x, b.projected.y, i,
+          lit && edge.to === selectedRef.current && b.item.kind !== 'group');
         // 父子部门之间的连线向下垂一层，读得出「这条线是往下走的」。
         const sag = dropSag(
           a.item.kind === 'group' ? a.item.depth ?? 1 : undefined,
@@ -2525,7 +2528,8 @@ export default function Legion3DPage() {
         if (interacting || !e.lit || (priority === 0 && i % cometStride !== 0) || flowDrawn >= flowBudget) return;
         const ax = e.a.projected.x, ay = e.a.projected.y, bx = e.b.projected.x, by = e.b.projected.y;
         const length = Math.hypot(e.cx - ax, e.cy - ay) + Math.hypot(bx - e.cx, by - e.cy);
-        if (length < 24) return;
+        // 手机端成员与 Agent 间距较短，只为选中末段保留光点；近乎重合时仍略过。
+        if (length < (terminal ? 8 : 24)) return;
         flowDrawn++;
         // Phase belongs to the world-space edge. Projected length changes when
         // the camera moves, which must not move paused light along that edge.
