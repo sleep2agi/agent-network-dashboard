@@ -21,6 +21,11 @@
 .studio button[aria-pressed=true] { color: #80bbff; border-color: #387ed8; }
 .studio h1, .studio h2 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .studio header span { margin-left: auto; color: #73c1ff; }
+.picker { position: relative; width: min(300px, 100%); }
+.picker > div { position: absolute; top: calc(100% + 4px); z-index: 5; width: 100%; max-height: 48vh; overflow: auto; padding: 6px; background: #101a2e; border: 1px solid #344765; border-radius: 8px; }
+.picker button, .picker input { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.picker > button { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.picker input { padding: 10px; background: #091222; position: sticky; top: 0; }
 .progress { gap: 8px; overflow-x: auto; white-space: nowrap; }
 .progress i { flex: 1; min-width: 56px; height: 7px; background: #1d2940; border-radius: 8px; }
 .progress em { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#409bff,#18dfac); transition: width .4s; }
@@ -88,7 +93,9 @@
 .cards em { float:right; color:var(--tone); font-style:normal; }
 .cards i { position:absolute; inset:auto auto 0 0; background:var(--tone); height:3px; }
 .viewer[open] { position:fixed; inset:0; margin:0; width:100%; height:100dvh; max-width:none; max-height:none; padding:0; border:0; display:grid; grid-template-rows:auto minmax(0,1fr); background:#090d18; color:inherit; }
-.viewer > div { display:flex; gap:6px; padding:8px; }
+.viewer > div { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px; }
+.viewer > div strong { font-size:14px; color:#9acaff; }
+@media (max-width: 680px) { .viewer > div strong { flex-basis:100%; } }
 .viewer select { min-width:0; flex:1; }
 .viewer iframe { width:100%; height:100%; border:0; }
 @media (max-width: 1150px) {

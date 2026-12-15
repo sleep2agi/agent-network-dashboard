@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { useNetworkId } from '../lib/network-context';
-import { directory, mesPath, options, read, scopedNodes, type Snapshot, type Status, type Tree } from './source';
+import { directory, matchesPath, options, read, scopedNodes, studioScope, type Snapshot, type Status, type Tree } from './source';
 import s from './studio.module.css';
 import { Workspace } from './Workspace';
 import { delivery, progress, type Person } from './model';
@@ -14,27 +14,50 @@ export default function StudioPage() {
   return <Studio key={networkId} network={networkId} />;
 }
 
+function DepartmentPicker({ choices, id, select }: { choices: ReturnType<typeof options>; id: string; select: (id:string)=>void }) {
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const rows = [{id:'', path:'全网总览 · All Networks'}, ...choices];
+  const matches = rows.filter(row => matchesPath(row.path,search));
+  function close() { setOpen(false); setSearch(''); }
+  function choose(value:string) { select(value); close(); }
+  return <div className={s.picker} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}
+    onKeyDown={e => { if (e.key==='Escape') { close(); e.currentTarget.querySelector('button')?.focus(); } }}>
+    <button aria-label="选择组织架构" aria-expanded={open} onClick={() => open ? close() : setOpen(true)}>
+      {rows.find(row=>row.id===id)?.path} ▾
+    </button>
+    {open && <div>
+      <input autoFocus type="search" aria-label="搜索部门路径" placeholder="搜索部门路径" value={search}
+        onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{
+          if (e.key==='Enter' && !e.nativeEvent.isComposing && matches.length) choose(matches[0].id);
+        }} />
+      {matches.map(row=><button key={row.id} aria-pressed={row.id===id} onClick={()=>choose(row.id)}>{row.path}</button>)}
+      {!matches.length && <p>没有匹配的部门</p>}
+    </div>}
+  </div>;
+}
+
 function Studio({ network }: { network: string }) {
   const [selected, select] = useState('');
-  const [explicit, setExplicit] = useState(false);
+  const [previous, remember] = useState('');
   const query = `?network_id=${encodeURIComponent(network)}`;
   const tree = useSWR<Tree>(`/api/hub/departments${query}`, read, { refreshInterval: 30000 });
   const choices = options(tree.data?.departments ?? []);
-  const choice = choices.find(c => c.id === selected);
-  const id = choice?.id ?? '';
+  const { choice, id, mesId, requested } = studioScope(choices,selected);
+  function switchTo(next:string) {
+    if (next===mesId && !requested) remember(id);
+    select(next);
+  }
   const status = useSWR<Status>(`/api/hub/status${query}`, read, { refreshInterval: 10000 });
   const people = useSWR(`/api/hub/people${query}`, directory, { refreshInterval: 30000 });
   const nodes = status.data?.sessions && (!id || people.data) ? scopedNodes(status.data, network, id,
     tree.data ?? { departments: [] }, people.data ?? []) : undefined;
-  const auto = choice?.path === mesPath;
-  const requested = auto || explicit;
   const { data, error, mutate } = useSWR<Snapshot>(requested ? `/api/studio/snapshot${query}` : null,
     read, { refreshInterval: 15000, errorRetryInterval: 30000 });
   const mes = requested && !error && data?.hub_ok && Array.isArray(data.nodes) && Array.isArray(data.groups) ? data : null;
   const live = !!mes;
-  const scope = live ? choices.find(c => c.path === mesPath)?.id : id;
-  const filter = scope ? `&department_id=${encodeURIComponent(scope)}` : '';
-  const cards = useSWR(scope === undefined ? null : `/api/hub/requirements${query}${filter}&view=summary&limit=200`,
+  const filter = id ? `&department_id=${encodeURIComponent(id)}` : '';
+  const cards = useSWR(`/api/hub/requirements${query}${filter}&view=summary&limit=200`,
     delivery, { refreshInterval: 30000 });
   const rows = cards.data ?? [], pct = progress(rows);
   const stages = [rows.filter(c => c.column === 'pool').length, rows.filter(c => c.column === 'doing' && progress([c]) !== 100).length,
@@ -69,21 +92,18 @@ function Studio({ network }: { network: string }) {
 
   const issue = tree.error || status.error || cards.error || (id && people.error);
   const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
-  const key = `${scope}:${live}`;
+  const key = `${id}:${live}`;
   return <div className={s.studio}>
     <header>
-      <select aria-label="选择组织架构" value={id} onChange={event => { select(event.target.value); setExplicit(false); }}>
-        <option value="">全网总览 · All Networks</option>
-        {choices.map(row => <option key={row.id} value={row.id}>{row.path}</option>)}
-      </select>
+      <DepartmentPicker choices={choices} id={id} select={switchTo} />
       <h1>协同作战台</h1>
-      <button type="button" disabled={auto} aria-pressed={requested} onClick={() => setExplicit(!explicit)}>MES 实景</button>
+      <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
       <span role="status">{mode} {live && stream}</span>
     </header>
     <div className={s.progress}>交付进度 <b>{pct === null ? '—' : `${pct}%`}</b><i><em style={{width:`${pct ?? 0}%`}} /></i>
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
-      warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || (scope !== undefined && !cards.data) ? '正在同步…' : ''} />
+      warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />
   </div>;
 }

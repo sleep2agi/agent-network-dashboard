@@ -8,11 +8,22 @@ export type Tree = { departments: Department[]; members?: { user_id: string; dep
 export type Status = { sessions: { node_id?: string; alias: string; status: string; network_id?: string }[] };
 export type Activity = { id: string | number; type?: string; event_type?: string; ts?: string; created_at?: string;
   screen?: string; commit?: string; source_ref?: string; artifact?: string | { screen?: string; commit?: string; path?: string };
-  from_node?: string; to_node?: string; actor?: string; task_id?: string; to_status?: string };
+  from_node?: string; to_node?: string; from?: string; to?: string; actor?: string; task_id?: string; to_status?: string };
 export type Snapshot = { nodes: { alias: string; state: string; group: string }[]; groups: { name: string }[]; hub_ok: boolean;
   artifacts?: { tests?: number }; events?: Activity[]; dev_ledger?: { commits: number; merges: number; files?: { total: number };
     hourly?: { hour: string; commits: number }[]; top_authors: { who: string; commits: number }[] } };
 export const mesPath = 'TMAI / MES系统团队';
+export function studioScope(choices: {id:string; path:string}[], selected:string) {
+  const choice = choices.find(c => c.id === selected);
+  const matches = choices.filter(c => c.path === mesPath);
+  const mesId = matches.length === 1 ? matches[0].id : undefined;
+  return { id:choice?.id ?? '', choice, mesId, requested:!!mesId && choice?.id === mesId };
+}
+
+export function matchesPath(path:string, search:string) {
+  const value = path.toLowerCase();
+  return search.toLowerCase().trim().split(/\s+/).every(word => value.includes(word));
+}
 
 export function options(rows: Department[]) {
   const byId = new Map(rows.map(row => [row.id, row]));

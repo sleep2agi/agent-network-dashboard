@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Canvas } from './Canvas';
 import { Inspector, Screens, Viewer } from './Panels';
-import { links, progress, type Card, type Person, type Task } from './model';
+import { endpoints, links, progress, type Card, type Person, type Task } from './model';
 import { read, type Activity, type Snapshot } from './source';
 import { previews, pulse, versions, when, type Frame, type Screen } from './timeline';
 import s from './studio.module.css';
@@ -28,15 +28,21 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
   const nodes = [hub,...people];
   const names = new Map(nodes.map(p => [p.id,p.alias]));
   const taskList = tasks.data?.tasks ?? [];
-  const actor = (e: Activity) => {
-    const task = taskList.find(t => e.task_id && t.task_id === e.task_id);
-    return [e.from_node || task?.from_name || e.actor, e.to_node || task?.to_name].map(ref =>
-      ref && (names.get(ref) || nodes.find(n => n.alias === ref)?.alias)).filter(Boolean);
-  };
-  const all = [...(mes ? mes.events ?? [] : events.data?.events ?? [])].filter(e => mes || actor(e).length).sort((a,b) => when(b)-when(a));
+  const resolve = endpoints(taskList,people,hub);
+  const all = (mes ? mes.events ?? [] : events.data?.events ?? []).filter(e => {
+    const {a,b} = resolve(e);
+    return mes || a || b;
+  }).sort((a,b) => when(b)-when(a));
   const { bars, peaks, start, end } = pulse(mes, all, now);
   const clock = seconds === null ? null : start + (end-start)*seconds/90;
   const feed = clock === null ? all : all.filter(e => when(e) >= start && when(e) <= clock);
+  const paths = links(feed,taskList,people,hub);
+  function direction(e: Activity) {
+    const {a,b,action} = resolve(e);
+    if (!action) return a?.alias || b?.alias || '系统';
+    const path = paths.find(p => p.a===a?.id && p.b===b?.id);
+    return `${a?.alias || '来源未知'} → ${b?.alias || '目标未知'}${path ? ` × ${path.weight}` : ''}`;
+  }
   const frames = previews(screens,feed,clock ?? Infinity);
   const unavailable = !!(!mes && (events.error || tasks.error || events.data?.unavailable));
   const groups = [rows, rows.filter(core), rows.filter(c => c.column==='doing'), rows.filter(c => c.column==='done')];
@@ -94,7 +100,7 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
     <aside aria-label="协作详情" key={selected?.id || 'hud'}>
       {warning && <p role="status">{warning}</p>}
       {selected ? <Inspector person={selected} query={query} rows={rows} mes={mes} names={names}
-        paths={links(feed,taskList,people,hub)} close={() => select()} /> : <>
+        paths={paths} close={() => select()} /> : <>
         <h2>实时工程台账 <small>{clock!==null ? '历史回放' : warning || unavailable ? '同步异常' : '● LIVE'}</small></h2>
         <div className={s.stats}>{stats.map(([label,value]) => <div key={label}><strong>{value ?? '—'}</strong>{label}</div>)}</div>
         <h2>8 小时{mes?'冲刺 · 提交':'协作脉冲'} <small>{peaks.map(h=>`${h.label}时 ${h.value}`).join(' · ')}</small></h2>
@@ -109,7 +115,7 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
           <p>工作中 {people.filter(p=>p.state==='working').length} · 空闲 {people.filter(p=>p.state==='idle').length} · 离线 {people.filter(p=>p.state==='offline').length}</p></>}
         <h2>最近协作流 <small>{clock===null?'最近事件':'历史回放'}</small></h2>
         <div className={s.feed}>{unavailable ? '事件源不可用' : feed.length ? feed.slice(0,30).map(e =>
-          <div key={e.id}><time>{time(when(e))}</time> {e.type || e.event_type || e.to_status} · {actor(e).join(' → ') || '系统'}</div>) : '暂无协作事件'}</div>
+          <div key={e.id}><time>{time(when(e))}</time> {e.type || e.event_type || e.to_status} · {direction(e)}</div>) : '暂无协作事件'}</div>
       </>}
     </aside>
     {open && <Viewer query={query} initial={open} frames={versions(screens)} close={()=>show(null)} />}
