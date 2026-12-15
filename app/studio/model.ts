@@ -49,23 +49,30 @@ export function arrange(people: Person[]) {
 }
 
 export type Task = { task_id: string; from_name: string; to_name: string };
-export function links(events: Activity[], tasks: Task[], people: Person[], hub: Person) {
+export function endpoints(tasks: Task[], people: Person[], hub: Person) {
   const byId = new Map(people.concat(hub).map(p => [p.id, p]));
   const byName = new Map<string, Person | undefined>();
   for (const p of byId.values()) byName.set(p.alias, byName.has(p.alias) ? undefined : p);
   const find = (key?: string) => key ? byId.get(key) ?? byName.get(key) : undefined;
-  const paths = new Map<string, { a: string; b: string; weight: number; action: string; event: Activity }>();
-  for (const event of new Map(events.map(e => [e.id, e])).values()) {
+  return (event: Activity) => {
     const type = event.type || event.event_type || event.to_status || '';
     const task = event.task_id ? tasks.find(t => t.task_id === event.task_id) : undefined;
     const action = /git\.merge/.test(type) ? '合并' : /git\.push|branch\.push|artifact\.ready/.test(type) ? '产出' :
       /(?:^|[._])(ack|acknowledged|deliver|delivered|progress|working|running|accept|accepted)$/.test(type) ? '回执' :
       /(?:^|[._])(dispatch|dispatched|created|assign|assigned|sent)$/.test(type) ? '派工' : '';
+    const output = action === '合并' || action === '产出';
+    const a = find(event.from_node || event.from || task?.from_name || (action && !output ? undefined : event.actor));
+    const b = output ? hub : find(event.to_node || event.to || task?.to_name);
+    return { a, b, action };
+  };
+}
+
+export function links(events: Activity[], tasks: Task[], people: Person[], hub: Person) {
+  const resolve = endpoints(tasks,people,hub);
+  const paths = new Map<string, { a: string; b: string; weight: number; action: string; event: Activity }>();
+  for (const event of new Map(events.map(e => [e.id, e])).values()) {
+    const { a, b, action } = resolve(event);
     if (!action) continue;
-    const source = find(event.from_node || task?.from_name), target = find(event.to_node || task?.to_name);
-    const worker = find(event.actor) ?? source;
-    const a = action === '合并' || action === '产出' ? worker : action === '派工' ? hub : source ?? (!event.from_node && !task?.from_name ? hub : undefined);
-    const b = action === '合并' || action === '产出' ? hub : target ?? (!event.to_node ? find(event.actor) : undefined);
     if (!a || !b || a === b) continue;
     const key = JSON.stringify([a.id,b.id]), prev = paths.get(key);
     const time = (e: Activity) => Date.parse(e.ts || e.created_at || '') || 0;

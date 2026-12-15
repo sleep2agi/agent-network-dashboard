@@ -58,7 +58,8 @@ export function Viewer({query,initial,frames,close}:{query:string;initial:Frame;
     return ()=>el.close();
   },[]);
   return <dialog ref={ref} className={s.viewer} aria-label="MES 实景版本" onCancel={close}>
-    <div><select aria-label="切换屏幕" value={frame.screen} onChange={e=>set(frames.find(f=>f.screen===e.target.value)!)}>
+    <div><strong>基于真实开发过程的演示系统</strong>
+      <select aria-label="切换屏幕" value={frame.screen} onChange={e=>set(frames.find(f=>f.screen===e.target.value)!)}>
       {[...new Set(frames.map(r=>r.screen))].map(name=><option key={name}>{name}</option>)}</select>
       <select aria-label="历史版本" value={frame.commit} onChange={e=>set(revisions.find(r=>r.commit===e.target.value)!)}>
         {revisions.map(r=><option key={r.commit} value={r.commit}>{new Date(r.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {r.commit.slice(0,8)}</option>)}

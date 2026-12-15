@@ -18,9 +18,30 @@ test('不均匀八组与大部门布局保留所有人且不相交', () => {
 
 test('派工去重、回执转绿、合并回流，未知目标不连线', () => {
   const hub = {id:'h',alias:'指挥'}, p = {id:'p',alias:'合成一'};
-  const send = {id:1,type:'task.dispatch',to_node:p.alias};
+  const send = {id:1,type:'task.dispatch',from_node:hub.id,to_node:p.alias};
   const paths = links([send,send,{...send,id:2,type:'task.deliver'},
     {...send,id:3,to_node:'未知'}, {id:4,type:'git.merge',from_node:p.alias},
     {...send,id:5,type:'task.rollback'}, {...send,id:6,type:'task.progress',from_node:'未知'}], [], [p], hub);
   expect(paths.map(l=>[l.a,l.b,l.action,l.weight])).toEqual([['h','p','回执',2],['p','h','合并',1]]);
+});
+
+const team = [{id:'n1',alias:'合成甲'},{id:'n4',alias:'合成乙'}], hub = {id:'h',alias:'指挥'};
+const dispatch = {type:'task.dispatch',task_id:'t',id:1};
+function edges(...events) {
+  return links(events,[{task_id:'t',from_name:'指挥',to_name:'合成乙'}],team,hub).map(p=>[p.a,p.b,p.action,p.weight]);
+}
+test('员工真实端点优先于任务，按方向去重加权',()=>{
+  const e={...dispatch,from_node:'n1',to_node:'n4'};
+  expect(edges(e,e,{...dispatch,id:2,from:'合成甲',to:'合成乙'})).toEqual([['n1','n4','派工',2]]);
+});
+test('指挥派工仅补缺失字段',()=>{
+  expect(edges({...dispatch,to_node:'n1'})).toEqual([['h','n1','派工',1]]);
+  expect(edges({...dispatch,from_node:'n1'})).toEqual([['n1','n4','派工',1]]);
+});
+test('反向回执保留独立方向',()=>{
+  expect(edges({...dispatch,type:'task.deliver',from_node:'n4',to_node:'n1'})).toEqual([['n4','n1','回执',1]]);
+});
+test('无来源、未知来源和未知目标都不造边',()=>{
+  expect(edges({...dispatch,task_id:null,to_node:'n4',actor:'h'}, {...dispatch,id:2,from_node:'未知'},
+    {...dispatch,id:3,to_node:'未知'}, {...dispatch,id:4,task_id:null,from_node:'n1'})).toEqual([]);
 });
