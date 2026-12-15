@@ -336,7 +336,8 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       const text = `${p.name} · ${p.agents}`;
       requests.push({ id: p.id, body: p, x: n.x, y: n.y, r: n.r, w: measure(text, deptFont) + 14, h: 20, priority: 900 + p.agents, required: width >= 640 || !!related?.has(p.id) });
     }
-    const agentLabels = proj.pixelsPerUnit >= 22;
+    const compactDept = width < 640 && sel?.kind === 'dept';
+    const agentLabels = proj.pixelsPerUnit >= 22 || compactDept;
     if (agentLabels) {
       let budget = 160;
       for (let i = projected.nodes.length - 1; i >= 0 && budget > 0; i--) {
@@ -351,9 +352,10 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     const labelHeight = legendRef.current ? Math.min(height, legendRef.current.offsetTop) : height;
     const bar = toolbarRef.current;
     const focusNodes: { id: string; x: number; y: number; r: number }[] = [];
-    if (sel?.kind === 'person') {
+    if (sel?.kind === 'person' || compactDept) {
       for (const n of projected.nodes) {
-        if (n.body.kind !== 'agent' || n.body.ownerId !== sel.id || (statusFilter && n.body.status !== statusFilter)) continue;
+        if (n.body.kind !== 'agent' || (statusFilter && n.body.status !== statusFilter)) continue;
+        if ((sel.kind === 'person' ? n.body.ownerId : n.body.deptId) !== sel.id) continue;
         if (n.x < 0 || n.y < 0 || n.x > width || n.y > labelHeight) continue;
         focusNodes.push({ id: n.body.id, x: n.x, y: n.y, r: n.r + 2 });
         if (focusNodes.length >= 160) break;
