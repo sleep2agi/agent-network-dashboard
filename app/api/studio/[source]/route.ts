@@ -40,7 +40,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ source: string 
       return new Response(page.body, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'" } });
     }
-    const result = await screenFetch(source, source === 'events');
+    const result = await screenFetch(source === 'events' ? 'events?mode=live' : source, source === 'events');
     if (source === 'events') {
       if (!result.headers.get('content-type')?.startsWith('text/event-stream')) return failure(502);
       return new Response(result.body, { headers: { ...headers, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' } });

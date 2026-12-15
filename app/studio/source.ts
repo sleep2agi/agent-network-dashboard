@@ -1,12 +1,15 @@
-type Department = { id: string; name: string; parent_id?: string | null };
+type Department = { id: string; name: string; parent_id?: string | null; leader_user_id?: string };
 type Agent = { node_id: string; department_id?: string | null };
 type Directory = {
-  people: { user_id: string; department?: { id: string }; agents: Agent[] }[];
+  people: { user_id: string; display_name?: string; department?: { id: string }; agents: Agent[] }[];
   agents_without_owner?: Agent[]; has_more?: boolean; next_offset?: number;
 };
 export type Tree = { departments: Department[]; members?: { user_id: string; department_id: string | null }[] };
 export type Status = { sessions: { node_id?: string; alias: string; status: string; network_id?: string }[] };
-export type Snapshot = { nodes: { alias: string; state: string }[]; groups: unknown[]; hub_ok: boolean };
+export type Activity = { id: string | number; type?: string; event_type?: string; ts?: string; created_at?: string;
+  from_node?: string; to_node?: string; actor?: string; task_id?: string; to_status?: string };
+export type Snapshot = { nodes: { alias: string; state: string; group: string }[]; groups: { name: string }[]; hub_ok: boolean;
+  events?: Activity[]; dev_ledger?: { commits: number; merges: number; top_authors: { who: string; commits: number }[] } };
 export const mesPath = 'TMAI / MES系统团队';
 
 export function options(rows: Department[]) {
@@ -45,13 +48,12 @@ export async function directory(url: string) {
 
 export function scopedNodes(status: Status, network: string, id: string, tree: Tree, pages: Directory[]) {
   const nodes = status.sessions.filter(n => !n.network_id || n.network_id === network);
-  if (!id) return nodes;
   const departments = new Set(options(tree.departments).filter(row => row.ids.has(id)).map(row => row.id));
   const members = new Map(tree.members?.map(m => [m.user_id, m.department_id]));
-  const included = new Set<string>();
+  const placement = new Map<string, string>();
   function add(agent: Agent, owner?: string | null) {
     const dept = agent.department_id === undefined ? owner : agent.department_id;
-    if (dept && departments.has(dept)) included.add(agent.node_id);
+    if (dept) placement.set(agent.node_id, dept);
   }
   for (const page of pages) {
     for (const person of page.people) {
@@ -60,5 +62,6 @@ export function scopedNodes(status: Status, network: string, id: string, tree: T
     }
     page.agents_without_owner?.forEach(agent => add(agent));
   }
-  return nodes.filter(node => node.node_id && included.has(node.node_id));
+  return nodes.map(node => ({ ...node, dept: placement.get(node.node_id ?? '') ?? '' }))
+    .filter(node => !id || departments.has(node.dept));
 }
