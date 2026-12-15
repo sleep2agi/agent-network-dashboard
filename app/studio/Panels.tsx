@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from 'react';
+import useSWR from 'swr';
+import { AliasAvatar } from '../components/AliasAvatar';
+import type { Profile } from '../lib/employee-profile';
+import type { Card, Person, links } from './model';
+import { read, type Snapshot } from './source';
+import type { Frame } from './timeline';
+import s from './studio.module.css';
+
+export function Inspector({person, query, rows, mes, names, paths, close}: {
+  person: Person; query:string; rows: Card[]; mes: Snapshot | null; names: Map<string,string>;
+  paths: ReturnType<typeof links>; close: () => void;
+}) {
+  const profile = useSWR<{profile:Profile}>(person.state==='组织枢纽' ? null :
+    `/api/hub/nodes/${encodeURIComponent(person.id)}/profile-card${query}`,read,{shouldRetryOnError:false});
+  const info = profile.data?.profile;
+  const mine = rows.filter(c => c.agent_owner?.id === person.id);
+  const rel = paths.filter(p => p.a===person.id || p.b===person.id);
+  const commits = mes?.dev_ledger?.top_authors?.find(a=>a.who===person.alias)?.commits;
+  const arc = 2*Math.PI*44*.75;
+  return <>
+    <button onClick={close}>← 返回全局 HUD</button>
+    <div className={s.portrait}>
+      <svg viewBox="0 0 100 100" fill="none" strokeWidth={5} strokeLinecap="round">
+        <g transform="rotate(135 50 50)"><circle cx={50} cy={50} r={44} stroke="#263650" strokeDasharray={`${arc} ${arc}`} />
+          {!!person.pct && <circle cx={50} cy={50} r={44} stroke="#3bdbb6" strokeDasharray={`${arc*person.pct/100} ${2*arc}`} />}</g>
+      </svg>
+      <AliasAvatar alias={person.alias} size={68}/><b>{person.pct===null?'—':`${person.pct}%`}</b>
+    </div>
+    <h2>{person.alias} · {person.state}</h2>
+    <p>{info?.title || person.label || '角色未提供'} · 工号 {info?.employee_id || '—'}</p>
+    <h2>当前承接事项</h2>
+    {mine.some(c=>c.column==='doing') ? mine.filter(c=>c.column==='doing').map(c=><p key={c.id}>#{c.seq} {c.name}</p>) : <p>暂无在制事项</p>}
+    <h2>交付记录 {commits!==undefined && `· ${commits} 次提交`}</h2>
+    {mine.some(c=>c.column==='done') ? mine.filter(c=>c.column==='done').map(c=><p key={c.id}>✓ #{c.seq} {c.name}</p>) : <p>暂无已验收事项</p>}
+    <h2>上下游协作链</h2>
+    {rel.length ? rel.map(l=><p key={l.event.id}>{names.get(l.a)} → {names.get(l.b)} · {l.action} × {l.weight}</p>) : <p>暂无匹配的协作事件</p>}
+  </>;
+}
+
+function url(query:string, f:Frame) {
+  return `/api/studio/mes/page${query}&${new URLSearchParams({screen:f.screen,commit:f.commit})}`;
+}
+export function Screens({frames,query,show,error}:{frames:Frame[]; query:string; show:(f:Frame)=>void; error:boolean}) {
+  return <><h2>MES 实景双屏 <small>{error?'目录更新失败':'点击展开 ↗'}</small></h2>
+    <div className={s.thumbs}>{frames.map(f=><button key={f.screen} onClick={()=>show(f)}>
+      <iframe tabIndex={-1} sandbox="allow-scripts" title={`预览 ${f.screen}`} src={url(query,f)} />
+      <span>{f.screen} · {f.commit.slice(0,7)}</span></button>)}{!frames.length && '暂无可用版本'}</div></>;
+}
+
+export function Viewer({query,initial,frames,close}:{query:string;initial:Frame;frames:Frame[];close:()=>void}) {
+  const ref=useRef<HTMLDialogElement>(null);
+  const [frame,set]=useState(initial);
+  const revisions=frames.filter(r=>r.screen===frame.screen);
+  useEffect(()=>{
+    const el=ref.current!;
+    el.showModal();
+    return ()=>el.close();
+  },[]);
+  return <dialog ref={ref} className={s.viewer} aria-label="MES 实景版本" onCancel={close}>
+    <div><select aria-label="切换屏幕" value={frame.screen} onChange={e=>set(frames.find(f=>f.screen===e.target.value)!)}>
+      {[...new Set(frames.map(r=>r.screen))].map(name=><option key={name}>{name}</option>)}</select>
+      <select aria-label="历史版本" value={frame.commit} onChange={e=>set(revisions.find(r=>r.commit===e.target.value)!)}>
+        {revisions.map(r=><option key={r.commit} value={r.commit}>{new Date(r.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {r.commit.slice(0,8)}</option>)}
+      </select><button onClick={close}>关闭</button></div>
+    {revisions.some(r=>r.commit===frame.commit) ? <iframe title="MES 实景" sandbox="allow-scripts" src={url(query,frame)} /> : <p>当前版本已不可用</p>}
+  </dialog>;
+}

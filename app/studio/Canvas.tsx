@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import useSWR from 'swr';
 import { AliasAvatar } from '../components/AliasAvatar';
 import { arrange, links, type Person, type Task } from './model';
-import { read, type Activity, type Snapshot } from './source';
+import type { Activity, Snapshot } from './source';
 import s from './studio.module.css';
 
 const muted = (p: Person) => /offline|error|fault|failed|replaced|stopped|离线|故障|换人/i.test(p.state);
@@ -34,11 +33,10 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
   </g>;
 }
 
-export function Canvas({ people, hub, query, mes, selected, select }: {
-  people: Person[]; hub: Person; query: string; mes: Snapshot | null; selected: string; select: (id: string) => void;
+export function Canvas({ people, hub, mes, selected, select, events, tasks, clock, unavailable, children }: {
+  people: Person[]; hub: Person; mes: Snapshot | null; selected: string; select: (id: string) => void;
+  events: Activity[]; tasks: Task[]; clock: number | null; unavailable: boolean; children: React.ReactNode;
 }) {
-  const events = useSWR<{ events: Activity[]; unavailable?: boolean }>(mes ? null : `/api/hub/task-events${query}&limit=100`, read, { refreshInterval: 5000 });
-  const tasks = useSWR<{ tasks: Task[] }>(mes ? null : `/api/hub/tasks${query}&limit=100`, read, { refreshInterval: 10000 });
   const [now, tick] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => tick(Date.now()), 1000);
@@ -49,7 +47,7 @@ export function Canvas({ people, hub, query, mes, selected, select }: {
   const nodes = [{ ...hub, x: 86, y: center-69 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
-  const paths = links(mes ? mes.events ?? [] : events.data?.events ?? [], mes ? [] : tasks.data?.tasks ?? [], people, hub);
+  const paths = links(events, tasks, people, hub);
   const near = new Set([focus]), actions = new Map<string,string>();
   const ledger = mes?.dev_ledger;
   const stats = mes ? [['提交',ledger?.commits],['合并',ledger?.merges],['节点',nodes.length],['分组',boxes.length]] :
@@ -58,8 +56,8 @@ export function Canvas({ people, hub, query, mes, selected, select }: {
     const start = points.get(a)!, end = points.get(b)!;
     const direct = !focus || a === focus || b === focus;
     if (direct) { near.add(a); near.add(b); }
-    const age = now - Date.parse(event.ts || event.created_at || '');
-    const fresh = age >= 0 && age < 12000 && !muted(start) && !muted(end);
+    const age = (clock ?? now) - Date.parse(event.ts || event.created_at || '');
+    const fresh = age >= 0 && age < (clock === null ? 12000 : 900000) && !muted(start) && !muted(end);
     if (fresh) actions.set(action === '产出' ? a : b, action);
     const x = a === hub.id ? 160 : start.x, y = a === hub.id ? center : start.y;
     const u = b === hub.id ? 160 : end.x, v = b === hub.id ? center : end.y;
@@ -74,11 +72,11 @@ export function Canvas({ people, hub, query, mes, selected, select }: {
         <animateMotion path={d} dur="1.7s" rotate="auto" repeatCount="indefinite" /></g>}
     </g>;
   });
-  return <section className={s.canvas} aria-label="协作拓扑" onClick={() => select('')}>
+  return <section className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
     <div className={s.viewport}>
       <svg viewBox={`0 0 ${width} ${height}`} style={{minHeight:height*.6, minWidth:width*.58}} fill="#eef5ff" textAnchor="middle">
         {boxes.map(({team,x,y,h}) => <g key={team[0].group} transform={`translate(${x} ${y})`}>
-          <rect width={232} height={h} rx={12} fill="#121f36" fillOpacity={.72} stroke="#334765" />
+          <rect width={232} height={h} rx={12} fill="#121f36" fillOpacity={.72} stroke={team.some(p => p.id===focus) ? '#54baff' : '#334765'} />
           <text x={12} y={21} textAnchor="start" fontSize={14} fontWeight={600}>{team[0].label.slice(0,11)}</text>
           <text x={220} y={21} textAnchor="end" fill="#62e2cc">{team.filter(p => !muted(p)).length}/{team.length}</text>
         </g>)}
@@ -94,6 +92,6 @@ export function Canvas({ people, hub, query, mes, selected, select }: {
         </g>)}
       </svg>
     </div>
-    <footer>基于真实开发过程的演示系统 · {!mes && (events.error || tasks.error || events.data?.unavailable) ? '协作事件不可用' : paths.length ? `${paths.length} 条协作路径` : '暂无可匹配的协作事件'}</footer>
+    <footer>基于真实开发过程的演示系统 · {clock !== null && '历史回放 · '}{unavailable ? '协作事件不可用' : paths.length ? `${paths.length} 条协作路径` : '暂无可匹配的协作事件'}{children}</footer>
   </section>;
 }
