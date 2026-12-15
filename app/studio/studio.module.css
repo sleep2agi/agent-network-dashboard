@@ -112,6 +112,12 @@
 .viewer > div strong { font-size:14px; color:#9acaff; }
 @media (max-width: 680px) { .viewer > div strong { flex-basis:100%; } }
 .viewer select { min-width:0; flex:1; }
+.studio .replay { margin-top:10px; padding:9px; border-radius:8px; background:#092537; font-size:clamp(12px,.42vw,16px); }
+.replay > button { float:right; }
+.studio .replay .clock { display:block; color:#6effd5; font-size:clamp(15px,.52vw,20px); font-variant-numeric:tabular-nums; }
+.studio .history { padding:0; display:grid; grid-template-rows:minmax(0,1fr) auto; text-align:center; }
+.history span { padding:4px; color:#77e8d0; }
+.thumbs button span { white-space:normal; overflow-wrap:anywhere; }
 .viewer iframe { width:100%; height:100%; border:0; }
 @media (max-width: 1150px) {
   .studio { height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 42px minmax(300px, 45vh) 226px auto; }

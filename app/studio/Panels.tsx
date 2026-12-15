@@ -3,8 +3,8 @@ import useSWR from 'swr';
 import { AliasAvatar } from '../components/AliasAvatar';
 import type { Profile } from '../lib/employee-profile';
 import { muted, type Card, type Person, type links } from './model';
-import { read, type Snapshot } from './source';
-import type { Frame } from './timeline';
+import { read, replayUrls, type Snapshot } from './source';
+import { stamp, type Frame } from './timeline';
 import s from './studio.module.css';
 
 export function Inspector({person, query, rows, mes, names, paths, close}: {
@@ -42,16 +42,30 @@ export function Inspector({person, query, rows, mes, names, paths, close}: {
 function url(query:string, f:Frame) {
   return `/api/studio/mes/page${query}&${new URLSearchParams({screen:f.screen,commit:f.commit})}`;
 }
-export function Screens({frames,query,show,error}:{frames:Frame[]; query:string; show:(f:Frame)=>void; error:boolean}) {
+function Historical({query,frame,clock,full=false}:{query:string;frame:Frame;clock:number;full?:boolean}) {
+  const src = replayUrls(query).page(frame.screen,clock);
+  const {data,error} = useSWR(src,async path=>{
+    const response=await fetch(path,{redirect:'error'});
+    const commit=response.headers.get('X-Page-Commit'), ts=response.headers.get('X-Page-Ts');
+    if (!response.ok || !commit || !ts || !(stamp(ts)<=clock)) throw Error('无对应版本');
+    // Keep the proxy CSP and an opaque sandbox origin when rendering the resolved HTML.
+    const html=await response.text();
+    return {commit,ts,html:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${html}`};
+  },{revalidateOnFocus:false,shouldRetryOnError:false});
+  return <>{data && <iframe title={full?'MES 实景':`预览 ${frame.screen}`} referrerPolicy="no-referrer" tabIndex={full?0:-1} sandbox="allow-scripts" srcDoc={data.html} />}
+    <span>{frame.screen}<br/>{error?'历史页不可用':data ? `${data.commit} · ${data.ts}`:'加载中…'}</span></>;
+}
+export function Screens({frames,query,show,error,clock}:{frames:Frame[]; query:string; show:(f:Frame)=>void; error:boolean;clock:number|null}) {
   return <><h2>MES 实景双屏 <small>{error?'目录更新失败':'点击展开 ↗'}</small></h2>
     <div className={s.thumbs}>{frames.map(f=><button key={f.screen} onClick={()=>show(f)}>
-      <iframe tabIndex={-1} sandbox="allow-scripts" title={`预览 ${f.screen}`} src={url(query,f)} />
-      <span>{f.screen} · {f.commit.slice(0,7)}</span></button>)}{!frames.length && '暂无可用版本'}</div></>;
+      {clock!==null ? <Historical query={query} frame={f} clock={clock}/> : <><iframe tabIndex={-1} sandbox="allow-scripts" title={`预览 ${f.screen}`} src={url(query,f)} />
+      <span>{f.screen} · {f.commit.slice(0,7)}</span></>}</button>)}{!frames.length && (clock!==null?'该时点尚无页面':'暂无可用版本')}</div></>;
 }
 
-export function Viewer({query,initial,frames,close}:{query:string;initial:Frame;frames:Frame[];close:()=>void}) {
+export function Viewer({query,initial,frames,close,clock,controls}:{query:string;initial:Frame;frames:Frame[];close:()=>void;clock:number|null;controls:React.ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);
   const [frame,set]=useState(initial);
+  const [follow,sync]=useState(clock!==null);
   const revisions=frames.filter(r=>r.screen===frame.screen);
   useEffect(()=>{
     const el=ref.current!;
@@ -60,11 +74,13 @@ export function Viewer({query,initial,frames,close}:{query:string;initial:Frame;
   },[]);
   return <dialog ref={ref} className={s.viewer} aria-label="MES 实景版本" onCancel={close}>
     <div><strong>基于真实开发过程的演示系统</strong>
-      <select aria-label="切换屏幕" value={frame.screen} onChange={e=>set(frames.find(f=>f.screen===e.target.value)!)}>
+      <select aria-label="切换屏幕" value={frame.screen} onChange={e=>{sync(clock!==null);set(frames.find(f=>f.screen===e.target.value)!);}}>
       {[...new Set(frames.map(r=>r.screen))].map(name=><option key={name}>{name}</option>)}</select>
-      <select aria-label="历史版本" value={frame.commit} onChange={e=>set(revisions.find(r=>r.commit===e.target.value)!)}>
+      <select aria-label="历史版本" value={follow?'':frame.commit} onChange={e=>{sync(!e.target.value);if(e.target.value)set(revisions.find(r=>r.commit===e.target.value)!);}}>
+        {clock!==null && <option value="">跟随回放时钟</option>}
         {revisions.map(r=><option key={r.commit} value={r.commit}>{new Date(r.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {r.commit.slice(0,8)}</option>)}
-      </select><button onClick={close}>关闭</button></div>
-    {revisions.some(r=>r.commit===frame.commit) ? <iframe title="MES 实景" sandbox="allow-scripts" src={url(query,frame)} /> : <p>当前版本已不可用</p>}
+      </select><button onClick={close}>关闭</button>{follow && <section className={s.replay}>{controls}</section>}</div>
+    {follow && clock!==null ? <section className={s.history}>{revisions.some(r=>r.at<=clock) ? <Historical full query={query} frame={frame} clock={clock}/> : '该时点尚无页面'}</section> :
+      revisions.some(r=>r.commit===frame.commit) ? <iframe title="MES 实景" sandbox="allow-scripts" src={url(query,frame)} /> : <p>当前版本已不可用</p>}
   </dialog>;
 }

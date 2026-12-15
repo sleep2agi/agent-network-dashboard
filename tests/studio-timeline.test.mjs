@@ -1,5 +1,25 @@
 import { test, expect } from 'bun:test';
-import { pulse, previews, stamp, versions } from '../app/studio/timeline';
+import { pulse, previews, stamp, versions, wallTime, replayStart } from '../app/studio/timeline';
+import { replayUrls } from '../app/studio/source';
+
+const urls = replayUrls('?network_id=fixture');
+test('回放计划和 SSE 均锁定 60 分钟且保留网络',()=>{
+  expect(urls.plan).toBe('/api/studio/replay-plan?network_id=fixture&target_minutes=60');
+  expect(urls.stream).toBe('/api/studio/events?network_id=fixture&mode=replay&duration_minutes=60');
+});
+test('page-at 屏幕参数隔离，跨午夜按上海时间展示',()=>{
+  const at=stamp('2026-01-01T17:14:00Z');
+  const u=new URL(urls.page('一&ts=2',at),'https://example.org');
+  expect(u.pathname).toBe('/api/studio/mes/page-at');
+  expect(u.searchParams.getAll('ts')).toEqual(['2026-01-01T17:14:00.000Z']);
+  expect(u.searchParams.get('screen')).toBe('一&ts=2');
+  expect(wallTime(at)).toBe('2026-01-02 01:14');
+});
+test('首帧采用实际计划秒数，拒绝损坏时钟',()=>{
+  const first={planned_seconds:3605.2,first_ts:'2026-01-01T17:14:00Z',count:246};
+  expect(replayStart(first)).toEqual(first);
+  for(const bad of [{first_ts:'?'},{planned_seconds:0},{count:-1}]) expect(()=>replayStart({...first,...bad})).toThrow();
+});
 
 const old = 'a'.repeat(40), latest = 'b'.repeat(40);
 const screens = ['one','two','three'].map(screen => ({screen, path:`screens/${screen}`, revisions:[
