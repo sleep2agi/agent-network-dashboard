@@ -1,5 +1,17 @@
 import { test, expect } from 'bun:test';
-import { arrange, links, progress } from '../app/studio/model';
+import { arrange, links, progress, muted } from '../app/studio/model';
+
+test('大组总览保留反选员工，展开后显示全员', () => {
+  const staff = Array.from({length:35},(_,id)=>({id:String(id),group:id<21?0:1+Math.floor((id-21)/2)}));
+  const overview = arrange(staff,true,'20');
+  expect(overview.positions.map(p=>p.id)).toContain('20');
+  expect(overview.positions.length).toBe(18);
+  expect(overview.height*.58).toBeLessThan(430);
+  expect(arrange(staff).positions.length).toBe(35);
+});
+test('头像与详情共用故障、离线和换人判据',()=>{
+  expect(['offline','fault','error','换人','working'].map(state=>muted({state}))).toEqual([true,true,true,true,false]);
+});
 
 test('进度按清单与完成状态计算，空范围无百分比', () => {
   expect(progress([])).toBeNull();

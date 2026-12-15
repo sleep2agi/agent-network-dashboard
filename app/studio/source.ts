@@ -10,7 +10,7 @@ export type Activity = { id: string | number; type?: string; event_type?: string
   screen?: string; commit?: string; source_ref?: string; artifact?: string | { screen?: string; commit?: string; path?: string };
   from_node?: string; to_node?: string; from?: string; to?: string; actor?: string; task_id?: string; to_status?: string };
 export type Snapshot = { nodes: { alias: string; state: string; group: string }[]; groups: { name: string }[]; hub_ok: boolean;
-  artifacts?: { tests?: number }; events?: Activity[]; dev_ledger?: { commits: number; merges: number; files?: { total: number };
+  artifacts?: { tests?: number }; events?: Activity[]; dev_ledger?: { commits: number; merges: number; files?: { total: number; tests?: number };
     hourly?: { hour: string; commits: number }[]; top_authors: { who: string; commits: number }[] } };
 export const mesPath = 'TMAI / MES系统团队';
 export function studioScope(choices: {id:string; path:string}[], selected:string) {
