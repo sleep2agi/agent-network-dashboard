@@ -152,6 +152,11 @@ export default function LegionOrg3DPage() {
       requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'end', inline: 'nearest' }));
     }
   };
+  const topologyDept = selected?.kind === 'dept' && hierarchy.data?.departments?.find(
+    d => `dept:${d.id}` === selected.id && d.name === selected.name);
+  const topologyHref = topologyDept
+    ? `/legion/3d?${new URLSearchParams({ focus: topologyDept.name, focusId: `dept:${topologyDept.id}` })}`
+    : '/legion/3d';
   const located = useRef(false);
   useEffect(() => {
     if (located.current || !networkId) return;
@@ -205,7 +210,7 @@ export default function LegionOrg3DPage() {
           </ul>}
         </div>
         <nav className="flex flex-wrap items-center gap-1" aria-label="军团视图">
-          <Link href="/legion/3d" className={control}>3D 拓扑</Link>
+          <Link href={topologyHref} title={topologyDept ? `在 3D 拓扑中查看 ${topologyDept.name}` : undefined} className={control}>3D 拓扑</Link>
           <Link href="/legion/plaza" className={control}>平台视角</Link>
           <Link href="/legion" className={control}>2D 同心环</Link>
           <Link href="/org" className={control}>列表</Link>

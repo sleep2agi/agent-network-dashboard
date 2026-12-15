@@ -4519,6 +4519,10 @@ export default function Legion3DPage() {
   const focusInSheet = size.width < 350 && selectedNode?.kind === 'group' && selectedNode.id === focus
     && !listOpen && !toolsOpen && !cleanView && !presenting;
   const focusedDepartment = focus ? layout.nodes.find(n => n.id === focus) : undefined;
+  const orgTarget = selectedNode?.kind === 'group' ? selectedNode : focusedDepartment;
+  const orgDept = !demo && orgTarget && hierarchy.data?.departments?.find(
+    d => `dept:${d.id}` === orgTarget.id && d.name === orgTarget.label);
+  const orgHref = orgDept ? `/legion/org?${new URLSearchParams({ department: orgDept.id })}` : '/legion/org';
   const focusAncestors = useMemo(() => {
     if (!focusedDepartment?.parentId) return [];
     const byId = new Map(layout.nodes.map(n => [n.id, n]));
@@ -5176,7 +5180,7 @@ export default function Legion3DPage() {
         >
           平台视角
         </Link>
-        <Link href="/legion/org" data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织架构图</Link>
+        <Link href={orgHref} title={orgDept ? `在组织架构图中查看 ${orgDept.name}` : undefined} data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织架构图</Link>
         <p className="col-span-3 px-2 py-1 text-[11px] text-[var(--fg-muted)] min-[1600px]:hidden">净屏后轻点画布恢复，也可按 Esc。</p>
         </div>
         <Link
