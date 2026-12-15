@@ -53,7 +53,7 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
   const ledger = mes?.dev_ledger;
   const stats = mes ? [['提交',ledger?.commits],['合并',ledger?.merges],['产出物',ledger?.files?.total]] :
     [['范围内节点',people.length],['进行中',groups[2].length],['已验收',groups[3].length]];
-  const tests = mes?.artifacts?.tests;
+  const tests = ledger?.files?.tests;
   const last = useRef(tests);
   const ticker = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -85,13 +85,13 @@ export function Workspace({ query, hub, people, mes, rows, warning }: {
     <section className={s.board} aria-label="项目管理看板">
       <div className={s.tabs}><h2>项目管理看板</h2>{filters.map((label,i) => <button key={label} aria-pressed={filter===i}
         onClick={() => {setFilter(i); select();}}>{label} {groups[i].length}</button>)}
-        <span role="status" ref={ticker}>{tests !== undefined && `测试 ${tests} 项`}</span></div>
+        <span role="status" ref={ticker}>{tests !== undefined && `测试套件 ${tests} 份`}</span></div>
       <div className={s.cards} key={filter}>{cards.map(c => {
         const owner = nodes.find(n => n.id===c.agent_owner?.id), list=c.checklist_count, value=progress([c]);
         const active = selection.card ? c.id===picked?.id : !!selected && owner===selected;
         return <button key={c.id} data-card={c.id} data-done={c.column==='done'} aria-pressed={active} title={c.name}
           onClick={() => active ? select() : select('',c.id)}>
-          <span>#{c.seq} <b>{core(c)?'P0':c.priority==='normal'?'P1':'P2'}</b> {owner?.label || '未分配'} <em>{stages[c.column]}</em></span>
+          <span>#{c.seq} <b>{core(c)?'P0':c.priority==='normal'?'P1':'P2'}</b> <span>{owner?.label || '未分配'}</span> <em>{stages[c.column]}</em></span>
           <strong>{c.name}</strong><span><em>{value}%</em>{list?.total ? `清单 ${list.done}/${list.total}` : c.external_ref || '暂无交付记录'}</span>
           <i style={{width:`${value}%`}} />
         </button>;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { AliasAvatar } from '../components/AliasAvatar';
 import type { Profile } from '../lib/employee-profile';
-import type { Card, Person, links } from './model';
+import { muted, type Card, type Person, type links } from './model';
 import { read, type Snapshot } from './source';
 import type { Frame } from './timeline';
 import s from './studio.module.css';
@@ -20,7 +20,7 @@ export function Inspector({person, query, rows, mes, names, paths, close}: {
   const arc = 2*Math.PI*44*.75;
   return <>
     <button onClick={close}>← 返回全局 HUD</button>
-    <div className={s.portrait}>
+    <div className={s.portrait} data-muted={muted(person)}>
       <svg viewBox="0 0 100 100" fill="none" strokeWidth={5} strokeLinecap="round">
         <g transform="rotate(135 50 50)"><circle cx={50} cy={50} r={44} stroke="#263650" strokeDasharray={`${arc} ${arc}`} />
           {!!person.pct && <circle cx={50} cy={50} r={44} stroke="#3bdbb6" strokeDasharray={`${arc*person.pct/100} ${2*arc}`} />}</g>
@@ -29,6 +29,7 @@ export function Inspector({person, query, rows, mes, names, paths, close}: {
     </div>
     <h2>{person.alias} · {person.state}</h2>
     <p>{info?.title || person.label || '角色未提供'} · 工号 {info?.employee_id || '—'}</p>
+    {person.state !== '组织枢纽' && <a className={s.chat} href={`/nodes/${encodeURIComponent(person.alias)}`}>发消息 / 派任务 ↗</a>}
     <h2>当前承接事项</h2>
     {mine.some(c=>c.column==='doing') ? mine.filter(c=>c.column==='doing').map(c=><p key={c.id}>#{c.seq} {c.name}</p>) : <p>暂无在制事项</p>}
     <h2>交付记录 {commits!==undefined && `· ${commits} 次提交`}</h2>
