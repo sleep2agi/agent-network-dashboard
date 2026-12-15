@@ -19,36 +19,145 @@ export function labelOverlapsBody(rect: LabelRect, body: LabelEllipse): boolean 
   return ((x - body.x) / body.rx) ** 2 + ((y - body.y) / body.ry) ** 2 <= 1;
 }
 
-export function placeLegionLabel({ anchor, width, height, bounds, occupied, bodies }: {
+const usualTurns = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI];
+const extendedTurns = [...usualTurns, ...[1, -1, 3, -3, 5, -5, 6, -6, 7, -7].map(n => n * Math.PI / 8)];
+const betweenTurns = extendedTurns.map(turn => turn + Math.PI / 16);
+// Precompute the local search once. Unequal offsets also fit narrow gaps.
+const steps = [3, 8, 16, 21];
+const axes = steps.flatMap(s => [-s, s]);
+const narrowGaps = axes.flatMap(x => axes.map(y => ({ x, y, d2: x*x + y*y })))
+  .filter(p => Math.abs(p.x) !== Math.abs(p.y)).sort((a, b) => a.d2 - b.d2);
+// Preserve the established layout before trying extra asymmetric positions.
+const localShifts = [
+  ...steps.flatMap(s => [[0, -s], [0, s], [-s, 0], [s, 0], [-s, -s], [s, -s], [-s, s], [s, s]]
+    .map(([x, y]) => ({ x, y }))),
+  ...narrowGaps,
+];
+
+const pixelShifts = Array.from({ length: 28 }, (_, i) => i + 1)
+  .filter(s => !steps.includes(s))
+  .flatMap(s => [{ x: -s, y: 0 }, { x: s, y: 0 }, { x: 0, y: -s }, { x: 0, y: s }]);
+
+const compactShifts = [...localShifts, ...pixelShifts];
+
+export function placeLegionLabel({ anchor, width, height, bounds, occupied, bodies, extended = false, preferred, rescueDistance, fillGaps = false, fineOffsets = false }: {
   anchor: LabelEllipse;
   width: number;
   height: number;
   bounds: LabelRect;
   occupied: LabelRect[];
   bodies: LabelEllipse[];
+  extended?: boolean;
+  rescueDistance?: number;
+  fineOffsets?: boolean;
+  fillGaps?: boolean;
+  preferred?: { dx: number; dy: number };
 }): LabelRect | null {
   if (width <= 0 || height <= 0 || width > bounds.x2 - bounds.x1 || height > bounds.y2 - bounds.y1) return null;
+  const fits = (rect: LabelRect) => !occupied.some(p => !(rect.x2 < p.x1 || rect.x1 > p.x2 || rect.y2 < p.y1 || rect.y1 > p.y2))
+    && !bodies.some(body => labelOverlapsBody(rect, body));
+  // Stay with the moving disc while the previous offset is still safe.
+  if (preferred) {
+    const x1 = Math.max(bounds.x1, Math.min(bounds.x2 - width, anchor.x + preferred.dx - width / 2));
+    const y1 = Math.max(bounds.y1, Math.min(bounds.y2 - height, anchor.y + preferred.dy - height / 2));
+    const rect = { x1, y1, x2: x1 + width, y2: y1 + height };
+    if (fits(rect)) return rect;
+    // A grazing collision during rotation should not send a label across the ring.
+    for (const { x: sx, y: sy } of fineOffsets ? compactShifts : localShifts) {
+      const near = { x1: x1 + sx, y1: y1 + sy, x2: rect.x2 + sx, y2: rect.y2 + sy };
+      if (near.x1 < bounds.x1 || near.y1 < bounds.y1 || near.x2 > bounds.x2 || near.y2 > bounds.y2) continue;
+      if (fits(near)) return near;
+    }
+  }
   const dx = anchor.x - (bounds.x1 + bounds.x2) / 2;
   const dy = anchor.y - (bounds.y1 + bounds.y2) / 2;
   const angle = dx === 0 && dy === 0 ? Math.PI / 2 : Math.atan2(dy, dx);
   // Prefer the existing outward direction, then try nearby sides. Space which
   // cannot fit a readable label stays empty; the node and details remain usable.
-  for (const extra of [0, 12, 22, 34, 48]) {
-    for (const turn of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI]) {
-      const ux = Math.cos(angle + turn);
-      const uy = Math.sin(angle + turn);
-      const bodyExtent = Math.hypot(anchor.rx * ux, anchor.ry * uy);
-      const textExtent = width / 2 * Math.abs(ux) + height / 2 * Math.abs(uy);
-      const offset = bodyExtent + textExtent + 6 + extra;
-      const cx = Math.max(bounds.x1 + width / 2, Math.min(bounds.x2 - width / 2, anchor.x + ux * offset));
-      const cy = Math.max(bounds.y1 + height / 2, Math.min(bounds.y2 - height / 2, anchor.y + uy * offset));
-      const rect = { x1: cx - width / 2, y1: cy - height / 2, x2: cx + width / 2, y2: cy + height / 2 };
-      if (occupied.some(p => !(rect.x2 < p.x1 || rect.x1 > p.x2 || rect.y2 < p.y1 || rect.y1 > p.y2))) continue;
-      if (bodies.some(body => labelOverlapsBody(rect, body))) continue;
-      return rect;
+  // After a collision, the first open slot may be on the opposite side of the ring.
+  function search(turns: number[]): LabelRect | null {
+    let nearest: LabelRect | null = null;
+    let bestDistance = Infinity;
+    for (const extra of extended ? [0, 12, 22, 34, 48, 64, 80] : [0, 12, 22, 34, 48]) {
+      for (const turn of turns) {
+        const ux = Math.cos(angle + turn);
+        const uy = Math.sin(angle + turn);
+        const bodyExtent = Math.hypot(anchor.rx * ux, anchor.ry * uy);
+        const textExtent = width / 2 * Math.abs(ux) + height / 2 * Math.abs(uy);
+        const offset = bodyExtent + textExtent + 6 + extra;
+        const cx = Math.max(bounds.x1 + width / 2, Math.min(bounds.x2 - width / 2, anchor.x + ux * offset));
+        const cy = Math.max(bounds.y1 + height / 2, Math.min(bounds.y2 - height / 2, anchor.y + uy * offset));
+        const rect = { x1: cx - width / 2, y1: cy - height / 2, x2: cx + width / 2, y2: cy + height / 2 };
+        const distance = preferred ? (cx - anchor.x - preferred.dx) ** 2 + (cy - anchor.y - preferred.dy) ** 2 : 0;
+        if (distance >= bestDistance || !fits(rect)) continue;
+        if (!preferred) return rect;
+        nearest = rect;
+        bestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+  const nearest = search(extended ? extendedTurns : usualTurns);
+  // A wrapped label can have only one pixel of clearance between a disc and the edge.
+  if (rescueDistance !== undefined && preferred && (!nearest || Math.hypot(
+    nearest.x1 + width / 2 - anchor.x - preferred.dx, nearest.y1 + height / 2 - anchor.y - preferred.dy) > rescueDistance)) {
+    const left = anchor.x + preferred.dx - width / 2;
+    const top = anchor.y + preferred.dy - height / 2;
+    for (const shift of pixelShifts) {
+      const x1 = left + shift.x, y1 = top + shift.y;
+      if (x1 < bounds.x1 || y1 < bounds.y1 || x1 + width > bounds.x2 || y1 + height > bounds.y2) continue;
+      const rect = { x1, y1, x2: x1 + width, y2: y1 + height };
+      if (fits(rect)) return rect;
     }
   }
-  return null;
+  const fallback = nearest ?? (fillGaps && extended ? search(betweenTurns) : null);
+  // Even a valid slot can be on the opposite side of the stage. Keep it as a
+  // fallback while looking for a shorter move around the previous label.
+  // On first paint or after a missed frame there is no prior offset. Search
+  // around the disc itself only when both normal layouts failed.
+  const origin = preferred ?? (!fallback && fillGaps ? { dx: 0, dy: 0 } : undefined);
+  if (extended && origin && (fallback ? rescueDistance !== undefined : fillGaps)) {
+    const limit = rescueDistance ?? Infinity;
+    if (fallback && Math.hypot(fallback.x1 + width / 2 - anchor.x - origin.dx,
+      fallback.y1 + height / 2 - anchor.y - origin.dy) <= limit) return fallback;
+    // The disc can be far from the previous label. Walk rows around that label,
+    // skipping the entire blocked interval rather than checking each pixel.
+    const left = anchor.x + origin.dx - width / 2;
+    const top = anchor.y + origin.dy - height / 2;
+    let best: LabelRect | null = null;
+    // Only widen the disc-centred last resort, never the previous-frame search.
+    const radius = preferred ? 96 : 160;
+    let bestSq = Math.min(radius ** 2 + 1, fallback ? Math.ceil(limit ** 2) : Infinity);
+    for (let i = 0; i <= 2 * radius; i++) {
+      const dy = i % 2 ? -(i + 1) / 2 : i / 2;
+      if (dy * dy >= bestSq) break;
+      const y1 = top + dy, y2 = y1 + height;
+      if (y1 < bounds.y1 || y2 > bounds.y2) continue;
+      const span = Math.floor(Math.sqrt(bestSq - 1 - dy * dy));
+      const min = Math.max(-span, Math.ceil(bounds.x1 - left));
+      const max = Math.min(span, Math.floor(bounds.x2 - width - left));
+      for (const dir of [-1, 1]) {
+        let dx = dir < 0 ? Math.min(max, 0) : Math.max(min, 0);
+        while (dx >= min && dx <= max && dx*dx + dy*dy < bestSq) {
+          const rect = { x1: left + dx, y1, x2: left + dx + width, y2 };
+          const box = occupied.find(p => rect.x2 >= p.x1 && rect.x1 <= p.x2 && y2 >= p.y1 && y1 <= p.y2);
+          if (box) {
+            dx = dir < 0 ? Math.min(dx - 1, Math.ceil(box.x1 - width - left) - 1)
+              : Math.max(dx + 1, Math.floor(box.x2 - left) + 1);
+            continue;
+          }
+          const body = bodies.find(b => labelOverlapsBody(rect, b));
+          if (!body) { best = rect; bestSq = dx*dx + dy*dy; break; }
+          const v = Math.max(0, y1 - body.y, body.y - y2) / body.ry;
+          const reach = body.rx * Math.sqrt(Math.max(0, 1 - v*v));
+          dx = dir < 0 ? Math.min(dx - 1, Math.ceil(body.x - reach - width - left) - 1)
+            : Math.max(dx + 1, Math.floor(body.x + reach - left) + 1);
+        }
+      }
+    }
+    return best ?? fallback;
+  }
+  return fallback;
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });

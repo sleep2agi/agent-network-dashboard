@@ -33,7 +33,7 @@ function Details({ scene, body, onPick, snapshots }: {
   const totals = useMemo(() => orgSubtreeCounts(scene.depts), [scene.depts]);
   const item = (b: OrgBody, extra: string) => <li key={b.id}>
     <button type="button" onClick={e => onPick(b, e.currentTarget.getBoundingClientRect())} className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-xs hover:bg-[var(--hover-tint)]">
-      <span className="min-w-0 truncate">{b.name}</span><span className="shrink-0 text-[var(--fg-muted)]">{extra}</span>
+      <span className="min-w-0 py-1 [overflow-wrap:anywhere]">{b.name}</span><span className="shrink-0 text-[var(--fg-muted)]">{extra}</span>
     </button>
   </li>;
   if (!body) {
@@ -109,6 +109,7 @@ export default function LegionOrg3DPage() {
   const { networkId, ready: networkReady } = useNetworkId();
   const galaxy = useRef<OrgGalaxyHandle>(null);
   const details = useRef<HTMLElement>(null);
+  const searchBox = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{ network: string; id: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState<OrgStatus | null>(null);
   const [query, setQuery] = useState('');
@@ -122,11 +123,12 @@ export default function LegionOrg3DPage() {
   const selectedId = selection?.network === networkId ? selection.id : null;
   const selected = useMemo<OrgBody | null>(() => !selectedId ? null
     : scene.depts.find(d => d.id === selectedId) ?? scene.people.find(p => p.id === selectedId) ?? scene.agents.find(a => a.id === selectedId) ?? null, [scene, selectedId]);
-  const results = useMemo(() => searchOrg(scene, query), [scene, query]);
   const loading = !networkReady || people.isLoading || hierarchy.isLoading;
   const readError = legionReadError(people.error, hierarchy.error);
   const statusError = legionReadError(nodes.error, status.error);
   const fatal = readError?.status === 401 ? 'login' : networkReady && !networkId ? 'no-network' : readError ? 'error' : null;
+  const searchNotice = fatal ? '编制搜索暂不可用' : loading ? '正在读取完整编制…' : null;
+  const results = useMemo(() => searchNotice ? [] : searchOrg(scene, query), [scene, query, searchNotice]);
   const [card,setCard] = useState<{network:string; employee:Employee; anchor?:DOMRect} | null>(null);
   const select = (b: OrgBody | null, anchor?: DOMRect) => {
     setSelection(b ? { network: networkId, id: b.id } : null);
@@ -142,6 +144,14 @@ export default function LegionOrg3DPage() {
       department_id:b.deptId.startsWith('dept:') ? b.deptId.slice(5) : undefined,department_path:path.join(' - ')}});
   };
   const pick = (b: OrgBody, anchor?: DOMRect) => { select(b, anchor); galaxy.current?.focus(b); };
+  const stage = useRef<HTMLDivElement>(null);
+  const pickSearchResult = (body: OrgBody, anchor: DOMRect) => {
+    pick(body, anchor);
+    setQuery('');
+    if (body.kind !== 'agent' && window.matchMedia('(max-width: 1023px)').matches) {
+      requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'end', inline: 'nearest' }));
+    }
+  };
   const located = useRef(false);
   useEffect(() => {
     if (located.current || !networkId) return;
@@ -157,30 +167,41 @@ export default function LegionOrg3DPage() {
   }, [networkId,scene]);
   const empty = scene.depts.length === 0 || (scene.totals.people === 0 && scene.totals.agents === 0);
 
-  return <div className="flex min-h-screen min-w-0 flex-col bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-5" data-testid="org3d-page">
+  return <div className="flex min-h-screen min-w-0 flex-col bg-[var(--bg)] p-3 text-[var(--fg)] sm:p-5" data-testid="org3d-page"
+    onClickCapture={e => { if (query && !searchBox.current?.contains(e.target as Node)) setQuery(''); }}>
     {card?.network === networkId && <EmployeeCard key={card.employee.node_id} anchor={card.anchor} employee={card.employee} onClose={()=>setCard(null)} onDepartment={id=>{
       const dept = scene.depts.find(d => d.id === `dept:${id}`);
       if (dept) pick(dept);
     }}/>}
     <header className="mb-3 flex flex-wrap items-start justify-between gap-3 lg:pr-10">
       <div>
-        <h1 className="text-xl font-semibold">军团 · 组织 3D</h1>
+        <h1 className="text-xl font-semibold">军团 · 组织架构图</h1>
         <p className="mt-1 text-xs text-[var(--fg-muted)]" data-testid="org3d-counts">
-          {loading ? '正在读取完整编制…' : `${scene.totals.depts} 个部门 · ${scene.totals.people} 名成员 · ${scene.totals.agents} 个 Agent`}
+          {fatal ? '编制统计暂不可用' : loading ? '正在读取完整编制…' : `${scene.totals.depts} 个部门 · ${scene.totals.people} 名成员 · ${scene.totals.agents} 个 Agent`}
         </p>
         <p className="mt-1 text-[11px] text-[var(--fg-muted)]"><span className="md:hidden">圆盘代表部门，小丘聚合成员的 Agent。单指旋转，双指缩放。</span><span className="hidden md:inline">每块圆盘是一个部门，盘内的小丘是同一负责人名下的 Agent，负责人悬浮在小丘上方。</span></p>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <div className="relative">
+        <div ref={searchBox} className="relative">
           <label className="sr-only" htmlFor="org3d-search">搜索部门、成员或 Agent</label>
           <input id="org3d-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索部门 / 成员 / Agent" data-testid="org3d-search"
-            onKeyDown={e => { if (e.key === 'Enter' && results[0]) { pick(results[0], e.currentTarget.getBoundingClientRect()); setQuery(''); } if (e.key === 'Escape') setQuery(''); }}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.key === 'Enter' && results[0]) pickSearchResult(results[0], e.currentTarget.getBoundingClientRect());
+              if (e.key === 'Escape') setQuery('');
+            }}
             className="min-h-11 w-60 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 text-sm text-[var(--fg)]" />
-          {query && <ul className="absolute right-0 z-20 mt-1 w-72 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] shadow-lg" data-testid="org3d-search-results">
-            {results.length ? results.map(r => <li key={r.id}><button type="button" onClick={e => { pick(r, e.currentTarget.getBoundingClientRect()); setQuery(''); }}
+          {query && <ul className="absolute left-0 z-20 mt-1 w-full overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] shadow-lg max-sm:max-h-[45dvh] max-sm:overflow-y-auto max-sm:overscroll-contain sm:left-auto sm:right-0 sm:w-72" data-testid="org3d-search-results"
+            onKeyDown={e => {
+              if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              e.stopPropagation();
+              setQuery('');
+              searchBox.current?.querySelector('input')?.focus();
+            }}>
+            {results.length ? results.map(r => <li key={r.id}><button type="button" onClick={e => pickSearchResult(r, e.currentTarget.getBoundingClientRect())}
               className="flex min-h-10 w-full items-center justify-between gap-2 px-3 text-left text-sm hover:bg-[var(--hover-tint)]">
-              <span className="min-w-0 truncate">{r.name}</span><span className="shrink-0 text-[11px] text-[var(--fg-muted)]">{KIND[r.kind]}</span>
-            </button></li>) : <li className="px-3 py-2 text-xs text-[var(--fg-muted)]">没有匹配项</li>}
+              <span className="min-w-0 py-1 [overflow-wrap:anywhere]">{r.name}</span><span className="shrink-0 text-[11px] text-[var(--fg-muted)]">{KIND[r.kind]}</span>
+            </button></li>) : <li className="px-3 py-2 text-xs text-[var(--fg-muted)]">{searchNotice ?? '没有匹配项'}</li>}
           </ul>}
         </div>
         <nav className="flex flex-wrap items-center gap-1" aria-label="军团视图">
@@ -192,7 +213,7 @@ export default function LegionOrg3DPage() {
       </div>
     </header>
     {fatal === 'no-network' && <NetworkRequiredNotice />}
-    {fatal === 'login' && <p role="alert">会话已过期，<Link className="underline" href="/login">重新登录</Link> 后再看组织 3D。</p>}
+    {fatal === 'login' && <p role="alert">会话已过期，<Link className="underline" href="/login">重新登录</Link> 后再看组织架构图。</p>}
     {fatal === 'error' && <p role="alert" className="text-sm text-[var(--danger)]">读取军团编制失败：{readError?.message}
       <button type="button" className={control} onClick={() => { void people.mutate(); void hierarchy.mutate(); }}>重试</button></p>}
     {!fatal && loading && <p role="status" className="py-12 text-center text-sm text-[var(--fg-muted)]">正在读取完整编制…</p>}
@@ -202,12 +223,21 @@ export default function LegionOrg3DPage() {
       {statusError && <p role="alert" className="mb-2 text-xs text-[var(--warning)]">{statusError.status === 401 ? '会话已过期，Agent 状态无法更新。' : 'Agent 状态读取失败，颜色显示为未上报。'}
         <button type="button" className={control} onClick={() => { void nodes.mutate(); void status.mutate(); }}>重试状态</button></p>}
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <button type="button" aria-controls="org-details" className={`${control} justify-self-start border border-[var(--border)] lg:hidden`}
-          onClick={() => {
-            details.current?.focus({ preventScroll: true });
-            details.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-          }}>查看部门详情</button>
-        <div className="h-[72dvh] min-h-105 lg:h-[calc(100dvh-150px)]">
+        <div className="flex flex-wrap gap-2 lg:hidden">
+          <button type="button" aria-controls="org-details" className={`${control} border border-[var(--border)]`}
+            onClick={() => {
+              details.current?.focus({ preventScroll: true });
+              details.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+            }}>查看部门详情</button>
+          <button type="button" aria-controls="org-status-legend" className={`${control} border border-[var(--border)] text-[var(--accent-text)]`}
+            onClick={() => {
+              const legend = document.getElementById('org-status-legend');
+              const target = legend?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ?? legend?.querySelector('button');
+              target?.focus({ preventScroll: true });
+              stage.current?.scrollIntoView({ block: 'end', inline: 'nearest' });
+            }}>状态筛选{statusFilter && ` · ${ORG_STATUS_LABEL[statusFilter]}`}</button>
+        </div>
+        <div ref={stage} className="h-[72dvh] min-h-105 max-lg:scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] lg:h-[calc(100dvh-150px)]">
           <OrgGalaxy key={networkId} handleRef={galaxy} scene={scene} selected={selected} onSelect={select} statusFilter={statusFilter} onStatusFilter={setStatusFilter} />
         </div>
         <aside id="org-details" aria-label="组织详情" ref={details} tabIndex={-1} className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-3 lg:max-h-[calc(100dvh-140px)] lg:overflow-auto">

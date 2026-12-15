@@ -120,13 +120,13 @@ const COMMANDS: Command[] = [
   // 侧栏之外/之后加的页（军团、需求、组织、版本、定时、SkillHub、服务器、
   // Provider）一直只有直链，命令面板里搜不到 —— 而侧栏自己写着「低频页仍可
   // 通过 ⌘K 到达」，等于承诺了没兑现。这里补齐导航项，别让新页藏起来。
-  { id: 'go-legion', title: '打开军团（2D）', hint: '2D 军团组织架构图', group: '导航',
+  { id: 'go-legion', title: '打开军团（2D）', hint: '同心环概览', group: '导航',
     icon: <NavIcon d="M12 3l7 4v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V7l7-4zM12 8v5m0 0l3 2m-3-2l-3 2" />,
     perform: r => r.push('/legion') },
-  { id: 'go-legion-3d', title: '打开军团（3D）', hint: '3D 军团拓扑', group: '导航',
+  { id: 'go-legion-3d', title: '打开军团（3D）', hint: '3D 网络拓扑', group: '导航',
     icon: <NavIcon d="M12 3l7 4v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V7l7-4zM12 8v5m0 0l3 2m-3-2l-3 2" />,
     perform: r => r.push('/legion/3d') },
-  { id: 'go-legion-org3d', title: '打开军团组织 3D', hint: '按部门查看成员和 Agent', group: '导航',
+  { id: 'go-legion-org3d', title: '打开军团组织架构图', hint: '组织 3D · 按部门查看成员和 Agent', group: '导航',
     icon: <NavIcon d="M12 3v7M4 17v-4h16v4M12 10v7" />,
     perform: r => r.push('/legion/org') },
   { id: 'go-studio', title: '打开协同作战台', hint: 'Studio', group: '导航',

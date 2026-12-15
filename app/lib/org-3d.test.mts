@@ -172,6 +172,26 @@ test('every department and person label is readable: placed, in bounds, no overl
   }
 });
 
+test('mobile department labels avoid avatars even when the name cannot fit', () => {
+  const s = scene();
+  const labels = layoutOrgLabels([
+    { id: 'd', body: s.depts[0], x: 150, y: 120, r: 2, w: 120, h: 34, priority: 1000, required: true },
+    { id: 'p', body: s.people[0], x: 150, y: 96, r: 20, w: 400, h: 20, priority: 900, required: false },
+  ], { width: 320, height: 300 });
+  assert.equal(labels.length, 1);
+  const [d] = labels;
+  assert.equal(d.id, 'd');
+  assert(Math.hypot(Math.max(d.x - 150, 150 - d.x - d.w, 0), Math.max(d.y - 96, 96 - d.y - d.h, 0)) >= 20);
+});
+
+test('desktop required labels use available space beyond obstructed rings', () => {
+  const [label] = layoutOrgLabels([
+    { id: 'd', body: scene().depts[0], x: 100, y: 100, r: 2, w: 100, h: 34, priority: 1000, required: true },
+  ], { width: 720, height: 500 }, 4, { x: 0, y: 0, w: 400, h: 500 });
+  assert(!label.forced && label.leader);
+  assert(label.x >= 402 && label.x + label.w <= 716);
+});
+
 test('optional labels are dropped rather than stacked', () => {
   const s = scene();
   const agent = s.agents[0];

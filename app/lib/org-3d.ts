@@ -503,9 +503,10 @@ function rectHitsCircle(rect: { x: number; y: number; w: number; h: number }, cx
  * 贪心标签避让：按优先级逐个放，候选位置为锚点上/下/右/左，再逐圈外扩。
  * 保证：非 forced 的标签两两不重叠、不出界、不盖住任何 required 标签的锚点。
  */
-export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenSize, margin = 4, toolbar?: { x: number; y: number; w: number; h: number }): PlacedLabel[] {
+export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenSize, margin = 4, toolbar?: { x: number; y: number; w: number; h: number }, focusNodes: readonly { id: string; x: number; y: number; r: number }[] = []): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
-  const anchors = requests.filter(r => r.required);
+  // 手机可以省略成员姓名，但画布上的头像仍需留出点选空间。
+  const anchors = [...requests.filter(r => r.required || r.body.kind === 'person'), ...focusNodes];
   const sorted = [...requests].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
   for (const req of sorted) {
     const gap = 4;
@@ -536,12 +537,15 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
       chosen = c;
       break;
     }
-    // Near the phone's edges the regular rings can miss usable space between
-    // their spokes. Search the visible area only for an otherwise forced label.
-    if ((!chosen || chosen.far) && req.required && size.width < 640) {
+    // Search between spokes before forcing a required label. On phones also
+    // try to shorten distant leaders. Bound the grid on large desktop canvases.
+    if (req.required && (!chosen || (chosen.far && size.width < 640))) {
+      // 短屏聚焦时，12px 网格可能跳过成员名与 Agent 群之间的窄缝。
+      const step = size.width < 350 && focusNodes.length ? 6
+        : size.width < 640 ? 12 : Math.max(12, Math.ceil(Math.max(size.width, size.height) / 96));
       let best = chosen ? (chosen.x + req.w / 2 - req.x) ** 2 + (chosen.y + req.h / 2 - req.y) ** 2 : Infinity;
-      for (let y = margin; y <= size.height - margin - req.h; y += 12) {
-        for (let x = margin; x <= size.width - margin - req.w; x += 12) {
+      for (let y = margin; y <= size.height - margin - req.h; y += step) {
+        for (let x = margin; x <= size.width - margin - req.w; x += step) {
           const distance = (x + req.w / 2 - req.x) ** 2 + (y + req.h / 2 - req.y) ** 2;
           if (distance >= best) continue;
           const rect = { x, y, w: req.w, h: req.h };
@@ -551,6 +555,8 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
       }
     }
     if (!chosen && !req.required) continue;
+    // 聚焦避让是额外约束；空间不足时优先保证部门全名和头像可点。
+    if (!chosen && focusNodes.length) return layoutOrgLabels(requests, size, margin, toolbar);
     const c = chosen ?? candidates[0];
     placed.push({
       ...req, x: Math.max(margin, Math.min(size.width - margin - req.w, c.x)), y: Math.max(margin, Math.min(size.height - margin - req.h, c.y)),

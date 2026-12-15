@@ -325,6 +325,7 @@ function keepEdge(from: string, to: string): boolean {
 // 缩放范围：之前 0.62–2.4 太窄（自动取景后就剩 1.6× 可用），
 // admin 反馈「滚轮能滚动的幅度太少」。放到 0.25–8，并让每格滚轮快一点。
 const MIN_ZOOM = 0.25;
+const TAP_SLOP = 6;
 const MAX_ZOOM = 8;
 // 聚焦部门时的取景保底倍率：低于它就看不出「只看这个部门」的实感。
 const FOCUS_ZOOM = 1.35;
@@ -542,7 +543,14 @@ export default function Legion3DPage() {
   const [cleanView, setCleanView] = useState(false);
   // 图例即筛选：点「运行中」只看在跑的 Agent，再看部门/人环做背景。
   const [statusOnly, setStatusOnly] = useState<'working' | 'idle' | 'blocked' | 'error' | 'offline' | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyReceipt, setCopyReceipt] = useState<{ id: string } | null>(null);
+  const copyRequest = useRef(0);
+  const canvasTouch = useRef(false);
+  useEffect(() => {
+    if (!copyReceipt) return;
+    const timer = window.setTimeout(() => setCopyReceipt(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [copyReceipt]);
   const [helpOpen, setHelpOpen] = useState(false);
   const helpRef = useRef<HTMLDivElement | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -649,6 +657,7 @@ export default function Legion3DPage() {
     return () => window.removeEventListener('resize', read);
   }, []);
   const fitBoundsRef = useRef<LabelRect | null>(null);
+  const fittingAboveSheet = useRef(false);
   const visBoundsAcc = useRef({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, count: 0 });
   const labelUiRectsRef = useRef<LabelRect[]>([]);
   const corePhaseRef = useRef(0);
@@ -731,6 +740,7 @@ export default function Legion3DPage() {
   // 本帧已放置的标签矩形（仅 debug 导出用）。用 ref 是因为导出点在绘制之前、
   // 标签块在之后；ref 让「导出上一帧的快照」在稳态下等价（1 帧延迟肉眼无差）。
   const labelRectsRef = useRef<Array<{ text: string; kind: string; depth: number | null; x: number; y: number; w: number; h: number; ownerId: string; ownX: number; ownY: number }>>([]);
+  const groupLabelHits = useRef<Array<LabelRect & {ownerId: string}>>([]);
   // 标签三计数（attempted / placed / dropped）+ 「进入队列的一级部门数」。
   // 评审 2026-11-11：只报「画了几个」无法定位「少给的那几个」发生在哪一步，
   // 三个数一出就能区分「过滤阶段 / 放置阶段 / 导出阶段」。
@@ -753,7 +763,7 @@ export default function Legion3DPage() {
   // 所以单独一个时间基准；结束后置 null，稳态每帧零开销。
   const revealT0 = useRef<number | null>(null);
   const revealOrderRef = useRef<{ nodes: unknown; order: Map<string, number> }>({ nodes: null, order: new Map() });
-  const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number; moved: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number; moved: number; labelId?: string } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ span: number; dist: number } | null>(null);
   const screenRef = useRef<Array<SceneNode<LegionNode>>>([]);
@@ -788,8 +798,19 @@ export default function Legion3DPage() {
   const debugProjRef = useRef(typeof window !== 'undefined' && window.location.search.includes('debug=1'));
   // 点部门：镜头转到它正面（沿用 yawTarget 的缓动），并在落点闪一圈，
   // 让人知道「我飞到这里了」。闪圈用 HTML 覆盖层，不写进画布的每帧绘制。
-  const [flyFlash, setFlyFlash] = useState<{ x: number; y: number; r: number; label: string } | null>(null);
-  const flyTimer = useRef<number | null>(null);
+  const [flash, setFlyFlash] = useState<{ id: string; seq: number; x: number; y: number; r: number; label: string } | null>(null);
+  const flyFlash = flash?.id === selected ? flash : null;
+  const flyRingRef = useRef<HTMLSpanElement>(null);
+  const flashSeq = useRef(0);
+  const flashGroup = useCallback(({ item, projected }: SceneNode<LegionNode>) => {
+    setFlyFlash({ id: item.id, seq: ++flashSeq.current, label: item.label,
+      x: projected.x, y: projected.y, r: Math.max(26, (projected.scale || 1) * 34) });
+  }, []);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlyFlash(current => current === flash ? null : current), 1300);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
 
   // 换数据 key 不会重置本地状态；旧节点 id 会让新网络所有节点落进淡出分支。
   // 只在网络身份改变时清理，同网络轮询/重新验证保留当前选择。
@@ -911,7 +932,7 @@ export default function Legion3DPage() {
     { refreshInterval: 30000, shouldRetryOnError: false },
   );
   const taskFlow = useMemo(() => {
-    const list = flowTasks.data?.tasks ?? [];
+    const list = Array.isArray(flowTasks.data?.tasks) ? flowTasks.data.tasks : [];
     const truncated = list.length >= 200;
     const ts = list
       .map((t) => (t.created_at ? Date.parse(String(t.created_at).replace(' ', 'T')) : NaN))
@@ -933,6 +954,15 @@ export default function Legion3DPage() {
     }
     return { edges: [...pairs.values()], truncated, total: list.length };
   }, [flowTasks.data]);
+  const flowNote = !flowLive || demo ? null
+    : flowTasks.error || flowTasks.data?.ok === false
+      ? '派活统计暂不可用'
+      : !flowTasks.data ? '正在读取派活记录…'
+      : !Array.isArray(flowTasks.data.tasks) ? '派活统计暂不可用'
+      : !taskFlow.total ? '暂无派活记录'
+      : `派活光流：从最新任务回溯 10 分钟，${taskFlow.edges.length} 对派活`
+        + (taskFlow.truncated ? ' · 已取 200 条任务，可能不全' : ` · 共读取 ${taskFlow.total} 条任务`)
+        + (taskFlow.edges.some(e => !e.from) ? ' · 从核心出发表示定时或系统派活' : '');
   const taskFlowRef = useRef(taskFlow);
   taskFlowRef.current = taskFlow;
 
@@ -1001,9 +1031,12 @@ export default function Legion3DPage() {
   const [focusMissing, setFocusMissing] = useState<string | null>(null);
   useEffect(() => {
     if (typeof window === 'undefined' || urlFocusSettled.current) return;
-    const want = new URLSearchParams(window.location.search).get('focus');
+    const params = new URLSearchParams(window.location.search);
+    const want = params.get('focus');
+    const focusId = params.get('focusId');
     if (!want) { urlFocusSettled.current = true; return; }
-    const node = layout.nodes.find(n => n.kind === 'group' && n.label === want);
+    // 旧链接只含名称；新链接附带 ID，避免同名部门被定位到第一项。
+    const node = layout.nodes.find(n => n.kind === 'group' && n.label === want && (!focusId || n.id === focusId));
     // 首帧布局里只有 core（nodes.length 1），不能据此判定「部门不存在」，
     // 否则一上来就把 ?focus= 判死、参数被清掉。
     const loaded = layout.stats.people + layout.stats.agents > 0;
@@ -1061,8 +1094,13 @@ export default function Legion3DPage() {
     if (typeof window === 'undefined' || !urlFocusSettled.current) return;
     const params = new URLSearchParams(window.location.search);
     const label = focus ? layout.nodes.find(n => n.id === focus)?.label : null;
-    if (label) params.set('focus', label);
-    else params.delete('focus');
+    if (label && focus) {
+      params.set('focus', label);
+      params.set('focusId', focus);
+    } else {
+      params.delete('focus');
+      params.delete('focusId');
+    }
     const qs = params.toString();
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
   }, [focus, layout.nodes]);
@@ -1079,7 +1117,7 @@ export default function Legion3DPage() {
     for (const n of layout.nodes) {
       if (n.kind !== 'agent') continue;
       const st = statusByAlias.get(n.label);
-      if (!st) counts.offline += 1;
+      if (!st || st === 'offline') counts.offline += 1;
       else if (st === 'working' || st === 'blocked' || st === 'error') counts[st] += 1;
       else counts.idle += 1;
     }
@@ -1363,6 +1401,8 @@ export default function Legion3DPage() {
     const header = headerRef.current;
     const wrap = wrapRef.current;
     if (!header || !wrap) return;
+    // 轻点即弹出详情卡，无需等用户再点「聚焦此部门」才为底部卡片留白。
+    const focusCard = selected ? wrap.querySelector<HTMLElement>('[data-testid="legion-3d-detail"]') : null;
     // 进入/退出演示是一次有意的整体重取景。安全区在演示态是「变大」的（页头页脚让出），
     // 而下面只有「变小」才置 fitPending——于是演示时画面一直停在按普通布局算出来的尺寸：
     // 实测 1440×900 画布可用高度 852px，内容只占 512px（60%），投屏时图明显偏小。
@@ -1383,12 +1423,15 @@ export default function Legion3DPage() {
       // 之前只认 cleanView，演示态仍按普通布局留出页头页脚 → 画布 1440×900 只按 660px 取景，
       // 内容占屏高 57%，投屏时白白空掉四成（实测 safe=[24,135,1392,660]）。
       const uiHidden = cleanView || presenting;
-      labelUiRectsRef.current = uiHidden ? [] : [top, ...(bottom ? [bottom] : [])];
+      const detailRect = !uiHidden && focusCard?.offsetHeight ? rect(focusCard) : null;
+      const sheet = stage.width < 640 ? detailRect : null;
+      fittingAboveSheet.current = !!sheet;
+      labelUiRectsRef.current = uiHidden ? [] : [top, ...(bottom ? [bottom] : []), ...(detailRect ? [detailRect] : [])];
       const previous = fitBoundsRef.current;
       const bounds = {
         x1: 24, x2: stage.width - 24,
         y1: uiHidden ? 24 : top.y2 + 16,
-        y2: uiHidden ? stage.height - 24 : (bottom?.y1 ?? stage.height - 24) - 24,
+        y2: uiHidden ? stage.height - 24 : Math.min((bottom?.y1 ?? stage.height - 24) - 24, sheet ? sheet.y1 - 8 : Infinity),
       };
       fitBoundsRef.current = bounds;
       // 取景安全区镜像到 DOM：演示态到底按哪块区域取景，要能读到数字而不是推算。
@@ -1418,11 +1461,12 @@ export default function Legion3DPage() {
     // Responsive controls are measured on resize, never during Canvas frames.
     const observer = new ResizeObserver(measure);
     observer.observe(header);
+    if (focusCard) observer.observe(focusCard);
     if (footerRef.current) observer.observe(footerRef.current);
     observer.observe(wrap);
     measure();
     return () => observer.disconnect();
-  }, [cleanView, presenting]);
+  }, [cleanView, presenting, focus, selected]);
 
   /* ── 渲染循环 ───────────────────────────────────────────────────── */
 
@@ -1478,6 +1522,8 @@ export default function Legion3DPage() {
     let stopped = false;
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const labelMetrics = new Map<string, { lines: string[]; width: number; height: number; lineHeight: number }>();
+    const groupOffsets = new Map<string, { dx: number; dy: number; x: number; y: number; frame: number }>();
+    const groupOrder = new Map<string, number>();
     let lastFrame = performance.now();
 
     let frame = 0;
@@ -1987,17 +2033,25 @@ export default function Legion3DPage() {
         //   ⇒ 取景与入场都不执行，50 个节点出界。这里只放宽"取景"的下限；
         //   用户手动缩放的下限（MIN_ZOOM）不变。
         const fitMin = size.height < 320 ? Math.min(MIN_ZOOM, 0.15) : MIN_ZOOM;
-        const fit = fitProjectedBodies(framingBodies, view, size, fitBounds, { min: fitMin, max: MAX_ZOOM });
+        // 五列图例省下的一行留给部门全名。只收紧实体取景，标签仍可用完整安全区。
+        const labelRoom = size.width < 380 && !cleanView && !presenting && !fittingAboveSheet.current
+          ? Math.min(48, Math.max(0, fitBounds.y2 - fitBounds.y1 - 153)) : 0;
+        const bodyBounds = labelRoom ? { ...fitBounds, y2: fitBounds.y2 - labelRoom } : fitBounds;
+        let fit = fitProjectedBodies(framingBodies, view, size, bodyBounds, { min: fitMin, max: MAX_ZOOM });
+        // 三级部门长路径与详情卡可把竖屏可用高度压到 86px。常规取景失败时，
+        // 仅在卡片上方继续寻找可容纳整个环的缩放，避免回落到默认大视图。
+        if (!fit && fittingAboveSheet.current && fitMin > 0.15) {
+          fit = fitProjectedBodies(framingBodies, view, size, bodyBounds, { min: 0.15, max: fitMin });
+        }
         // If controls exhaust the usable area, keep drawing the current scene.
         // A later valid bounds measurement will request another fit.
         if (fit) {
-          // 聚焦时在「自然取景」之上再推进 10%：FOCUS_ZOOM 只是保底值，
-          // 实测 1440 宽下 fit（145%）本来就大于保底（135%），max() 让它从不生效，
-          // 于是「聚焦」只有转向和淡出、没有任何推进感。
-          // 窄屏不推近：390 宽实测推 10% 后画面最右内容像素到 389（画布 390），
-          // 标签/头像贴到屏幕边缘；不推时最右 378，正好是 12px 安全边。
-          const boost = focusZoomRef.current > 0 && size.width >= 640 ? 1.1 : 1;
-          const want = Math.min(MAX_ZOOM, Math.max(fit.zoom, focusZoomRef.current) * boost);
+          // 取景的平移与缩放必须配套。桌面三级部门强制推到 220% 会裁掉前景环；
+          // 只有演示特写和没有详情卡的手机视图保留原来的聚焦推进。
+          const desktop = size.width >= 640;
+          const keepFit = fittingAboveSheet.current || (desktop && !demoRef.current);
+          const boost = focusZoomRef.current > 0 && desktop ? 1.1 : 1;
+          const want = keepFit ? fit.zoom : Math.min(MAX_ZOOM, Math.max(fit.zoom, focusZoomRef.current) * boost);
           const prevZoom = view.zoom;
           if (debugProjRef.current && canvasRef.current) canvasRef.current.dataset.zoomWriter = 'fit';
           // `.606`：demo（官网 hero）取景规格 —— 核心直径 ≈ 0.22H、核心中心落在 0.45H。
@@ -2059,6 +2113,20 @@ export default function Legion3DPage() {
       }
       screenRef.current = nodes;
       const byId = new Map(nodes.map(n => [n.item.id, n]));
+      // 跟随本帧投影，避免转向时定位环留在点击位置。CSS 继续负责扩散和淡出。
+      const ring = flyRingRef.current;
+      if (ring) {
+        const point = byId.get(ring.dataset.nodeId ?? '')?.projected;
+        ring.hidden = !point;
+        if (point) {
+          const radius = Number(ring.dataset.radius);
+          ring.style.left = `${point.x - radius}px`;
+          ring.style.top = `${point.y - radius}px`;
+        }
+      }
+      const core = byId.get('core');
+      const near = Math.max(0.2, cam.dist - 1.1);
+      const far = cam.dist + 1.6;
 
       // `.638`（opt-in）：`?flow=live` 的近 10 分钟派活心跳流。
       // 从核心（无 from / scheduler）射向节点的是主体；真正的人→人只占少数，
@@ -2070,23 +2138,32 @@ export default function Legion3DPage() {
         // 仍会看到持续流动的线（WCAG 2.3.3）。尊重偏好：线照常画，但不流动。
         const reduceMotionForFlow = typeof window !== 'undefined'
           && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+        // 收发任一端命中就保留光流；系统核心不属于「未上报」Agent。
+        const matchesStatus = ({ item }: (typeof nodes)[number]) =>
+          item.kind === 'agent' && (statusByAlias.get(item.label) ?? 'offline') === statusOnly;
         for (const fe of tf.edges) {
           const target = byId.get(fe.to);
           if (!target) continue;
-          const src = fe.from ? byId.get(fe.from) : null;
-          const ax = src ? src.projected.x : size.width / 2;
-          const ay = src ? src.projected.y : size.height / 2;
+          // 显式来源不在场景里时跳过，不能把它画成系统派活。
+          const src = fe.from ? byId.get(fe.from) : core;
+          if (!src) continue;
+          const ax = src.projected.x;
+          const ay = src.projected.y;
           const bx = target.projected.x;
           const by = target.projected.y;
           const cx = (ax + bx) / 2 + (size.width / 2 - (ax + bx) / 2) * 0.12;
           const cy = (ay + by) / 2 + (size.height / 2 - (ay + by) / 2) * 0.12;
           const strength = Math.min(1, 0.3 + Math.log2(1 + fe.count) * 0.25);
           ctx.save();
-          ctx.globalAlpha = 0.16 + strength * 0.34;
-          ctx.strokeStyle = src ? tk.fg : tk.success;
+          // 用两端的平均景深压低远景亮度，线宽仍只表示派活频次。
+          const depth = (src.projected.depth + target.projected.depth) / 2;
+          const depthT = Math.min(1, Math.max(0, (depth - near) / (far - near)));
+          const related = !statusOnly || matchesStatus(src) || matchesStatus(target);
+          ctx.globalAlpha = (0.16 + strength * 0.34) * (1 - 0.35 * depthT) * (related ? 1 : 0.18);
+          ctx.strokeStyle = fe.from ? tk.fg : tk.success;
           ctx.lineWidth = 0.7 + strength * 1.3;
           ctx.setLineDash([7, 9]);
-          ctx.lineDashOffset = reduceMotionForFlow ? 0 : -((tsec * 30) % 16);
+          ctx.lineDashOffset = reduceMotionForFlow || !related ? 0 : -((tsec * 30) % 16);
           ctx.beginPath();
           ctx.moveTo(ax, ay);
           ctx.quadraticCurveTo(cx, cy, bx, by);
@@ -2101,11 +2178,7 @@ export default function Legion3DPage() {
           canvasRef.current.dataset.flowTruncated = tf.truncated ? '1' : '0';
         }
       }
-      const core = byId.get('core');
       const byIdProbe = () => (core ? { x: core.projected.x, y: core.projected.y } : null);
-
-      const near = Math.max(0.2, cam.dist - 1.1);
-      const far = cam.dist + 1.6;
 
       // 楼层阴影：每个部门在最底下一层「地面」上投一片柔光斑。
       // 高度差越大，光斑离本体越远——不转镜头也能读出这家部门在几层。
@@ -2378,6 +2451,23 @@ export default function Legion3DPage() {
         ctx.restore();
       }
       let edgeEnergy = 0;
+      // 沿选中部门向上追溯，避免把同名部门或下级分支一起加粗。
+      const selectedId = selectedRef.current;
+      let ancestor = selectedId ? byId.get(selectedId)?.item : undefined;
+      const route = new Set<string>();
+      while (ancestor?.kind === 'group' && !route.has(ancestor.id)) {
+        route.add(ancestor.id);
+        ancestor = ancestor.parentId ? byId.get(ancestor.parentId)?.item : undefined;
+      }
+      // 直属分支密集时降低扇形汇聚区亮度，让选中部门的上行路径更清楚。
+      let branches = 0;
+      if (route.size) {
+        for (const e of edgeDraws) {
+          if (e.lit && e.trunk && e.a.item.id === selectedId) branches++;
+        }
+      }
+      const branchAlpha = branches > 12 ? Math.max(0.45, Math.sqrt(12 / branches)) : 1;
+      const branchContrast = (e: EdgeDraw) => e.trunk && e.a.item.id === selectedId ? branchAlpha : 1;
       for (const e of edgeDraws) {
         ctx.beginPath();
         ctx.moveTo(e.a.projected.x, e.a.projected.y);
@@ -2399,8 +2489,20 @@ export default function Legion3DPage() {
         // B 案：连线跟随目标所在层点亮（与光晕/流光共用同一取值）
         const edgeReveal = edgeRevealOf(e);
         if (edgeReveal <= 0) continue;
-        ctx.globalAlpha = Math.min(1, baseAlpha * LINK_BOOST * edgeReveal * lenFade);
+        ctx.globalAlpha = Math.min(1, baseAlpha * LINK_BOOST * edgeReveal * lenFade) * (e.lit ? branchContrast(e) : 1);
         ctx.lineWidth = e.trunk ? 1.8 : huge ? 0.7 : e.lit && activeSet ? 1.4 : dark ? 0.75 : 0.8;
+        if (e.trunk && e.lit && route.has(e.b.item.id)) {
+          const terminal = e.b.item.id === selectedId;
+          ctx.globalAlpha = (terminal ? 1 : 0.84) * edgeReveal;
+          ctx.lineWidth = terminal ? 2.8 : 2.2;
+          if (terminal) {
+            const beam = ctx.createLinearGradient(e.a.projected.x, e.a.projected.y, e.b.projected.x, e.b.projected.y);
+            beam.addColorStop(0, tk.accent);
+            beam.addColorStop(0.8, tk.fg);
+            beam.addColorStop(1, tk.accent);
+            ctx.strokeStyle = beam;
+          }
+        }
         ctx.stroke();
         edgeEnergy += ctx.globalAlpha * chordLen;
       }
@@ -2414,7 +2516,12 @@ export default function Legion3DPage() {
       let flowDrawn = 0;
       ctx.save();
       ctx.lineCap = 'round';
-      edgeDraws.map((edge, index) => ({ edge, index })).sort((a, b) => Number(b.edge.trunk) - Number(a.edge.trunk)).forEach(({ edge: e, index: i }) => {
+      // 优先给选中部门和上级路径分配光流，保留原索引，切换选中项时光点不跳相位。
+      edgeDraws.map((edge, index) => {
+        const onRoute = edge.trunk && route.has(edge.b.item.id);
+        const terminal = onRoute && edge.b.item.id === selectedId;
+        return { edge, index, terminal, priority: terminal ? 3 : onRoute ? 2 : edge.trunk ? 1 : 0 };
+      }).sort((a, b) => b.priority - a.priority).forEach(({ edge: e, index: i, terminal }) => {
         if (interacting || !e.lit || (!e.trunk && i % cometStride !== 0) || flowDrawn >= flowBudget) return;
         const ax = e.a.projected.x, ay = e.a.projected.y, bx = e.b.projected.x, by = e.b.projected.y;
         const length = Math.hypot(e.cx - ax, e.cy - ay) + Math.hypot(bx - e.cx, by - e.cy);
@@ -2426,15 +2533,21 @@ export default function Legion3DPage() {
         const t = (flowTime * 0.18 / Math.max(0.35, worldLength) + i * 0.173) % 1;
         const trail = Math.min(0.3, (e.trunk ? 48 : 32) / length);
         // Fade near endpoints so light enters/leaves a node instead of teleporting.
-        const envelope = Math.min(1, t * 12, (1 - t) * 12);
+        // 光点、光晕与尾迹随目标层一起出现，避免连线未亮时先冒出孤立亮点。
+        // 沿连线插值景深，仅调节光点和尾迹的视觉层次，聚焦路径保持原亮度。
+        const depth = e.a.projected.depth + (e.b.projected.depth - e.a.projected.depth) * t;
+        const depthT = Math.min(1, Math.max(0, (depth - near) / Math.max(0.001, far - near)));
+        const flowScale = (1.16 - 0.36 * depthT) * (terminal ? 1.4 : 1);
+        const envelope = Math.min(1, t * 12, (1 - t) * 12) * edgeRevealOf(e) * (activeSet ? 1 : 1 - 0.28 * depthT) * branchContrast(e);
+        if (envelope <= 0) return;
         for (let k = 6; k >= 1; k--) {
           const tail = Math.max(0, t - trail * k / 6);
           const tip = Math.max(0, t - trail * (k - 1) / 6);
           const [x1, y1] = quadAt(ax, ay, e.cx, e.cy, bx, by, tail);
           const [x2, y2] = quadAt(ax, ay, e.cx, e.cy, bx, by, tip);
           ctx.strokeStyle = dark && k === 1 ? tk.fg : tk.accent;
-          ctx.globalAlpha = envelope * (1 - k / 7) * (e.trunk ? 0.9 : 0.64) * edgeRevealOf(e);
-          ctx.lineWidth = e.trunk ? 2.6 : 1.7;
+          ctx.globalAlpha = envelope * (1 - k / 7) * (e.trunk ? 0.9 : 0.64);
+          ctx.lineWidth = (e.trunk ? 2.6 : 1.7) * (1 - (k - 1) * 0.12) * flowScale;
           ctx.beginPath();
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           ctx.stroke();
@@ -2442,11 +2555,12 @@ export default function Legion3DPage() {
         const [hx, hy] = quadAt(ax, ay, e.cx, e.cy, bx, by, t);
         if (dark && e.trunk) {
           ctx.globalAlpha = envelope * 0.7;
-          ctx.drawImage(haloFor(tk.accent), hx - 10, hy - 10, 20, 20);
+          const radius = terminal ? 16 : 10;
+          ctx.drawImage(haloFor(tk.accent), hx - radius, hy - radius, radius * 2, radius * 2);
         }
         ctx.globalAlpha = envelope * 0.95;
         ctx.fillStyle = dark ? tk.fg : tk.accent;
-        ctx.beginPath(); ctx.arc(hx, hy, e.trunk ? 1.8 : 1.3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(hx, hy, (e.trunk ? 1.8 : 1.3) * flowScale, 0, Math.PI * 2); ctx.fill();
       });
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -2501,7 +2615,7 @@ export default function Legion3DPage() {
       // 这个部门有谁。每帧算一次，别在每个节点里 linear find。
       const selectedIsGroup = !!selectedRef.current
         && layout.nodes.some(n => n.id === selectedRef.current && n.kind === 'group');
-      const labelQueue: Array<{ node: LegionNode; text: string; anchor: LabelEllipse; alpha: number; dim: boolean; priority: number }> = [];
+      const labelQueue: Array<{ node: LegionNode; text: string; anchor: LabelEllipse; alpha: number; reveal: number; dim: boolean; priority: number }> = [];
       // 本帧「节点文字」实际用过的最低透明度。窄屏/密集网络里淡出的子部门如果
       // 还画字，就会出现能看见却读不清的幽灵标签（实拍）。用数字断言，不靠眼。
       let nodeTextAlphaMin = 1;
@@ -2698,7 +2812,8 @@ export default function Legion3DPage() {
             }
           }
         }
-        const offline = node.kind === 'agent' && !statusByAlias.get(node.label);
+        // 主动筛选未上报时保留灰色语义，取消额外淡化，让远端节点也可辨。
+        const fadeOffline = st === 'offline' && statusOnly !== 'offline';
         // 深一层部门在默认缩放下淡出：13 个部门全画会在内圈叠成一团，放大
         // （≥1.8×）或聚焦/选中时才实心显示。
         // 空部门（没有人也没有 Agent）同样淡出：生产 13 个部门只有 1 个有人，
@@ -2737,7 +2852,7 @@ export default function Legion3DPage() {
           reveal = Math.min(1, Math.max(0, (elapsed - idx * REVEAL_STEP) / REVEAL_DUR));
           reveal = reveal * reveal * (3 - 2 * reveal); // smoothstep，避免线性淡入的突兀
         }
-        let alpha = (1 - depthT * depthFade) * (dim ? (selectedRef.current ? 0.14 : 0.22) : 1) * (offline ? 0.42 : 1) * reveal
+        let alpha = (1 - depthT * depthFade) * (dim ? (selectedRef.current ? 0.14 : 0.22) : 1) * (fadeOffline ? 0.42 : 1) * reveal
           * (emptyDept ? 0.3 : deepDept ? 0.12 : 1)
           * (offLayer ? 0.34 : 1) * breathe;
         if (node.kind === 'core') alpha = Math.min(1, alpha + 0.15);
@@ -2897,9 +3012,12 @@ export default function Legion3DPage() {
               ctx.globalAlpha = dark ? 0.96 : 0.9;
               ctx.fillText(`${layout.stats.agents} Agent`, p.x, yBase);
               ctx.font = `400 ${Math.max(9, fs1 * 0.8)}px system-ui, -apple-system, "Noto Sans SC", sans-serif`;
-              ctx.fillStyle = tk.dim;
-              ctx.globalAlpha = dark ? 0.8 : 0.72;
-              ctx.fillText(`${layout.stats.groups} 部门 · ${layout.stats.people} 成员`, p.x, yBase + fs1 * 1.20);
+              // 这一行压在核心环内侧，`dim` + 0.8 在 1440 实测偏灰（12 部门 · 12 成员 几乎读不出）。
+              // 提到 muted、alpha 0.95，仍弱于主行「N Agent」，但不再被环的辉光吃掉。
+              ctx.fillStyle = tk.muted;
+              ctx.globalAlpha = dark ? 0.95 : 0.88;
+              // 行距 1.20 → 1.05：副行原本压在核心环内缘上，「成员」被环带吃掉一半。
+              ctx.fillText(`${layout.stats.groups} 部门 · ${layout.stats.people} 成员`, p.x, yBase + fs1 * 1.05);
             }
             ctx.restore();
             if (canvasRef.current) canvasRef.current.dataset.coreBig = '1';
@@ -3044,27 +3162,40 @@ export default function Legion3DPage() {
         }
 
         // 选中/高亮节点加一圈描边，别只靠亮度差（截图上容易看不出来）。
-        if (selectedRef.current === node.id) {
-          ctx.globalAlpha = 0.9;
+        if (selectedRef.current === node.id && intro2Rev > 0) {
+          ctx.save();
+          ctx.globalAlpha = 0.9 * intro2Rev;
           ctx.strokeStyle = tk.fg;
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.ellipse(p.x, p.y, rx + 4, ry + 4, 0, 0, Math.PI * 2);
           ctx.stroke();
-          // 缓慢转动的虚线扫描环：一眼认出「现在聚焦的是这个」。
-          // 相位按 yaw 归一化到整数个图案周期，录屏绕一圈首尾仍对齐。
-          const scan = Math.max(rx, ry) + 10;
-          const pattern = 4 + 7;
-          const turns = 4;
-          ctx.globalAlpha = 0.6;
           ctx.strokeStyle = tk.accent;
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([4, 7]);
-          ctx.lineDashOffset = -((view.yaw / (Math.PI * 2)) % 1) * pattern * turns;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, scan, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
+          if (node.kind === 'group') {
+            // 两段对置弧沿部门盘的投影转动，和镜头共用相位，暂停时一起停。
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let i = 0; i < 2; i++) {
+              const angle = view.yaw * 4 + i * Math.PI;
+              ctx.moveTo(p.x + (rx + 9) * Math.cos(angle), p.y + (ry + 8) * Math.sin(angle));
+              ctx.ellipse(p.x, p.y, rx + 9, ry + 8, 0, angle, angle + Math.PI * 0.42);
+            }
+            ctx.globalAlpha = 0.24 * intro2Rev;
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            ctx.globalAlpha = intro2Rev;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.globalAlpha = 0.6 * intro2Rev;
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 7]);
+            ctx.lineDashOffset = -((view.yaw / (Math.PI * 2)) % 1) * 11 * 4;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, Math.max(rx, ry) + 10, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
 
         // 标签：Agent 太多，只有近处或高亮时才画，避免糊成一片。
@@ -3096,7 +3227,8 @@ export default function Legion3DPage() {
         // 状态筛选开着时，不匹配的 Agent 不要标签（否则压暗了还在喊自己）。
         const filteredOut = statusOnly !== null && node.kind === 'agent'
           && (statusByAlias.get(node.label ?? '') ?? 'offline') !== statusOnly;
-        if (showLabel && !interacting && !filteredOut) {
+        // 分层入场时，尚未显现的节点不生成悬空标签或透明点击区域。
+        if (showLabel && !interacting && !filteredOut && intro2Rev > 0) {
           if (node.kind === 'group' && (node.depth ?? 1) <= 1) wantDepth1 += 1;
           labelQueue.push({
             node,
@@ -3105,7 +3237,8 @@ export default function Legion3DPage() {
             // 标签的深度淡出比节点保守，并且有下限 0.8：11px 文字掉到 0.45 时
             // 对底色的有效对比度会跌破 4.5:1（实测深底 3.67、浅底 3.14）。
             // 被主动淡出的节点（dim）保持 0.35，那是「这不属于当前筛选」的语义。
-            alpha: dim ? 0.35 : Math.max(0.8, 1 - depthT * 0.35),
+            alpha: (dim ? 0.35 : Math.max(0.8, 1 - depthT * 0.35)) * intro2Rev,
+            reveal: intro2Rev,
             dim: !!dim,
             // 一级部门优先占位：两层部门树时，二级组的标签会把一级部门挤开、看起来更乱。
             priority: node.kind === 'core' ? 0 : (hoverRef.current === node.id || selectedRef.current === node.id) ? 1 : node.kind === 'group' ? ((node.depth ?? 1) <= 1 ? 2 : 2.5) : 3,
@@ -3118,13 +3251,27 @@ export default function Legion3DPage() {
       // 部门全文换行，没有可读位置时留白，详情里仍可读完整名称。
       {
         labelRectsRef.current = [];
+        groupLabelHits.current.length = 0;
         leaderCountRef.current = 0;
         movePendingRef.current = 0;
         degenerateRef.current = 0;
         leaderRectsRef.current = [];
-        labelQueue.sort((a, b) => a.priority - b.priority);
+        // 自转时仅稳定同级部门排版顺序，避免盘面景深交换引发抢位。
+        // 可用高度不足八行双行框时仍优先照顾近景。
+        const keepOrder = size.width < 380 && fitBounds.y2 - fitBounds.y1 >= 8 * 34
+          && !introRef.current && !heavy && !huge;
+        labelQueue.sort((a, b) => {
+          if (!keepOrder || a.priority !== 2 || b.priority !== 2) return a.priority - b.priority;
+          return (groupOrder.get(a.node.id) ?? labelQueue.length) - (groupOrder.get(b.node.id) ?? labelQueue.length);
+        });
+        groupOrder.clear();
+        if (keepOrder) {
+          for (const item of labelQueue) {
+            if (item.priority === 2) groupOrder.set(item.node.id, groupOrder.size);
+          }
+        }
         const placed: LabelRect[] = [...labelUiRectsRef.current];
-        const leaders: Array<{ anchor: LabelEllipse; rect: LabelRect; alpha: number }> = [];
+        const leaders: Array<{ anchor: LabelEllipse; rect: LabelRect; alpha: number; selected: boolean }> = [];
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         // 最多画 N 个标签：搜索命中会一次性点亮几百个节点，逐个 measureText +
@@ -3141,18 +3288,98 @@ export default function Legion3DPage() {
           // Circular nodes have tighter gaps than the wide department discs.
           // At 12px this caps each line at about 15 CJK characters.
           const maxTextWidth = Math.min(180, Math.max(120, (size.width - 32) / 2));
-          const metricKey = `${ctx.font}:${maxTextWidth}:${item.text}`;
-          let metric = labelMetrics.get(metricKey);
-          if (!metric) {
-            const lines = item.node.kind === 'group' ? wrapLegionLabel(item.text, maxTextWidth, text => ctx.measureText(text).width) : [item.text];
+          const measure = (limit: number) => {
+            const metricKey = `${ctx.font}:${item.node.kind}:${limit}:${item.text}`;
+            const cached = labelMetrics.get(metricKey);
+            if (cached) return cached;
+            const lines = item.node.kind === 'group' ? wrapLegionLabel(item.text, limit, text => ctx.measureText(text).width) : [item.text];
             const lineHeight = big ? 16 : 14;
-            metric = { lines, width: Math.max(0, ...lines.map(text => ctx.measureText(text).width)) + 8, height: lines.length * lineHeight + 6, lineHeight };
+            const metric = { lines, width: Math.max(0, ...lines.map(text => ctx.measureText(text).width)) + 8, height: lines.length * lineHeight + 6, lineHeight };
             labelMetrics.set(metricKey, metric);
+            return metric;
+          };
+          let metric = measure(maxTextWidth);
+          const primaryGroup = item.node.kind === 'group' && (item.node.depth ?? 1) <= 1;
+          // 聚焦下级部门时，密集成员环常挡住全部常规标签位。只为当前选中盘扩大搜索。
+          const selectedGroup = item.node.kind === 'group' && item.node.id === selectedId;
+          const extended = (primaryGroup || selectedGroup) && metric.width >= 80;
+          // 密集环的短名也复用安全偏移，避免自转时在多个可用方向间反复切换。
+          const trackOffset = extended || (huge && primaryGroup);
+          const last = trackOffset ? groupOffsets.get(item.node.id) : undefined;
+          let preferred = last && last.frame === frame - 1 ? last : undefined;
+          // 超窄屏远端标签先保持屏幕坐标，限于慢速移动且仍在原盘附近的情况。
+          if (preferred && size.width < 380 && !introRef.current && Math.hypot(preferred.dx, preferred.dy) > 96) {
+            const dx = preferred.x - item.anchor.x, dy = preferred.y - item.anchor.y;
+            if (Math.hypot(dx, dy) <= 160 && Math.hypot(dx - preferred.dx, dy - preferred.dy) < 1) {
+              preferred = { ...preferred, dx, dy };
+            }
           }
-          const spot = placeLegionLabel({ anchor: item.anchor, width: metric.width, height: metric.height,
+          const place = (rescueDistance?: number, fillGaps = false, usePrevious = true, expand = extended) => placeLegionLabel({ anchor: item.anchor, width: metric.width, height: metric.height, extended: expand,
+            preferred: usePrevious ? preferred : undefined, rescueDistance, fillGaps,
+            fineOffsets: size.width < 350 && !keepOrder && !introRef.current && !heavy && !huge,
             bounds: { x1: LABEL_PAD, y1: LABEL_PAD, x2: size.width - LABEL_PAD, y2: size.height - LABEL_PAD }, occupied: placed, bodies: labelBodies });
+          // 单行优先；若单行会大幅跳位，比较两种排版距上一帧的位置。
+          const original = metric;
+          const canWrap = extended && (size.width < 640 || selectedGroup) && original.lines.length === 1;
+          const wrapWidth = Math.ceil((original.width - 8) / 2) + 6;
+          let spot = place();
+          // 密集节点环可能挡住短名的全部常规方向，失败时再补查盘旁空隙。
+          if (huge && (primaryGroup || selectedGroup) && !extended) {
+            if (preferred) {
+              const shift = (r: LabelRect) => Math.hypot(
+                (r.x1 + r.x2) / 2 - preferred.x, (r.y1 + r.y2) / 2 - preferred.y);
+              // 近处无空位时，先查旧位周围的空隙，再接受跨环跳位。
+              for (const radius of [32, 96]) {
+                if (spot && shift(spot) <= radius) break;
+                const nearby = place(radius, true, true, true);
+                if (nearby && (!spot || shift(nearby) < shift(spot))) spot = nearby;
+                if (!nearby) break;
+              }
+            }
+            if (!spot) spot = place(undefined, true, false, true);
+          }
+          if (canWrap && (!spot || preferred)) {
+            const distance = (r: LabelRect) => Math.hypot(
+              (r.x1 + r.x2) / 2 - item.anchor.x - (preferred?.dx ?? 0),
+              (r.y1 + r.y2) / 2 - item.anchor.y - (preferred?.dy ?? 0));
+            if (!spot || distance(spot) > 24) {
+              metric = measure(wrapWidth);
+              // 固定顺序时，超过旧位搜索半径前先查近处，减少对后续部门的挤占。
+              const rescueAt = keepOrder ? 96 : size.width / 2;
+              let wrapped = metric.lines.length === 2 ? place(!spot || distance(spot) > rescueAt ? rescueAt : undefined, !spot) : null;
+              // 自转时旧位置也可能远离盘面；同帧尝试盘旁空位，避免下一帧才恢复全名。
+              if (!spot && !wrapped && preferred && metric.lines.length === 2) {
+                wrapped = place(undefined, true, false);
+              }
+              if (wrapped && (!spot || distance(wrapped) < distance(spot))) spot = wrapped;
+              else metric = original;
+              // 超窄屏底部可能只容得下一行，也检查旧位置附近的单行空隙。
+              if (size.width < 380 && preferred && (!spot || distance(spot) > rescueAt)) {
+                const chosen = metric;
+                metric = original;
+                const single = place(rescueAt, true);
+                if (single && (!spot || distance(single) < distance(spot))) spot = single;
+                else metric = chosen;
+              }
+            }
+          }
+          // 窄屏长名可能初次测量就已换行，仍需补查盘旁狭缝。
+          if (!spot && selectedGroup && extended && size.width < 640) {
+            for (const limit of [96, 72, 60]) {
+              metric = measure(limit);
+              if (metric.lines.length > 4) break;
+              spot = place(undefined, true, false);
+              if (spot) break;
+            }
+          }
           if (!spot) continue;
+          if (trackOffset) groupOffsets.set(item.node.id, {
+            x: (spot.x1 + spot.x2) / 2, y: (spot.y1 + spot.y2) / 2,
+            dx: (spot.x1 + spot.x2) / 2 - item.anchor.x,
+            dy: (spot.y1 + spot.y2) / 2 - item.anchor.y, frame,
+          });
           placed.push(spot);
+          if (item.node.kind === 'group') groupLabelHits.current.push({ ...spot, ownerId: item.node.id });
           if (debugProjRef.current) {
             labelRectsRef.current.push({
               text: item.text,
@@ -3168,7 +3395,7 @@ export default function Legion3DPage() {
             });
           }
           drawnLabels++;
-          if (item.node.kind === 'group') leaders.push({ anchor: item.anchor, rect: spot, alpha: item.alpha });
+          if (item.node.kind === 'group') leaders.push({ anchor: item.anchor, rect: spot, alpha: item.alpha, selected: selectedGroup });
           // 条件引线（.466）：只有当「标签离别的椭圆比离自己的更近」时才画一条 8px 短线。
           // 视觉元素的数量由证据决定（评审 2026-11-11 选定方案 C）：
           // 触发条件 d_own × 1.2 > d_other —— 与 label-ownership.mjs 的判据同一套几何。
@@ -3281,14 +3508,36 @@ export default function Legion3DPage() {
             }
           }
           if (heavy || item.node.kind === 'group') {
-            ctx.globalAlpha = 0.42 * item.alpha;
+            ctx.globalAlpha = (selectedGroup ? 0.9 : 0.42) * item.alpha;
             ctx.fillStyle = tk.bg;
             ctx.beginPath();
             ctx.roundRect(spot.x1, spot.y1, metric.width, metric.height, 4);
             ctx.fill();
+            if (selectedGroup) {
+              ctx.strokeStyle = tk.accent;
+              ctx.lineWidth = 1.25;
+              ctx.stroke();
+            }
+            // 密集环上远离盘面的标签：沿盘心方向在标签内侧标出方位，避开文字。
+            if (selectedGroup || (huge && primaryGroup)) {
+              const cx = (spot.x1 + spot.x2) / 2, cy = (spot.y1 + spot.y2) / 2;
+              const dx = item.anchor.x - cx, dy = item.anchor.y - cy;
+              const edge = Math.max(Math.abs(dx) / (metric.width / 2 - 2), Math.abs(dy) / (metric.height / 2 - 2));
+              const gap = Math.hypot(Math.max(0, Math.abs(dx) - metric.width / 2 - item.anchor.rx),
+                Math.max(0, Math.abs(dy) - metric.height / 2 - item.anchor.ry));
+              if (gap > 16) {
+                ctx.globalAlpha = item.alpha * Math.min(1, (gap - 16) / 12);
+                ctx.fillStyle = selectedGroup ? tk.fg : tk.accent;
+                ctx.beginPath();
+                ctx.arc(cx + dx / edge, cy + dy / edge, selectedGroup ? 2 : 1.5, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
           }
-          ctx.globalAlpha = item.alpha;
-          nodeTextAlphaMin = Math.min(nodeTextAlphaMin, item.alpha);
+          const textAlpha = focusSet && !matchedSet && item.dim && item.node.kind === 'group'
+            ? 0.55 * item.reveal : item.alpha;
+          ctx.globalAlpha = textAlpha;
+          nodeTextAlphaMin = Math.min(nodeTextAlphaMin, textAlpha);
           ctx.fillStyle = tk.fg;
           for (const [index, line] of metric.lines.entries()) {
             ctx.fillText(line, (spot.x1 + spot.x2) / 2, spot.y1 + 3 + metric.lineHeight * (index + 0.5));
@@ -3308,9 +3557,9 @@ export default function Legion3DPage() {
         for (const item of leaders) {
           const leader = legionLabelLeader(item.anchor, item.rect, placed, labelBodies);
           if (!leader) continue;
-          ctx.globalAlpha = 0.45 * item.alpha;
-          ctx.strokeStyle = tk.dim;
-          ctx.lineWidth = 0.75;
+          ctx.globalAlpha = (item.selected ? 0.85 : 0.45) * item.alpha;
+          ctx.strokeStyle = item.selected ? tk.accent : tk.dim;
+          ctx.lineWidth = item.selected ? 1.25 : 0.75;
           ctx.beginPath();
           ctx.moveTo(leader.from.x, leader.from.y);
           ctx.lineTo(leader.to.x, leader.to.y);
@@ -3449,7 +3698,6 @@ export default function Legion3DPage() {
       raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
     // 页面不可见时暂停渲染。实测该页在后台标签里仍占满一个核（4 秒内 3.81s），
     // 放进客户端后「军团页开着切到别处」会持续耗电发热。恢复时重置 lastFrame，
     // 避免把隐藏时长算进第一帧的 dt（dt 本身也有 0.05s 上限兜底）。
@@ -3464,12 +3712,14 @@ export default function Legion3DPage() {
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
+    // 后台刷新数据也会重建此 effect，此时不会再收到一次 hidden 事件。
+    onVisibility();
     return () => {
       stopped = true;
       document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(raf);
     };
-  }, [layout, ringRadii, size, statusByAlias, activeSet]);
+  }, [layout, ringRadii, size, statusByAlias, activeSet, statusOnly]);
 
   /* ── 交互 ───────────────────────────────────────────────────────── */
 
@@ -3509,22 +3759,20 @@ export default function Legion3DPage() {
     // 但列表选项离画布很远，没有落点提示就不知道飞到了哪）。
     if (node.kind === 'group') {
       const onScene = screenRef.current.find(n => n.item.id === node.id);
-      if (onScene) {
-        setFlyFlash({ x: onScene.projected.x, y: onScene.projected.y, r: Math.max(26, (onScene.projected.scale || 1) * 34), label: node.label });
-        if (flyTimer.current) window.clearTimeout(flyTimer.current);
-        flyTimer.current = window.setTimeout(() => setFlyFlash(null), 1300);
-      }
+      if (onScene) flashGroup(onScene);
     }
     lastInteract.current = performance.now();
-  }, []);
+  }, [flashGroup]);
 
   // 手动步进部门：巡礼在「减少动态效果」下按设计静止，但讲解需要能一个部门一个部门地过。
   // 步进不改巡礼开关，只移动聚焦；减动效时干脆不做镜头滑动（否则等于变相动画）。
   // 聚焦部门 → 请求一次重新取景（倍率按层级保底）；解除聚焦 → 回到自然取景。
+  const previousFocusRef = useRef(focus);
   useEffect(() => {
     const node = focus ? layout.nodes.find(n => n.id === focus) : null;
     focusZoomRef.current = node && node.kind === 'group' ? FOCUS_ZOOM_BY_DEPTH(node.depth ?? 1) : 0;
-    fitPending.current = true;
+    if (focus !== previousFocusRef.current || !userAdjusted.current) fitPending.current = true;
+    previousFocusRef.current = focus;
   }, [focus, layout.nodes]);
 
   const stepDept = useCallback((dir: 1 | -1) => {
@@ -3724,9 +3972,13 @@ export default function Legion3DPage() {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (presentingRef.current) return; // 演示/录屏：画面只做匀速环绕，不接受交互
+    if (pointersRef.current.size >= 2) return; // 双指缩放只跟踪最初的两个触点
     introRef.current = null; // 手动交互优先，别跟用户的拖动抢
     const target = e.currentTarget as HTMLElement;
     yawTarget.current = null; // 手动拖动优先，打断自动对准
+    // 连点时从当前视角重新起步，避免旧动画结束时清掉新目标。
+    yawAnimRef.current = null;
+    camArcRef.current = { t0: 0, peak: 0 };
     target.setPointerCapture?.(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     lastInteract.current = performance.now();
@@ -3736,7 +3988,11 @@ export default function Legion3DPage() {
       dragRef.current = null;
       return;
     }
+    // 轻点按触碰时的标签归属判断，避免自转或重新排版使松手时目标发生变化。
+    const rect = target.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
     dragRef.current = {
+      labelId: groupLabelHits.current.find(r => x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2)?.ownerId,
       x: e.clientX,
       y: e.clientY,
       yaw: viewRef.current.yaw,
@@ -3750,6 +4006,7 @@ export default function Legion3DPage() {
     // 之前这里一上来就要求「指针已在 map 里」（按下时才登记），导致**悬停永远不会触发**：
     // 光标不变、悬停高亮不亮、提示框也不出。现在只区分「按下」与「未按下」。
     const down = pointersRef.current.has(e.pointerId);
+    if (!down && e.pointerType === 'touch') return;
     if (down) pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     lastInteract.current = performance.now();
 
@@ -3759,6 +4016,8 @@ export default function Legion3DPage() {
       if (span > 4 && pinchRef.current.span > 4) {
         interactingUntil.current = performance.now() + 180;
         const ratio = span / pinchRef.current.span;
+        zoomAnimRef.current = null;
+        fittedEpochRef.current = boundsEpochRef.current;
         viewRef.current.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchRef.current.dist * ratio));
         userAdjusted.current = true;
         fitPending.current = false;
@@ -3787,6 +4046,7 @@ export default function Legion3DPage() {
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+    if (drag.moved <= TAP_SLOP) return;
     if (dx !== 0 || dy !== 0) {
       userAdjusted.current = true;
       fitPending.current = false;
@@ -3797,22 +4057,28 @@ export default function Legion3DPage() {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
     const drag = dragRef.current;
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) pinchRef.current = null;
     lastInteract.current = performance.now();
-    if (drag && drag.moved > 6) yawTarget.current = null;
-    if (drag && drag.moved > 0) persistView();
     if (!drag) return;
     dragRef.current = null;
-    if (drag.moved > 6) return; // 拖动不是点击
+    if (drag.moved > TAP_SLOP) {
+      yawTarget.current = null;
+      persistView();
+      return;
+    }
+    if (e.type === 'pointercancel') return; // 系统中断手势：只清理，不执行轻点操作。
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > TAP_SLOP) return;
 
     // 触屏没有 Esc：净屏后轻点画布恢复，拖动仍用于旋转。
     // 这次轻点只退出净屏，不顺带选择背后的节点。
     if (cleanView) { setCleanView(false); return; }
 
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const hit = hitTest(screenRef.current, e.clientX - rect.left, e.clientY - rect.top, 16, hitBody);
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const hit = drag.labelId ? screenRef.current.find(n => n.item.id === drag.labelId) : hitTest(screenRef.current, x, y, 16, hitBody);
     setSelected(hit ? hit.item.id : null);
     // 点部门：镜头转到它正面，并在落点闪一圈（成员/Agent 不做，避免每次点都动）。
     const picked = hit ? screenRef.current.find(n => n.item.id === hit.item.id) : null;
@@ -3821,9 +4087,7 @@ export default function Legion3DPage() {
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
       yawTarget.current = viewRef.current.yaw + delta;
-      setFlyFlash({ x: picked.projected.x, y: picked.projected.y, r: Math.max(26, (picked.projected.scale || 1) * 34), label: hit.item.label });
-      if (flyTimer.current) window.clearTimeout(flyTimer.current);
-      flyTimer.current = window.setTimeout(() => setFlyFlash(null), 1300);
+      flashGroup(picked);
     }
   };
 
@@ -3886,6 +4150,10 @@ export default function Legion3DPage() {
       introRef.current = null;
       userAdjusted.current = true;
       fitPending.current = false;
+      if (e.key === '+' || e.key === '=' || e.key === '-') {
+        zoomAnimRef.current = null;
+        fittedEpochRef.current = boundsEpochRef.current;
+      }
     }
     switch (e.key) {
       case 'ArrowLeft': e.preventDefault(); v.yaw -= 0.12; userAdjusted.current = true; break;
@@ -4247,6 +4515,25 @@ export default function Legion3DPage() {
     return out;
   }, [layout.nodes, selectedNode]);
 
+  // 小屏详情已包含当前聚焦部门的名称、路径、人数和取消入口，只需补上直属下级数。
+  const focusInSheet = size.width < 350 && selectedNode?.kind === 'group' && selectedNode.id === focus
+    && !listOpen && !toolsOpen && !cleanView && !presenting;
+  const focusedDepartment = focus ? layout.nodes.find(n => n.id === focus) : undefined;
+  const focusAncestors = useMemo(() => {
+    if (!focusedDepartment?.parentId) return [];
+    const byId = new Map(layout.nodes.map(n => [n.id, n]));
+    const chain: string[] = [];
+    for (let cur = byId.get(focusedDepartment.parentId); cur && cur.kind !== 'core'; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      chain.unshift(cur.label);
+    }
+    return chain;
+  }, [focusedDepartment, layout.nodes]);
+  const inlineFocusPath = size.width < 640 && selectedNode && selectedNode.id !== focus && !listOpen && !toolsOpen && !cleanView;
+  const branchChoices = useMemo(() => {
+    if (selectedNode?.kind !== 'group') return [];
+    return layout.nodes.filter(n => n.kind === 'group' &&
+      (n.id === selectedNode.parentId || n.parentId === selectedNode.id));
+  }, [layout.nodes, selectedNode]);
   const detailHref = selectedNode?.kind === 'agent'
     ? `/nodes/${encodeURIComponent(selectedNode.label)}`
     : selectedNode?.kind === 'group'
@@ -4282,6 +4569,18 @@ export default function Legion3DPage() {
       className={`${presenting ? 'fixed inset-0 z-40' : 'relative w-full'} overflow-hidden bg-[var(--bg)] outline-none`}
       aria-label="军团 3D 网络拓扑"
       data-testid="legion-3d-stage"
+      onPointerDownCapture={e => {
+        canvasTouch.current = e.pointerType === 'touch' && e.target === canvasRef.current;
+      }}
+      onClickCapture={e => {
+        // 画布 pointerup 切换详情后，工具栏可能移到原触点，接到浏览器补发的 click。
+        const retargeted = canvasTouch.current && e.detail > 0 && e.target !== canvasRef.current;
+        canvasTouch.current = false;
+        if (retargeted) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       data-hover-depth={depthPreview ?? ''}
       data-zoom={zoomPct}
       data-fly-target={flyFlash?.label || ''}
@@ -4295,6 +4594,10 @@ export default function Legion3DPage() {
       {/* 点部门后镜头飞过去，落点闪一圈：只闪，不拦截指针。 */}
       {flyFlash && (
         <span
+          key={flyFlash.seq}
+          ref={flyRingRef}
+          data-node-id={flyFlash.id}
+          data-radius={flyFlash.r}
           data-testid="legion-3d-fly-ring"
           aria-hidden
           className="pointer-events-none absolute rounded-full border-2 border-[var(--accent)]/70"
@@ -4536,15 +4839,17 @@ export default function Legion3DPage() {
           之前按钮绝对定位在 top-16，加了搜索框后正好压住输入框。 */}
       <div ref={headerRef} data-testid="legion-3d-header" className={`pointer-events-none absolute inset-x-3 top-3 flex flex-col gap-2 transition-opacity duration-300 sm:inset-x-4 sm:top-4 sm:flex-row sm:items-start sm:justify-between ${cleanView ? 'invisible' : 'visible'}`}>
       <div className="pointer-events-none min-w-0 max-w-full sm:max-w-sm">
-        <div className="flex min-h-11 items-center gap-2 pr-20 sm:min-h-0 sm:items-baseline sm:pr-0">
+        <div className="flex min-h-11 items-center gap-2 pr-20 max-[350px]:min-h-7 sm:min-h-0 sm:items-baseline sm:pr-0">
           <h1 className="text-xl font-semibold text-[var(--fg)]">军团 · 3D</h1>
           <span className="hidden text-[11px] text-[var(--fg-dim)] sm:inline">军团拓扑</span>
         </div>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
+        <p className={`mt-1 text-xs text-[var(--fg-muted)] max-[350px]:mt-0 max-[350px]:pr-20 ${focus && selectedNode && size.width < 640 && size.height < 480 ? 'sr-only' : ''}`}>
           {loading
             ? '正在读取编制…'
-            : `${layout.stats.groups} 个部门 · ${layout.stats.people} 名成员 · ${layout.stats.agents} 个 Agent`
-              + (statusOnly ? ` · 仅显示 ${({ working: '运行中', idle: '空闲', blocked: '阻塞', error: '错误', offline: '未上报' } as const)[statusOnly]}` : '')}
+            : `${layout.stats.groups} 个部门 · ${layout.stats.people} 名成员 · ${layout.stats.agents} 个 Agent`}
+          {!loading && statusOnly && <span className="whitespace-nowrap max-[350px]:block">
+            <span className="max-[350px]:hidden"> · </span>仅显示 {({ working: '运行中', idle: '空闲', blocked: '阻塞', error: '错误', offline: '未上报' } as const)[statusOnly]}
+          </span>}
         </p>
         {/* 读屏播报：图例筛选只改 canvas —— 视力用户立刻看到，读屏用户此前只听到
             aria-pressed 变化，不知道"筛完剩几个"。这里把状态接到 live region，
@@ -4561,10 +4866,13 @@ export default function Legion3DPage() {
         <p className="mt-0.5 hidden text-[11px] text-[var(--fg-dim)] sm:block [@media(max-height:420px)]:hidden" data-testid="legion-3d-legend">
           圆心是网络；外三环：部门 / 成员 / Agent。
         </p>
-        <div className="pointer-events-auto mt-2 flex items-center gap-2 [@media(max-height:420px)]:hidden">
+        <div className={`pointer-events-auto mt-2 items-center gap-2 [@media(max-height:420px)]:hidden ${focus && selectedNode && size.width < 640 && size.height < 480 ? 'hidden' : 'flex'}`}>
           <input
             ref={searchRef}
             value={query}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) e.stopPropagation();
+            }}
             onChange={e => {
               const next = e.target.value;
               setQuery(next);
@@ -4611,35 +4919,19 @@ export default function Legion3DPage() {
             </button>
           </p>
         )}
-        {focus && (
+        {focus && !focusInSheet && !(selectedNode && size.width < 640 && size.height < 480) && (
           <button
             type="button"
             onClick={() => { setFocus(null); yawTarget.current = null; }}
-            className="pointer-events-auto mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent)]/12 px-3 py-1 text-[11px] text-[var(--fg)]"
+            className={`pointer-events-auto mt-2 inline-flex items-center gap-2 bg-[var(--accent)]/12 px-3 py-1 text-[11px] text-[var(--fg)] ${inlineFocusPath ? 'min-h-11 max-w-full rounded-xl text-left [overflow-wrap:anywhere]' : 'rounded-full'}`}
           >
-            <span data-testid="legion-3d-focus">聚焦：{(() => {
-              const node = layout.nodes.find(n => n.id === focus);
-              if (!node) return '部门';
-              // 与 2D 同口径：聚焦/演示时一并报出人数与直属下级。
-              const children = layout.nodes.filter(n => n.parentId === node.id && n.kind === 'group').length;
-              return `${node.label} · ${node.memberCount} 人 · 下级 ${children}`;
-            })()}</span>
+            <span data-testid="legion-3d-focus">聚焦：
+              {inlineFocusPath && focusAncestors.length > 0 && <span className="text-[var(--fg-muted)]">{focusAncestors.join(' / ')} / </span>}
+              {focusedDepartment ? `${focusedDepartment.label} · ${focusedDepartment.memberCount} 人 · 下级 ${layout.nodes.filter(n => n.parentId === focus && n.kind === 'group').length}` : '部门'}
+            </span>
             {/* 聚焦路径：深链/巡礼走到下一层部门时，观众需要知道它挂在哪条链上。 */}
-            <span data-testid="legion-3d-focus-path" className="text-[11px] text-[var(--fg-dim)]">
-              {(() => {
-                const node = layout.nodes.find(n => n.id === focus);
-                if (!node || node.kind !== 'group') return '';
-                const byId = new Map(layout.nodes.map(n => [n.id, n]));
-                const chain: string[] = [];
-                for (let cur = node.parentId ? byId.get(node.parentId) : undefined; cur && cur.kind !== 'core'; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
-                  chain.unshift(cur.label);
-                }
-                // 顶层部门没有上级：路径就是它自己，和胶囊开头的名字重复
-                // （实拍显示成「聚焦：平台 · 1人 · 下级 0 · 平台」）。
-                if (!chain.length) return '';
-                chain.push(node.label);
-                return chain.join(' / ');
-              })()}
+            <span data-testid="legion-3d-focus-path" className={`text-[11px] text-[var(--fg-dim)] ${selectedNode && !listOpen && !toolsOpen && !cleanView ? 'max-sm:hidden' : ''}`}>
+              {focusAncestors.length > 0 && [...focusAncestors, focusedDepartment?.label].join(' / ')}
             </span>
             <span aria-hidden>✕</span>
           </button>
@@ -4672,7 +4964,8 @@ export default function Legion3DPage() {
         // 视口的 35%），收成一行可以多给画布 ~50px，且不隐藏任何功能。
         // flex 子项默认会收缩：只写 nowrap 会把按钮压到 48px、标签折成两行（实拍）。
         // 用 [&>*]:shrink-0 保持自然宽度，整行横向滚动。
-        className="pointer-events-auto flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [&>*]:shrink-0 sm:flex-wrap sm:justify-end sm:gap-1 sm:overflow-visible sm:pb-0"
+        // 手机首屏五个常用按钮按容器等分，切换自转状态时光流入口也保持原位。
+        className="pointer-events-auto flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [&>*]:shrink-0 max-sm:gap-1 max-sm:[&>button[data-primary]]:basis-[calc((100%_-_1rem)/5)] max-sm:[&>button[data-primary]]:min-h-11 max-sm:[&>button[data-primary]]:px-0.5 max-sm:[&>button[data-primary]]:whitespace-nowrap sm:flex-wrap sm:justify-end sm:gap-1 sm:overflow-visible sm:pb-0"
         onKeyDown={e => {
           // Enter activates the focused control, even when a node is selected.
           if (e.key === 'Enter') e.stopPropagation();
@@ -4684,6 +4977,7 @@ export default function Legion3DPage() {
           aria-pressed={spin && !reducedMotion}
           aria-disabled={reducedMotion}
           data-testid="legion-3d-spin"
+          data-primary
           className={`max-sm:order-last rounded-lg px-2.5 py-1.5 text-xs transition-colors ${spin && !reducedMotion ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]' : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
         >
           {reducedMotion ? '自转静止' : spin ? '自转中' : '自转已停'}
@@ -4695,6 +4989,7 @@ export default function Legion3DPage() {
           aria-disabled={reducedMotion}
           title="光流仅示意组织连接，不表示节点在线或任务运行；系统减少动态效果时保持静止"
           data-testid="legion-3d-flow"
+          data-primary
           className={`min-h-11 rounded-lg px-2.5 py-1.5 text-xs transition-colors sm:min-h-0 ${flow && !reducedMotion ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]' : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]'} focus-visible:outline-2 focus-visible:outline-[var(--accent-text)] max-sm:order-last`}
         >
           {reducedMotion ? '光流静止' : flow ? '光流开启' : '光流暂停'}
@@ -4743,6 +5038,7 @@ export default function Legion3DPage() {
           aria-pressed={presenting}
           title="隐藏界面、鼠标与悬浮提示，匀速环绕；按 Esc 退出"
           data-testid="legion-3d-present"
+          data-primary
           className={`rounded-lg px-2.5 py-1.5 text-xs transition-colors sm:px-2 ${presenting ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]' : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
         >
           演示模式
@@ -4762,6 +5058,7 @@ export default function Legion3DPage() {
           aria-expanded={listOpen}
           aria-controls="legion-3d-node-list"
           data-testid="legion-3d-list-toggle"
+          data-primary
           className="rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
         >
           {listOpen ? '收起列表' : '节点列表'}
@@ -4773,6 +5070,7 @@ export default function Legion3DPage() {
           aria-expanded={toolsOpen}
           aria-controls="legion-3d-more-tools"
           data-testid="legion-3d-tools-toggle"
+          data-primary
           className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/85 px-2.5 py-1.5 text-xs text-[var(--fg)] hover:bg-[var(--hover-tint)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] min-[1600px]:hidden"
         >
           {toolsOpen ? '收起操作' : '更多操作'}
@@ -4878,7 +5176,7 @@ export default function Legion3DPage() {
         >
           平台视角
         </Link>
-        <Link href="/legion/org" data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织 3D</Link>
+        <Link href="/legion/org" data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织架构图</Link>
         <p className="col-span-3 px-2 py-1 text-[11px] text-[var(--fg-muted)] min-[1600px]:hidden">净屏后轻点画布恢复，也可按 Esc。</p>
         </div>
         <Link
@@ -4944,8 +5242,8 @@ export default function Legion3DPage() {
       )}
 
       {/* 底部左：图例与操作提示 */}
-      <div ref={footerRef} className={`pointer-events-none absolute bottom-4 left-4 space-y-1 text-[11px] text-[var(--fg-dim)] ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
-        <div className={tightHeight ? "flex flex-nowrap items-center gap-x-2 overflow-x-auto" : "flex flex-wrap items-center gap-x-3 gap-y-1"}>
+      <div ref={footerRef} className={`pointer-events-none absolute bottom-4 left-4 max-[380px]:right-4 space-y-1 text-[11px] text-[var(--fg-dim)] ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
+        <div className={`flex flex-wrap items-center gap-y-1 max-[380px]:grid max-[380px]:grid-cols-5 max-[380px]:gap-x-1 ${tightHeight ? 'gap-x-2' : 'gap-x-3'}`}>
           {/* 图例即筛选：点一下只看这个状态，再点取消（Esc 也能清）。 */}
           {([
             ['working', '运行中', 'var(--success)'],
@@ -4966,39 +5264,36 @@ export default function Legion3DPage() {
                 onClick={() => setStatusOnly(active ? null : key)}
                 aria-pressed={active}
                 data-testid={`legion-3d-filter-${key}`}
-                className={`pointer-events-auto inline-flex relative items-center gap-1.5 rounded px-1 py-0.5 transition-colors before:absolute before:inset-y-[-4px] before:inset-x-[-3px] before:content-[''] ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
+                className={`pointer-events-auto inline-flex relative items-center ${tightHeight ? 'gap-0.5' : 'gap-1.5'} max-[380px]:min-h-11 max-[380px]:flex-wrap max-[380px]:justify-center max-[380px]:content-center max-[380px]:gap-x-0.5 max-[380px]:gap-y-0 max-[380px]:before:hidden rounded px-1 py-0.5 transition-colors before:absolute before:inset-y-[-4px] before:inset-x-[-3px] before:content-[''] ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
               >
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
-                {label}
-                <span className="tabular-nums text-[var(--fg-dim)]">{agentsKnown ? statusCounts[key] : '—'}</span>
+                <span className="whitespace-nowrap">{label}</span>
+                <span className="tabular-nums text-[var(--fg-dim)] max-[380px]:basis-full">{agentsKnown ? statusCounts[key] : '—'}</span>
               </button>
             );
           })}
         </div>
         {tightHeight ? (
-          <p className="truncate">缩放 {zoomPct}% · 双击 Agent 对话</p>
+          <p className="truncate">拖动旋转 · 双指缩放 {zoomPct}% · 双击 Agent 对话</p>
         ) : (
           <>
             {/* 桌面：完整两段提示 */}
             <p className="max-sm:hidden">拖动环绕 · 滚轮或双指缩放（当前 {zoomPct}%）· 双击 Agent 对话 · ⌘K 全局搜索 · 回车打开选中 · R 重置</p>
-          {flowLive && (
-            <p data-testid="legion-3d-flow-live-note" className="max-sm:hidden text-[var(--fg-muted)]">
-              活流：近 10 分钟 {taskFlow.edges.length} 对派活
-              {taskFlow.truncated ? ` · ≥${taskFlow.total} 条（单次上限 200，可能不全）` : ` · ${taskFlow.total} 条任务`}
-              {taskFlow.edges.some(e => !e.from) ? ' · 核心→X = 定时/系统派活' : ''}
-            </p>
-          )}
+            {flowNote && (
+              <p data-testid="legion-3d-flow-live-note" className="max-sm:hidden text-[var(--fg-muted)]">{flowNote}</p>
+            )}
             <p className="max-sm:hidden text-[var(--fg-muted)]">
               光流示意组织连接，节点状态以图例为准。
               部门名在静息时可能留白（避免挤在一起），<strong>悬停该部门或选中它会立即显示名字</strong> —— 看不到名字不代表没有这个部门。
             </p>
             {/* `.584` 手机：默认只留一行提示，说明收进「更多说明」，把画布高度还给 3D 图
                 （390×844 实测提示区占 ~150px；折叠后画布约多 90px） */}
-            <details className="sm:hidden">
-              <summary className="cursor-pointer truncate text-[var(--fg-muted)]">
-                拖动环绕 · 双指缩放（当前 {zoomPct}%）· 双击对话 —— 更多说明
+            <details className="pointer-events-auto max-w-[calc(100vw-2rem)] sm:hidden open:rounded-lg open:bg-[var(--bg-secondary)]/95 open:p-2">
+              <summary className="min-h-7 cursor-pointer truncate leading-7 text-[var(--fg-muted)]">
+                拖动环绕 · 双指缩放 {zoomPct}% · 更多说明
               </summary>
-              <p className="mt-1">滚轮或双指缩放 · ⌘K 全局搜索 · 回车打开选中 · R 重置</p>
+              {flowNote && <p className="mt-1">{flowNote}</p>}
+              <p className="mt-1">双击 Agent 对话 · 滚轮或双指缩放 · ⌘K 全局搜索 · 回车打开选中 · R 重置</p>
               <p className="mt-1 text-[var(--fg-muted)]">
                 光流示意组织连接，节点状态以图例为准；部门名在静息时可能留白，点按该部门会立即显示名字。
               </p>
@@ -5137,9 +5432,9 @@ export default function Legion3DPage() {
           className={`absolute inset-x-3 bottom-3 rounded-2xl bg-[var(--bg-secondary)]/95 p-3 backdrop-blur sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-72 ${cleanView ? 'invisible' : 'visible'} ${listOpen || toolsOpen ? 'hidden sm:block' : 'block'}`}
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[11px] text-[var(--fg-dim)]">{KIND_LABEL[selectedNode.kind]}{path.length > 0 ? ` · ${path.join(' / ')}` : ''}</p>
-              <div className="mt-0.5 flex items-start gap-2">
+            <div className="min-w-0 max-sm:flex-1">
+              <p className="text-[11px] text-[var(--fg-dim)] max-sm:pr-28 [overflow-wrap:anywhere]">{KIND_LABEL[selectedNode.kind]}{path.length > 0 ? ` · ${path.join(' / ')}` : ''}</p>
+              <div className="mt-0.5 flex items-start gap-2 max-sm:pr-28">
                 <p className="min-w-0 flex-1 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--fg)]">{selectedNode.label}</p>
                 <button
                   type="button"
@@ -5147,24 +5442,35 @@ export default function Legion3DPage() {
                     // 复制的是「能直接发人的地址」，不是光秃秃一个名字 ——
                     // 收到链接的人打开就落在同一个节点上（?node= 由本页读取）。
                     const params = new URLSearchParams(window.location.search);
-                    params.set('node', selectedNode.label);
+                    if (selectedNode.kind === 'group') {
+                      params.delete('node');
+                      params.set('focus', selectedNode.label);
+                      params.set('focusId', selectedNode.id);
+                    } else {
+                      params.delete('focus');
+                      params.delete('focusId');
+                      params.set('node', selectedNode.label);
+                    }
                     const share = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+                    lastInteract.current = performance.now();
+                    const request = ++copyRequest.current;
+                    setCopyReceipt(null);
                     void navigator.clipboard?.writeText(share).then(() => {
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1200);
+                      if (copyRequest.current === request) setCopyReceipt({ id: selectedNode.id });
                     }).catch(() => {});
                   }}
-                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)] max-sm:absolute max-sm:right-14 max-sm:top-1 max-sm:h-11 max-sm:w-16"
                   aria-label={`复制 ${selectedNode.label} 的分享链接`}
                   data-testid="legion-3d-copy"
                 >
-                  {copied ? '已复制' : '复制链接'}
+                  {copyReceipt?.id === selectedNode.id ? '已复制' : '复制链接'}
                 </button>
               </div>
               {selectedNode.kind === 'group' && (
                 <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
                   {selectedNode.leader ? `负责人 ${selectedNode.leader} · ` : '未设负责人 · '}
                   {selectedNode.memberCount} 人（含下级） · {selectedNode.agentCount} Agent · 第 {selectedNode.depth} 层
+                  {focusInSheet && ` · 下级 ${layout.nodes.filter(n => n.parentId === selectedNode.id && n.kind === 'group').length}`}
                 </p>
               )}
               {selectedNode.kind === 'person' && (
@@ -5190,12 +5496,35 @@ export default function Legion3DPage() {
                 setSelected(null);
               }}
               aria-label="关闭详情"
-              className="shrink-0 rounded px-1.5 py-0.5 text-xs text-[var(--fg-dim)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)] relative before:absolute before:inset-y-[-10px] before:inset-x-[-8px] before:content-['']"
+              className="shrink-0 rounded px-1.5 py-0.5 text-xs text-[var(--fg-dim)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)] max-sm:absolute max-sm:right-2 max-sm:top-1 max-sm:size-11 sm:relative sm:before:absolute sm:before:inset-y-[-10px] sm:before:inset-x-[-8px] sm:before:content-['']"
             >
               ✕
             </button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {branchChoices.length > 0 && (
+              <select
+                aria-label="切换上下级部门"
+                value=""
+                className="h-11 w-24 rounded-lg bg-[var(--hover-tint)] px-2 text-xs text-[var(--fg)]"
+                onKeyDown={e => e.stopPropagation()}
+                onChange={e => {
+                  const target = branchChoices.find(n => n.id === e.target.value);
+                  if (!target) return;
+                  setQuery('');
+                  yawAnimRef.current = null;
+                  pickNode(target);
+                  setFocus(target.id);
+                }}
+              >
+                <option value="" disabled>部门层级</option>
+                {branchChoices.map(n => (
+                  <option key={n.id} value={n.id} className="bg-[var(--bg-secondary)]">
+                    {n.id === selectedNode.parentId ? '上级' : '下级'} · {n.label} · {n.memberCount} 人
+                  </option>
+                ))}
+              </select>
+            )}
             {selectedNode.kind !== 'group' && ancestorDept && (
               <button
                 type="button"
@@ -5232,7 +5561,7 @@ export default function Legion3DPage() {
                   yawTarget.current = null;
                 }
               }}
-              className="mt-2 mr-3 rounded-lg px-2 py-1 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
+              className={`${branchChoices.length ? 'h-11' : 'mt-2 mr-3'} rounded-lg px-2 py-1 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]`}
             >
               {focus === selectedNode.id ? '取消聚焦' : '聚焦此部门'}
             </button>
@@ -5245,9 +5574,9 @@ export default function Legion3DPage() {
             {(selectedNode.kind === 'person' || selectedNode.kind === 'group') && (
               <Link
                 href={detailHref}
-                className="inline-flex items-center gap-1 text-xs text-[var(--accent-text)] hover:underline"
+                className={`inline-flex items-center gap-1 text-xs text-[var(--accent-text)] hover:underline ${branchChoices.length ? 'h-11' : ''}`}
               >
-                在部门列表里看 →
+                {branchChoices.length ? '部门列表 →' : '在部门列表里看 →'}
               </Link>
             )}
           </div>

@@ -176,14 +176,27 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       const a = visibleAlpha(d.id);
       const isSel = stateRef.current.selected?.id === d.id || hovered?.id === d.id;
       ring(d.center.x, d.center.z, d.radius);
-      const k = (isSel ? 1.8 : 1) * (a < 1 ? 0.5 : 1);
+      const populated = d.people > 0 || d.agents > 0;
+      const k = (isSel ? 1.6 : populated ? 1 : 0.4) * (a < 1 ? 0.5 : 1);
+      // 复用投影轮廓画下沿，厚度只随盘径变化，不改变标签和点选坐标。
+      if ((populated || isSel) && pd.r >= 16) {
+        g.save();
+        g.lineWidth = Math.min(6, pd.r * 0.08);
+        const rim = g.createLinearGradient(pd.x, pd.y, pd.x, pd.y + Math.max(1, pd.r * Math.sin(view.pitch)));
+        rim.addColorStop(0, rgba(t.accent, 0));
+        rim.addColorStop(1, rgba(t.accent, 0.28 * k));
+        g.strokeStyle = rim;
+        g.stroke();
+        g.restore();
+      }
       const fill = g.createRadialGradient(pd.x, pd.y, 0, pd.x, pd.y, Math.max(1, pd.r));
-      fill.addColorStop(0, rgba(t.accent, 0.13 * k));
-      fill.addColorStop(1, rgba(t.accent, 0.04 * k));
+      fill.addColorStop(0, rgba(t.accent, 0.22 * k));
+      fill.addColorStop(0.75, rgba(t.accent, 0.08 * k));
+      fill.addColorStop(1, rgba(t.accent, 0.18 * k));
       g.fillStyle = fill;
       g.fill();
-      g.lineWidth = isSel ? 2 : 1.2;
-      g.strokeStyle = rgba(t.accent, (isSel ? 0.85 : 0.38) * (a < 1 ? 0.45 : 1));
+      g.lineWidth = isSel ? 2.4 : 1.2;
+      g.strokeStyle = rgba(t.accent, (isSel ? 1 : populated ? 0.65 : 0.32) * (a < 1 ? 0.45 : 1));
       g.stroke();
     }
     g.lineWidth = 1;
@@ -224,11 +237,11 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     if (sel?.kind === 'person') {
       const sp = proj.project(sel.pos);
       if (sp) {
-        g.strokeStyle = rgba(t.accent, 0.28);
+        g.strokeStyle = statusFilter ? rgba(t.status[statusFilter], 0.68) : rgba(t.accent, 0.28);
         g.lineWidth = 0.8;
         g.beginPath();
         for (const a of scene.agents) {
-          if (a.ownerId !== sel.id) continue;
+          if (a.ownerId !== sel.id || (statusFilter && a.status !== statusFilter)) continue;
           const ap = proj.project(a.pos);
           if (!ap) continue;
           g.moveTo(sp.x, sp.y);
@@ -253,6 +266,13 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
           g.beginPath();
           g.arc(n.x, n.y, n.r + 3, 0, Math.PI * 2);
           g.stroke();
+        } else if (statusFilter === b.status && sel?.kind === 'person' && b.ownerId === sel.id) {
+          g.globalAlpha = 0.85;
+          g.strokeStyle = t.status[b.status];
+          g.lineWidth = 1;
+          g.beginPath();
+          g.arc(n.x, n.y, n.r + 1, 0, Math.PI * 2);
+          g.stroke();
         }
       } else if (b.kind === 'person') {
         const a = visibleAlpha(b.id);
@@ -266,11 +286,18 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
           g.lineTo(base.x, base.y);
           g.stroke();
         }
+        const focused = hovered?.id === b.id || sel?.id === b.id;
+        if (focused) {
+          g.beginPath();
+          g.arc(n.x, n.y, n.r + 5, 0, Math.PI * 2);
+          g.fillStyle = rgba(t.accent, 0.26);
+          g.fill();
+        }
         g.fillStyle = t.elevated;
         g.beginPath();
         g.arc(n.x, n.y, n.r, 0, Math.PI * 2);
         g.fill();
-        g.lineWidth = hovered?.id === b.id || sel?.id === b.id ? 3 : 2;
+        g.lineWidth = focused ? 3 : 2;
         g.strokeStyle = b.counts.working > 0 ? t.status.working : t.accent;
         g.stroke();
         g.fillStyle = t.fg;
@@ -291,12 +318,15 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     };
     const deptFont = `600 12px ${FONT}`;
     const subFont = `11px ${FONT}`;
+    const deptCounts = (people: number, agents: number) => width < 350
+      ? `直属${people}人·${agents}A`
+      : `直属 ${people} 人 · ${agents} Agent`;
     const requests: LabelRequest[] = [];
     for (const pd of projected.depts) {
       const d = pd.body;
       if (d.kind !== 'dept') continue;
       // 锚点取盘的「远端」边缘：标签像立在盘后方的路牌，不压住盘里的节点。
-      const sub = `直属 ${d.people} 人 · ${d.agents} Agent`;
+      const sub = deptCounts(d.people, d.agents);
       const w = Math.max(measure(d.name, deptFont), measure(sub, subFont)) + 16;
       requests.push({ id: d.id, body: d, x: pd.x, y: pd.y - pd.r * Math.sin(view.pitch), r: 2, w, h: 34, priority: 1000 + d.agents + d.people * 10, required: true });
     }
@@ -318,11 +348,20 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
         requests.push({ id: n.body.id, body: n.body, x: n.x, y: n.y, r: n.r, w: measure(n.body.name, subFont) + 10, h: 16, priority: 10 - n.depth, required: false });
       }
     }
-    const labelHeight = width < 640 && legendRef.current ? Math.min(height, legendRef.current.offsetTop) : height;
-    const bar = width < 640 ? toolbarRef.current : null;
+    const labelHeight = legendRef.current ? Math.min(height, legendRef.current.offsetTop) : height;
+    const bar = toolbarRef.current;
+    const focusNodes: { id: string; x: number; y: number; r: number }[] = [];
+    if (sel?.kind === 'person') {
+      for (const n of projected.nodes) {
+        if (n.body.kind !== 'agent' || n.body.ownerId !== sel.id || (statusFilter && n.body.status !== statusFilter)) continue;
+        if (n.x < 0 || n.y < 0 || n.x > width || n.y > labelHeight) continue;
+        focusNodes.push({ id: n.body.id, x: n.x, y: n.y, r: n.r + 2 });
+        if (focusNodes.length >= 160) break;
+      }
+    }
     const labels = layoutOrgLabels(requests, { width, height: labelHeight }, 4, bar ? {
       x: bar.offsetLeft, y: bar.offsetTop, w: bar.offsetWidth, h: bar.offsetHeight,
-    } : undefined);
+    } : undefined, focusNodes);
     canvas.dataset.deptLabels = String(labels.filter(l => l.body.kind === 'dept').length);
     canvas.dataset.personLabels = String(labels.filter(l => l.body.kind === 'person').length);
     labelsRef.current = labels;
@@ -365,7 +404,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
         g.fillText(l.body.name, l.x + 8, l.y + 11);
         g.fillStyle = t.muted;
         g.font = subFont;
-        g.fillText(`直属 ${l.body.people} 人 · ${l.body.agents} Agent`, l.x + 8, l.y + 24);
+        g.fillText(deptCounts(l.body.people, l.body.agents), l.x + 8, l.y + 24);
       } else if (l.body.kind === 'person') {
         g.fillStyle = t.fg;
         g.font = deptFont;
@@ -588,7 +627,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       <button type="button" onClick={resetView} data-testid="org3d-reset"
         className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--fg)] hover:bg-[var(--hover-tint)]">重置视角</button>
     </div>
-    <div ref={legendRef} className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1 max-[375px]:grid max-[375px]:grid-cols-5" role="group" aria-label="按状态筛选 Agent" data-testid="org3d-legend">
+    <div id="org-status-legend" ref={legendRef} className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1 max-[375px]:grid max-[375px]:grid-cols-5" role="group" aria-label="按状态筛选 Agent" data-testid="org3d-legend">
       {ORG_STATUSES.map(s => <button key={s} type="button" aria-pressed={statusFilter === s} onClick={() => onStatusFilter(statusFilter === s ? null : s)}
         className={`flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs max-[375px]:flex-col max-[375px]:justify-center max-[375px]:gap-0 max-[375px]:px-0.5 ${statusFilter === s ? 'border-[var(--accent-text)] bg-[var(--bg-elevated)]' : 'border-[var(--border)] bg-[var(--bg-secondary)]'} text-[var(--fg)] hover:bg-[var(--hover-tint)]`}>
         <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: `var(--${({ working: 'success', idle: 'info', blocked: 'warning', error: 'danger', offline: 'fg-muted' } as const)[s]})` }} />
