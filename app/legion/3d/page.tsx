@@ -3213,6 +3213,7 @@ export default function Legion3DPage() {
           && ((node.span ?? 0) >= 1.0 || selectedRef.current === node.id || hoverRef.current === node.id
             || p.scale > cam.focal * 0.55 || (LABELS_MODE === 'all' && (node.depth ?? 1) <= 1));
         const showLabel =
+          node.id === selectedId ||
           node.kind === 'core' ||
           (groupWanted && !shortInside) ||
           (groupWanted && (selectedRef.current === node.id || hoverRef.current === node.id)) ||
@@ -3241,7 +3242,7 @@ export default function Legion3DPage() {
             reveal: intro2Rev,
             dim: !!dim,
             // 一级部门优先占位：两层部门树时，二级组的标签会把一级部门挤开、看起来更乱。
-            priority: node.kind === 'core' ? 0 : (hoverRef.current === node.id || selectedRef.current === node.id) ? 1 : node.kind === 'group' ? ((node.depth ?? 1) <= 1 ? 2 : 2.5) : 3,
+            priority: node.id === selectedId ? -1 : node.kind === 'core' ? 0 : hoverRef.current === node.id ? 1 : node.kind === 'group' ? ((node.depth ?? 1) <= 1 ? 2 : 2.5) : 3,
           });
         }
         ctx.globalAlpha = 1;
@@ -3301,7 +3302,8 @@ export default function Legion3DPage() {
           let metric = measure(maxTextWidth);
           const primaryGroup = item.node.kind === 'group' && (item.node.depth ?? 1) <= 1;
           // 聚焦下级部门时，密集成员环常挡住全部常规标签位。只为当前选中盘扩大搜索。
-          const selectedGroup = item.node.kind === 'group' && item.node.id === selectedId;
+          const selectedLabel = item.node.id === selectedId;
+          const selectedGroup = item.node.kind === 'group' && selectedLabel;
           const extended = (primaryGroup || selectedGroup) && metric.width >= 80;
           // 密集环的短名也复用安全偏移，避免自转时在多个可用方向间反复切换。
           const trackOffset = extended || (huge && primaryGroup);
@@ -3323,6 +3325,10 @@ export default function Legion3DPage() {
           const canWrap = extended && (size.width < 640 || selectedGroup) && original.lines.length === 1;
           const wrapWidth = Math.ceil((original.width - 8) / 2) + 6;
           let spot = place();
+          // 成员与直属 Agent 的密集扇区可能堵住常规方向，仅为当前选中节点补查空隙。
+          if (!spot && selectedLabel && (item.node.kind === 'person' || item.node.kind === 'agent')) {
+            spot = place(undefined, true, false, true);
+          }
           // 密集节点环可能挡住短名的全部常规方向，失败时再补查盘旁空隙。
           if (huge && (primaryGroup || selectedGroup) && !extended) {
             if (preferred) {
@@ -3507,13 +3513,13 @@ export default function Legion3DPage() {
               }
             }
           }
-          if (heavy || item.node.kind === 'group') {
-            ctx.globalAlpha = (selectedGroup ? 0.9 : 0.42) * item.alpha;
+          if (selectedLabel || heavy || item.node.kind === 'group') {
+            ctx.globalAlpha = (selectedLabel ? 0.9 : 0.42) * item.alpha;
             ctx.fillStyle = tk.bg;
             ctx.beginPath();
             ctx.roundRect(spot.x1, spot.y1, metric.width, metric.height, 4);
             ctx.fill();
-            if (selectedGroup) {
+            if (selectedLabel) {
               ctx.strokeStyle = tk.accent;
               ctx.lineWidth = 1.25;
               ctx.stroke();
