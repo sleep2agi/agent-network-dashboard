@@ -1,0 +1,64 @@
+type Department = { id: string; name: string; parent_id?: string | null };
+type Agent = { node_id: string; department_id?: string | null };
+type Directory = {
+  people: { user_id: string; department?: { id: string }; agents: Agent[] }[];
+  agents_without_owner?: Agent[]; has_more?: boolean; next_offset?: number;
+};
+export type Tree = { departments: Department[]; members?: { user_id: string; department_id: string | null }[] };
+export type Status = { sessions: { node_id?: string; alias: string; status: string; network_id?: string }[] };
+export type Snapshot = { nodes: { alias: string; state: string }[]; groups: unknown[]; hub_ok: boolean };
+export const mesPath = 'TMAI / MES系统团队';
+
+export function options(rows: Department[]) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return rows.map(row => {
+    const ids = new Set<string>(), names = [];
+    let item: Department | undefined = row;
+    while (item && !ids.has(item.id)) {
+      names.unshift(item.name);
+      ids.add(item.id);
+      item = byId.get(item.parent_id ?? '');
+    }
+    return { id: row.id, path: names.join(' / '), ids };
+  }).sort((a, b) => a.path.localeCompare(b.path, 'zh'));
+}
+
+export async function read(url: string) {
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(String(response.status));
+  const data = await response.json();
+  if (!data || data.ok === false) throw new Error('source unavailable');
+  return data;
+}
+
+export async function directory(url: string) {
+  const pages: Directory[] = [];
+  let offset = 0;
+  for (;;) {
+    const page: Directory = await read(`${url}&limit=200&offset=${offset}`);
+    pages.push(page);
+    if (!page.has_more) return pages;
+    if (!page.next_offset || page.next_offset <= offset) throw new Error('invalid offset');
+    offset = page.next_offset;
+  }
+}
+
+export function scopedNodes(status: Status, network: string, id: string, tree: Tree, pages: Directory[]) {
+  const nodes = status.sessions.filter(n => !n.network_id || n.network_id === network);
+  if (!id) return nodes;
+  const departments = new Set(options(tree.departments).filter(row => row.ids.has(id)).map(row => row.id));
+  const members = new Map(tree.members?.map(m => [m.user_id, m.department_id]));
+  const included = new Set<string>();
+  function add(agent: Agent, owner?: string | null) {
+    const dept = agent.department_id === undefined ? owner : agent.department_id;
+    if (dept && departments.has(dept)) included.add(agent.node_id);
+  }
+  for (const page of pages) {
+    for (const person of page.people) {
+      const dept = members.has(person.user_id) ? members.get(person.user_id) : person.department?.id;
+      person.agents?.forEach(agent => add(agent, dept));
+    }
+    page.agents_without_owner?.forEach(agent => add(agent));
+  }
+  return nodes.filter(node => node.node_id && included.has(node.node_id));
+}
