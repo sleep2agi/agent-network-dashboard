@@ -170,6 +170,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       }
       g.closePath();
     };
+    const focusDepth = proj.project({ ...view.target, y: 0 })?.depth;
     for (const pd of projected.depts) {
       const d = pd.body.kind === 'dept' ? pd.body : null;
       if (!d) continue;
@@ -177,7 +178,8 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       const isSel = stateRef.current.selected?.id === d.id || hovered?.id === d.id;
       ring(d.center.x, d.center.z, d.radius);
       const populated = d.people > 0 || d.agents > 0;
-      const k = (isSel ? 1.6 : populated ? 1 : 0.4) * (a < 1 ? 0.5 : 1);
+      const depthGain = isSel || focusDepth == null ? 1 : Math.max(0.62, Math.min(1.18, 1 + (focusDepth - pd.depth) * 0.48));
+      const k = (isSel ? 1.6 : populated ? 1 : 0.4) * (a < 1 ? 0.5 : 1) * depthGain;
       // 复用投影轮廓画下沿，厚度只随盘径变化，不改变标签和点选坐标。
       if ((populated || isSel) && pd.r >= 16) {
         g.save();
@@ -195,7 +197,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       fill.addColorStop(1, rgba(t.accent, 0.18 * k));
       g.fillStyle = fill;
       g.fill();
-      g.lineWidth = isSel ? 2.4 : 1.2;
+      g.lineWidth = isSel ? 2.4 : 1.2 * depthGain;
       g.strokeStyle = rgba(t.accent, (isSel ? 1 : populated ? 0.65 : 0.32) * (a < 1 ? 0.45 : 1));
       g.stroke();
       if (stateRef.current.selected?.id === d.id && pd.r >= 32) {

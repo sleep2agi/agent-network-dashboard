@@ -2457,6 +2457,9 @@ export default function Legion3DPage() {
         return intro2Reveal(e.b.item.ring ?? 3, intro2FrameP, af);
       };
 
+      // Use camera depth rather than screen position so the foreground follows rotation.
+      const edgeDistance = (e: EdgeDraw) => Math.min(1, Math.max(0,
+        ((e.a.projected.depth + e.b.projected.depth) * 0.5 - near) / (far - near)));
       const glowBudget = huge ? 24 : heavy ? 40 : 64;
       let glowDrawn = 0;
       if (dark && !interacting) {
@@ -2468,7 +2471,7 @@ export default function Legion3DPage() {
           ctx.beginPath();
           ctx.moveTo(e.a.projected.x, e.a.projected.y);
           ctx.quadraticCurveTo(e.cx, e.cy, e.b.projected.x, e.b.projected.y);
-          const glowReveal = edgeRevealOf(e);
+          const glowReveal = edgeRevealOf(e) * (activeSet ? 1 : 1 - 0.48 * edgeDistance(e));
           if (glowReveal <= 0) continue;
           ctx.lineWidth = 9;
           ctx.globalAlpha = (e.trunk ? 0.055 : 0.035) * glowReveal;
@@ -2520,6 +2523,11 @@ export default function Legion3DPage() {
         if (edgeReveal <= 0) continue;
         ctx.globalAlpha = Math.min(1, baseAlpha * LINK_BOOST * edgeReveal * lenFade) * (e.lit ? branchContrast(e) : 1);
         ctx.lineWidth = e.trunk ? 1.8 : huge ? 0.7 : e.lit && activeSet ? 1.4 : dark ? 0.75 : 0.8;
+        if (!activeSet && e.lit) {
+          const distance = edgeDistance(e);
+          ctx.globalAlpha *= 1 - distance * (e.trunk ? 0.22 : 0.36);
+          if (e.trunk) ctx.lineWidth = 2.25 - 0.9 * distance;
+        }
         if (e.lit && route.has(e.b.item.id)) {
           const terminal = e.b.item.id === selectedId;
           ctx.globalAlpha = (terminal ? 1 : 0.84) * edgeReveal;
