@@ -503,8 +503,9 @@ function rectHitsCircle(rect: { x: number; y: number; w: number; h: number }, cx
  * 贪心标签避让：按优先级逐个放，候选位置为锚点上/下/右/左，再逐圈外扩。
  * 保证：非 forced 的标签两两不重叠、不出界、不盖住任何 required 标签的锚点。
  */
-export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenSize, margin = 4, toolbar?: { x: number; y: number; w: number; h: number }, focusNodes: readonly { id: string; x: number; y: number; r: number }[] = []): PlacedLabel[] {
+export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenSize, margin = 4, toolbar?: { x: number; y: number; w: number; h: number }, focusNodes: readonly { id: string; x: number; y: number; r: number }[] = [], previous?: readonly PlacedLabel[]): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
+  const prior = previous && new Map(previous.map(l => [l.id, l]));
   // 手机可以省略成员姓名，但画布上的头像仍需留出点选空间。
   const anchors = [...requests.filter(r => r.required || r.body.kind === 'person'), ...focusNodes];
   const sorted = [...requests].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
@@ -512,6 +513,11 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
   for (const req of sorted) {
     const gap = 4;
     const candidates: { x: number; y: number; far: boolean }[] = [];
+    // Keep the same side of a rotating node while the slot still clears all obstacles.
+    const last = req.body.kind === 'agent' && prior?.get(req.id);
+    if (last && last.w === req.w && last.h === req.h) {
+      candidates.push({ x: req.x + (last.x - last.anchorX), y: req.y + (last.y - last.anchorY), far: last.leader });
+    }
     for (let ring = 0; ring < (req.required ? 7 : 2); ring++) {
       const d = req.r + gap + ring * (req.h + 2);
       candidates.push(
@@ -560,7 +566,7 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
       continue;
     }
     // 聚焦避让是额外约束；空间不足时优先保证部门全名和头像可点。
-    if (!chosen && focusNodes.length) return layoutOrgLabels(requests, size, margin, toolbar);
+    if (!chosen && focusNodes.length) return layoutOrgLabels(requests, size, margin, toolbar, [], previous);
     const c = chosen ?? candidates[0];
     placed.push({
       ...req, x: Math.max(margin, Math.min(size.width - margin - req.w, c.x)), y: Math.max(margin, Math.min(size.height - margin - req.h, c.y)),

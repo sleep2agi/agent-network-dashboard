@@ -377,7 +377,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     }
     const labels = layoutOrgLabels(requests, { width, height: labelHeight }, 4, bar ? {
       x: bar.offsetLeft, y: bar.offsetTop, w: bar.offsetWidth, h: bar.offsetHeight,
-    } : undefined, focusNodes);
+    } : undefined, focusNodes, spinRef.current && !animRef.current ? labelsRef.current : undefined);
     canvas.dataset.deptLabels = String(labels.filter(l => l.body.kind === 'dept').length);
     canvas.dataset.personLabels = String(labels.filter(l => l.body.kind === 'person').length);
     labelsRef.current = labels;
