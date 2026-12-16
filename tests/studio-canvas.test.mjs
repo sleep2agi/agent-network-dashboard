@@ -1,5 +1,29 @@
 import { test, expect } from 'bun:test';
-import { arrange, links, progress, muted } from '../app/studio/model';
+import { arrange, links, progress, muted, router } from '../app/studio/model';
+
+test('跨组与组内协作曲线保持在画布内，避开头像、名称、徽章及标题', () => {
+  const staff = [6,3,2,2,2,2,2,1].flatMap((n,group)=>Array.from({length:n},()=>({group})));
+  const {positions,boxes,height,width}=arrange(staff);
+  const route=router(boxes,height);
+  const nodes=[{x:86,y:height/2-80,rail:196},...positions];
+  for (const [a,b] of [[0,20],[1,19],[2,18],[3,17],[4,16],[5,15],[6,14],[7,13],[8,12],[9,11],[10,12],[11,10]]) {
+    const d=route(nodes[a],nodes[b]);
+    expect(d).toMatch(/^M[^A-Z]+( C[^A-Z]+)+$/);
+    const [start,...parts]=d.slice(1).split(' C').map(part=>part.split(/[ ,]/).map(Number));
+    let [x,y]=start;
+    for (const [cx,cy,dx,dy,u,v] of parts) {
+      for(let i=0;i<=100;i++) {
+        const t=i/100,s=1-t;
+        const px=s**3*x+3*s*s*t*cx+3*s*t*t*dx+t**3*u;
+        const py=s**3*y+3*s*s*t*cy+3*s*t*t*dy+t**3*v;
+        const hit=nodes.some(p=>Math.hypot(px-p.x,py-p.y)<34 || (Math.abs(px-p.x)<51 && py>p.y+38 && py<p.y+74)) ||
+          boxes.some(r=>px>r.x && px<r.x+232 && py>r.y && py<r.y+35);
+        if(hit || px<0 || py<0 || px>width || py>height) throw Error(`${a}→${b} at ${px},${py}`);
+      }
+      x=u;y=v;
+    }
+  }
+});
 
 test('大组总览保留反选员工，展开后显示全员', () => {
   const staff = Array.from({length:35},(_,id)=>({id:String(id),group:id<21?0:1+Math.floor((id-21)/2)}));

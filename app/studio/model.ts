@@ -43,26 +43,27 @@ export function arrange(people: Person[], compact = false, selected = '') {
     const shown = compact && team.length > 6 ? team.slice(0,4) : team;
     const focus = team.find(p => p.id === selected);
     if (focus && !shown.includes(focus)) shown[shown.length-1] = focus;
-    const h = 40 + Math.ceil(shown.length / 2) * 132;
-    bottom = Math.max(bottom, band + h + 52);
-    return { team, shown, col, band, h, x: 214 + col * 284, y:band + 26 };
+    const h = 40 + Math.ceil(shown.length / 2) * 112;
+    bottom = Math.max(bottom, band + h + 88);
+    return { team, shown, col, band, h, x: 244 + col * 328, y:band + 44 };
   });
   const height = Math.max(360, bottom);
   for (const box of boxes) {
     const next = boxes.find(b => b.band > box.band)?.band ?? height;
-    box.y = (box.band + next - box.h)/2;
+    box.y = (box.band + next - box.h)/2 + [0,-1,1,-.6][box.col] * Math.min(56,(next-box.band-box.h-88)*.34);
   }
   const positions = boxes.flatMap(box => box.shown.map((p,i) => ({ ...p,
     x: box.x + (i === box.shown.length-1 && i%2===0 ? 116 : 60+i%2*112),
-    y: box.y + 77 + Math.floor(i/2)*132, rail: box.x + (i%2 ? 258 : -26),
+    y: box.y + 77 + Math.floor(i/2)*112, rail: box.x + (i%2 ? 280 : -48),
   })));
-  return { width: 188 + cols * 284 + 24, height, positions, boxes };
+  return { width: 196 + cols * 328 + 40, height, positions, boxes };
 }
 
 type Port = { x: number; y: number; rail: number };
 // Output cards occupy a separate layout row outside the entire routing surface.
-export function router(boxes: {band:number}[], height:number) {
-  const lanes = [...new Set([14,height-14,...boxes.map(b=>b.band).filter(Boolean)])];
+export function router(boxes: ReturnType<typeof arrange>['boxes'], height:number) {
+  const lanes = [...new Set(boxes.map(b=>b.band).filter(Boolean))];
+  if (!lanes.length) lanes.push(height-40);
   const usage = new Map<string,number>();
   function offset(key:string,limit:number) {
     const n=usage.get(key) ?? 0;
@@ -70,26 +71,61 @@ export function router(boxes: {band:number}[], height:number) {
     return n ? (n%2 ? 1 : -1)*limit*(1-0.64**Math.ceil(n/2)) : 0;
   }
   return (a:Port,b:Port) => {
-  const cost = (y:number) => Math.abs(a.y-y)+Math.abs(b.y-y);
-  const base = lanes.reduce((best,y) => cost(y)<cost(best) ? y : best);
-  const lane = base+offset(`row:${base}`,base===14 || base===height-14 ? 6 : 18);
-  const left=a.rail+offset(`col:${a.rail}`,17);
-  const right=a.rail===b.rail ? left : b.rail+offset(`col:${b.rail}`,17);
-  const direct=a.y===b.y && Math.abs(a.x-b.x)===112;
-  const port=(p:Port,other:Port)=>{
-    const side=Math.sign((direct ? other.x : p.rail)-p.x);
-    const dy=offset(`port:${p.x}:${p.y}:${side}`,16);
-    return [p.x+side*Math.sqrt(38**2-dy**2),p.y+dy];
-  };
-  const start=port(a,b), end=port(b,a);
-  const turns = direct ? [] : left===right ? [[left,start[1]],[right,end[1]]] :
-    [[left,start[1]],[left,lane],[right,lane],[right,end[1]]];
-  const points = [start,...turns,end];
-  const towards = (v:number,w:number) => v+Math.sign(w-v)*Math.min(28,Math.abs(w-v)/2);
-  return `M${start}`+turns.map(([x,y],i) => {
-    const [px,py]=points[i], [nx,ny]=points[i+2];
-    return ` L${towards(x,px)},${towards(y,py)} Q${x},${y} ${towards(x,nx)},${towards(y,ny)}`;
-  }).join('')+` L${end}`;
+    const pair=a.y===b.y && Math.abs(a.x-b.x)===112;
+    const port=(p:Port,other:Port)=>{
+      const side=Math.sign((pair ? other.x : p.rail)-p.x);
+      const dy=offset(`port:${p.x}:${p.y}:${side}`,13);
+      return [p.x+side*Math.sqrt(39**2-dy**2),p.y+dy];
+    };
+    const start=port(a,b), end=port(b,a);
+    const [x,y]=start, [u,v]=end;
+    if(pair) return `M${start} C${x+(u-x)/3},${y-12} ${u-(u-x)/3},${v-12} ${end}`;
+    const rail=(p:Port)=>p.rail+offset(`col:${p.rail}`,21);
+    const left=rail(a), right=a.rail===b.rail ? left : rail(b);
+    if (a.rail===b.rail && Math.abs(y-v)<60)
+      return `M${start} C${left},${y-18} ${right},${v-18} ${end}`;
+    // Vertical tangents stay in the gap between adjacent teams. The long arc
+    // crosses the row in its own open band, never across a team header.
+    const cost=(t:number)=>Math.abs(t-y)+Math.abs(t-v);
+    const base=lanes.reduce((best,t)=>cost(t)<cost(best)?t:best);
+    const lane=base+offset(`row:${base}`,29);
+    const mid=(y+v)/2;
+    const rise=(v-y)*.18;
+    if(a.rail===b.rail) return `M${start} C${left},${y} ${left},${y+rise} ${left},${mid} C${left},${v-rise} ${right},${v} ${end}`;
+    const sign=Math.sign(right-left);
+    // A single sweeping cubic when the line of sight between ports is clear.
+    // Guard the entire team silhouette, except for the two endpoint rows.
+    const span=Math.abs(u-x);
+    if (Math.sign(x-a.x)===sign && Math.sign(u-b.x)===-sign) {
+      const cx=x+sign*span*.46, dx=u-sign*span*.46;
+      const clear=boxes.every(box=>{
+        if (box.x>Math.max(x,u) || box.x+232<Math.min(x,u)) return true;
+        for(let i=1;i<64;i++) {
+          const t=i/64,s=1-t;
+          const px=s**3*x+3*s*s*t*cx+3*s*t*t*dx+t**3*u;
+          const py=y+(v-y)*t*t*(3-2*t);
+          if(px<box.x-6 || px>box.x+238 || py<box.y-5 || py>box.y+box.h+5) continue;
+          if(Math.abs(py-a.y)<16 && Math.abs(px-a.x)<120) continue;
+          if(Math.abs(py-b.y)<16 && Math.abs(px-b.x)<120) continue;
+          return false;
+        }
+        return true;
+      });
+      if(clear) return `M${start} C${cx},${y} ${dx},${v} ${end}`;
+    }
+    // Join at a shared horizontal tangent rather than a kink in the middle.
+    const mx=(left+right)/2;
+    const sy=y+(lane-y)*.45, ey=v+(lane-v)*.45;
+    // Keep the turn local: on long spans, a midpoint control pulls the curve
+    // into the last employee row before it reaches the clear horizontal band.
+    const reach=Math.min(94,Math.abs(right-left)*.36);
+    const entry=left+sign*reach, exit=right-sign*reach;
+    const drift=(base-lane)*.7;
+    return `M${start} C${left},${y} ${left},${y+(sy-y)*.35} ${left},${sy}`+
+      ` C${left},${lane} ${left+sign*reach*.26},${lane} ${entry},${lane}`+
+      ` C${mx},${lane} ${mx},${lane+drift} ${exit},${lane+drift}`+
+      ` C${right-sign*reach*.26},${lane+drift} ${right},${lane+drift} ${right},${ey}`+
+      ` C${right},${v+(ey-v)*.35} ${right},${v} ${end}`;
   };
 }
 

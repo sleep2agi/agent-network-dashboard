@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { AliasAvatar } from '../components/AliasAvatar';
+import { useEffect, useId, useState } from 'react';
 import { arrange, links, muted, router, type Person, type Task } from './model';
 import type { Activity, Snapshot } from './source';
 import { when } from './timeline';
@@ -9,7 +8,10 @@ const colors: Record<string,string> = { 派工: '#449cff', 回执: '#24e4a9', �
 const states: Record<string,string> = { idle: '空闲', working: '工作中', busy: '忙碌', offline: '离线', error: '故障' };
 
 function Employee({ p, main, action, active, choose }: { p: Person; main: boolean; action?: string; active: boolean; choose: () => void }) {
-  const r = main ? 36 : 31, arc = 0.75 * 2 * Math.PI * r;
+  const id = useId();
+  const r = 31, arc = 0.75 * 2 * Math.PI * r;
+  const name = Array.from(p.alias);
+  const initials = name.slice(-2).join('');
   const tone = muted(p) ? '#8290a6' : main ? colors.合并 : action === '回执' || p.pct === 100 ? colors.回执 :
     /联调|integrat/.test(p.state) ? colors.产出 : colors.派工;
   const status = !muted(p) && action === '回执' ? '工作中' : states[p.state] || p.state;
@@ -17,19 +19,19 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
     className={s.employee} onClick={e => { e.stopPropagation(); choose(); }}
     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } }}>
     <title>{p.alias} · {status}</title>
-    <rect x={-54} y={-r-4} width={108} height={2*r+66} rx={10} fill="transparent" />
-    <g transform="rotate(135)" fill="none" strokeWidth={3} strokeLinecap="round">
+    <rect x={-54} y={-35} width={108} height={108} rx={10} fill="transparent" />
+    <defs><linearGradient id={id} x2="100%" y2="100%"><stop stopColor={tone}/><stop offset="1" stopColor="#bceaff"/></linearGradient></defs>
+    <g transform="rotate(135)" fill="none" strokeWidth={2.5} strokeLinecap="round">
       <circle r={r} stroke={tone} opacity={.38} strokeDasharray={`${arc} ${arc}`} />
-      {!!p.pct && <circle className={s.arc} r={r} stroke={tone} strokeDasharray={`${arc*p.pct/100} ${2*arc}`} />}
+      {!!p.pct && <circle className={s.arc} r={r} stroke={`url(#${id})`} strokeDasharray={`${arc*p.pct/100} ${2*arc}`} />}
     </g>
-    <foreignObject x={6-r} y={6-r} width={2*r-12} height={2*r-12}>
-      <div style={{display:'flex',filter: muted(p) ? 'grayscale(1)' : undefined}}><AliasAvatar alias={p.alias} size={2*r-12} /></div>
-    </foreignObject>
-    <rect x={-31} y={r-4} width={62} height={22} rx={11} stroke={tone} fill="#08101f" />
-    <text y={r+13} fill={tone} fontWeight={700} fontSize={20}>{p.pct === null ? '—' : `${p.pct}%`}</text>
-    <text y={r+37} fontWeight={600} fontSize={20}>{p.alias.length > 5 ? p.alias.slice(0,2)+'…'+p.alias.slice(-2) : p.alias}</text>
-    <text y={r+59} fill={tone} fontSize={20}>{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
-    {action === '产出' && <g><rect x={18} y={-34} width={36} height={20} rx={6} fill="#734ab2"/><text x={36} y={-18} fontSize={16}>产出</text></g>}
+    <circle r={23} fill="url(#studio-badge)" stroke={tone} strokeOpacity={.5}/>
+    <text y={6} fontSize={17} fontWeight={700}>{initials}</text>
+    <rect x={-19} y={24} width={38} height={13} rx={6.5} stroke={tone} fill="#08101f" />
+    <text y={33.5} fill={tone} fontWeight={700} fontSize={8.5}>{p.pct === null ? '—' : `${p.pct}%`}</text>
+    <text y={53} fontWeight={600} fontSize={16}>{name.length > 6 ? name.slice(0,3).join('')+'…'+initials : p.alias}</text>
+    <text y={70} fill={tone} fontSize={14}>{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
+    {action === '产出' && <g><rect x={16} y={-35} width={35} height={15} rx={6} fill="#513d92"/><text x={33} y={-23} fontSize={12}>产出</text></g>}
   </g>;
 }
 
@@ -48,7 +50,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   const { width, height, boxes, positions } = arrange(people,!expanded,selected || highlights?.values().next().value);
   const route=router(boxes,height);
   const center = height/2;
-  const nodes = [{ ...hub, x: 86, y: center-80, rail:188 }, ...positions];
+  const nodes = [{ ...hub, x: 86, y: center-80, rail:196 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
   const paths = links(events, tasks, people, hub);
@@ -67,22 +69,25 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     if (fresh) actions.set(action === '产出' ? a : b, action);
     const d = route(start,end);
     const color = muted(start) || muted(end) ? '#8190a9' : colors[action];
-    const size = Math.min(8, 1.6 + Math.sqrt(weight));
+    const size = Math.min(3, 1.15 + Math.sqrt(weight)*.6);
     return <g key={event.id} opacity={direct ? 1 : .15} data-flow={action}>
       <title>{start.alias} → {end.alias} · {action} · {weight}</title>
-      <path d={d} stroke={color} strokeWidth={size*3} opacity={.17} />
+      <path className={s.beam} d={d} stroke={color} strokeWidth={size*3} opacity={.36} />
       <path d={d} stroke={color} strokeWidth={size} opacity={fresh || focus ? 1 : .6} markerEnd={`url(#studio-${action})`} />
-      {fresh && direct && <g className={s.spark} fill="white"><circle r={4}/><path d="M-6 -7L6 0L-6 7" stroke={color} fill="none" strokeWidth={3}/>
+      {fresh && direct && <g className={s.spark} fill="white"><circle r={7} fill={color} opacity={.4}/><circle r={3}/>
         <animateMotion path={d} dur="1.7s" rotate="auto" repeatCount="indefinite" /></g>}
     </g>;
   });
   return <section className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
     <div className={s.viewport}>
       <svg viewBox={`0 0 ${width} ${height}`} style={zoom ? {minHeight:height*.95,minWidth:width*.95} : undefined} fill="#eef5ff" textAnchor="middle">
-        <defs>{Object.entries(colors).map(([key,color])=><marker key={key} id={`studio-${key}`} orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="12" refY="6">
+        <defs>
+          <radialGradient id="studio-badge" cx="30%" cy="18%" r="88%"><stop stopColor="#355f96"/><stop offset="1" stopColor="#09162e"/></radialGradient>
+          <linearGradient id="studio-glass" x2="30%" y2="100%"><stop stopColor="#20375b" stopOpacity=".75"/><stop offset="1" stopColor="#101d36" stopOpacity=".45"/></linearGradient>
+          {Object.entries(colors).map(([key,color])=><marker key={key} id={`studio-${key}`} orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="12" refY="6">
           <path d="M0 0L12 6L0 12L3 6Z" fill={color}/></marker>)}</defs>
         {boxes.map(({team,shown,x,y,h}) => <g key={team[0].group} transform={`translate(${x} ${y})`}>
-          <rect className={s.glass} width={232} height={h} rx={12} fill="#121f36" fillOpacity={.72} stroke={team.some(p => p.id===focus) ? '#54baff' : '#334765'} />
+          <rect className={s.glass} width={232} height={h} rx={16} fill="url(#studio-glass)" stroke={team.some(p => p.id===focus) ? '#54baff' : '#395683'} />
           <rect x={3} y={10} width={3} height={19} rx={2} fill="#55bdff"/>
           <path d="M0 36H232" stroke="#31405b"/>
           <title>{team[0].label} · {team.length} 人</title>
