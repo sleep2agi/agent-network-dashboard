@@ -2067,7 +2067,9 @@ export default function Legion3DPage() {
           // 必须作用在 `want` 本身：入场推镜的 to 值就取自 want，事后改 view.zoom 会被推镜覆盖。
           // `.632`：`?fit=loose` 只把最终取景乘一个标量（默认 1，行为完全不变）
           const wantFinal = (demoRef.current ? want * 1.7 : want) * fitScaleFor(size.width);
-          Object.assign(view, { ...fit, zoom: wantFinal, panY: (fit.panY ?? 0) + (demoRef.current ? size.height * 0.30 : 0) });
+          // 竖屏特写保留底部图例空间，避免将已取景的核心再下移三成屏高。
+          const heroOffset = Math.min(0.13, Math.max(0, (size.width / size.height - 0.8) * 0.2));
+          Object.assign(view, { ...fit, zoom: wantFinal, panY: (fit.panY ?? 0) + (demoRef.current ? size.height * heroOffset : 0) });
           const reduceMotion = typeof window !== 'undefined'
             && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
           const quiet = now < abortQuietUntilRef.current;
