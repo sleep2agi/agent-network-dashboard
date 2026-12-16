@@ -198,6 +198,16 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       g.lineWidth = isSel ? 2.4 : 1.2;
       g.strokeStyle = rgba(t.accent, (isSel ? 1 : populated ? 0.65 : 0.32) * (a < 1 ? 0.45 : 1));
       g.stroke();
+      if (stateRef.current.selected?.id === d.id && pd.r >= 32) {
+        // Concentric contour follows the projected ground plane, even while tilting.
+        g.save();
+        ring(d.center.x, d.center.z, d.radius * 0.94);
+        g.setLineDash([2, 7]);
+        g.lineWidth = 1.5;
+        g.strokeStyle = rgba(t.accent, 0.76);
+        g.stroke();
+        g.restore();
+      }
     }
     g.lineWidth = 1;
     for (const grp of scene.groups) {
@@ -374,11 +384,12 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     }), labels, width, height) : null;
     let routeIndex = 0;
     for (const l of labels) {
-      const a = l.body.kind === 'agent' ? 1 : visibleAlpha(l.body.id) < 1 ? 0.45 : 1;
+      const isSel = sel?.id === l.body.id || hovered?.id === l.body.id;
+      const a = isSel || l.body.kind === 'agent' ? 1 : visibleAlpha(l.body.id) < 1 ? 0.45 : 1;
       g.globalAlpha = a;
       if (l.leader) {
-        g.strokeStyle = rgba(t.muted, 0.6);
-        g.lineWidth = 1;
+        g.strokeStyle = isSel ? t.accent : rgba(t.muted, 0.6);
+        g.lineWidth = isSel ? 1.6 : 1;
         g.beginPath();
         g.moveTo(l.anchorX, l.anchorY);
         if (routes) {
@@ -390,8 +401,7 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
         }
         g.stroke();
       }
-      const isSel = sel?.id === l.body.id || hovered?.id === l.body.id;
-      g.fillStyle = rgba(l.body.kind === 'agent' ? t.bg : t.secondary, l.body.kind === 'agent' ? 0.78 : 0.92);
+      g.fillStyle = isSel ? t.secondary : rgba(l.body.kind === 'agent' ? t.bg : t.secondary, l.body.kind === 'agent' ? 0.78 : 0.92);
       g.strokeStyle = isSel ? t.accent : rgba(l.body.kind === 'dept' ? t.accent : t.border, l.body.kind === 'dept' ? 0.55 : 1);
       g.lineWidth = isSel ? 1.5 : 1;
       g.beginPath();
@@ -401,6 +411,10 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       g.textAlign = 'left';
       g.textBaseline = 'middle';
       if (l.body.kind === 'dept') {
+        if (isSel) {
+          g.fillStyle = t.accent;
+          g.fillRect(l.x + 2, l.y + 7, 3, l.h - 14);
+        }
         g.fillStyle = t.fg;
         g.font = deptFont;
         g.fillText(l.body.name, l.x + 8, l.y + 11);

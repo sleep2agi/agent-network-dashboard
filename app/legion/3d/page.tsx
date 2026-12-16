@@ -2377,6 +2377,24 @@ export default function Legion3DPage() {
         ctx.globalAlpha = dark ? 0.42 : 0.18;
         ctx.drawImage(halo, selectedNode.projected.x - hr / 2, selectedNode.projected.y - hr / 2, hr, hr);
         ctx.globalAlpha = 1;
+        // Static brackets distinguish the selected department from status and traffic.
+        if (selectedNode.item.kind === 'group') {
+          const { x, y } = selectedNode.projected;
+          ctx.save();
+          ctx.strokeStyle = tk.accent;
+          ctx.lineCap = 'round';
+          ctx.lineWidth = 1.6;
+          ctx.globalAlpha = dark ? 0.92 : 0.78;
+          ctx.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const angle = (i + 0.5) * Math.PI / 2;
+            const start = angle - 0.37;
+            ctx.moveTo(x + (rx + 6) * Math.cos(start), y + (ry + 5) * Math.sin(start));
+            ctx.ellipse(x, y, rx + 6, ry + 5, 0, start, angle + 0.37);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // Structural light channels stay visible in a dense scene. Moving streaks
