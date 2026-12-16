@@ -1696,7 +1696,7 @@ export default function Legion3DPage() {
       if (capture) {
         // 已由循环函数接管
       } else if (yawTarget.current !== null) {
-        // 定时缓动（ease-out cubic，480ms）：与指数逼近不同，这里保证「一定在 0.48s 内停稳」，
+        // 定时缓动（平滑起停，480ms）：与指数逼近不同，这里保证「一定在 0.48s 内停稳」，
         // 巡礼切层因此可以断言「多久之后镜头不再动」，而不是只能看着像停了。
         if (!yawAnimRef.current) {
           // 差角取环上的最短距离：从 6.2 rad 转到 0.1 rad 是 0.18，不是 6.1。
@@ -1718,8 +1718,8 @@ export default function Legion3DPage() {
           if (canvasRef.current) canvasRef.current.dataset.yawAnim = shortTo.toFixed(3);
         }
         const anim = yawAnimRef.current;
-        const progress = Math.min(1, (now - anim.t0) / YAW_ANIM_MS);
-        const ease = 1 - Math.pow(1 - progress, 3);
+        const progress = motionPreference.matches ? 1 : Math.min(1, (now - anim.t0) / YAW_ANIM_MS);
+        const ease = progress * progress * (3 - 2 * progress);
         view.yaw = anim.from + (anim.to - anim.from) * ease;
         if (progress >= 1) {
           // 角度归一化到 [-π, π)：巡礼/点部门每次都只转短边，但 yaw 会一直累加
@@ -1739,8 +1739,8 @@ export default function Legion3DPage() {
       if (zoomAnimRef.current && !introRef.current) {
         if (debugProjRef.current && canvasRef.current) canvasRef.current.dataset.zoomWriter = 'zoomAnim';
         const a = zoomAnimRef.current;
-        const t = Math.min(1, (now - a.t0) / 420);
-        const ease = 1 - Math.pow(1 - t, 3);
+        const t = motionPreference.matches ? 1 : Math.min(1, (now - a.t0) / 420);
+        const ease = t * t * (3 - 2 * t);
         view.zoom = a.from + (a.to - a.from) * ease;
         if (t >= 1) {
           view.zoom = a.to;

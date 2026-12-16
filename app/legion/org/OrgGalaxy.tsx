@@ -71,7 +71,7 @@ function makeSprites(t: Tokens): Record<OrgStatus, HTMLCanvasElement> {
   return out;
 }
 
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+const ease = (t: number) => t * t * (3 - 2 * t);
 
 export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFilter, handleRef }: {
   scene: OrgScene;
