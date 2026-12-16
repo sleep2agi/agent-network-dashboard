@@ -33,7 +33,8 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
   </g>;
 }
 
-export function Canvas({ people, hub, mes, selected, select, events, tasks, unavailable, children, outputs, serviceTime }: {
+export function Canvas({ people, hub, mes, selected, select, events, tasks, unavailable, children, outputs, serviceTime, highlights }: {
+  highlights:Set<string>|null;
   people: Person[]; hub: Person; mes: Snapshot | null; selected: string; select: (id: string) => void;
   events: Activity[]; tasks: Task[]; outputs:boolean; unavailable: boolean; children: React.ReactNode; serviceTime?:number;
 }) {
@@ -43,7 +44,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     return () => clearInterval(timer);
   }, []);
   const [expanded, expand] = useState(false);
-  const { width, height, boxes, positions, outputY } = arrange(people,!expanded,selected,outputs);
+  const { width, height, boxes, positions, outputY } = arrange(people,!expanded,selected || highlights?.values().next().value,outputs);
   const center = height/2;
   const nodes = [{ ...hub, x: 86, y: center-80, rail:182 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
@@ -56,7 +57,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   const flows = paths.map(({ a,b,action,event,weight }) => {
     const start = points.get(a), end = points.get(b);
     if (!start || !end) return null;
-    const direct = !focus || a === focus || b === focus;
+    const direct = focus ? a===focus || b===focus : !highlights || highlights.has(a) || highlights.has(b);
     if (direct) { near.add(a); near.add(b); }
     const age = (serviceTime ?? now) - when(event);
     const recent = serviceTime===undefined ? age>=0 && age<12000 : age>-60000 && age<60000;
@@ -95,7 +96,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
             <rect x={-31} y={-20} width={62} height={51} rx={6} fill="#111928"/><text fontWeight={700} fontSize={20}>{value ?? '—'}</text>
             <text y={22} fontSize={19} fill="#bdc9dc">{label==='离线/异常'?'异常':label}</text></g>)}
         </g>
-        {nodes.map(p => <g key={p.id} transform={`translate(${p.x} ${p.y})`} opacity={!focus || near.has(p.id) ? 1 : .25}>
+        {nodes.map(p => <g key={p.id} transform={`translate(${p.x} ${p.y})`} opacity={(focus ? near.has(p.id) : !highlights || highlights.has(p.id)) ? 1 : .25}>
           <Employee p={p} active={focus === p.id} main={p.id === hub.id} action={actions.get(p.id)} choose={() => select(p.id)} />
         </g>)}
       </svg>

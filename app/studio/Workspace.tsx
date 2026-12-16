@@ -12,7 +12,8 @@ const core = (c: Card) => ['high','P0'].includes(c.priority);
 const stages: Record<string,string> = { pool:'待启动', doing:'进行中', done:'已验收' };
 const time = (at:number) => Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'}) : '—';
 
-export function Workspace({ query, hub, people, mes, rows, warning, connection }: {
+export function Workspace({ query, hub, people, mes, rows, warning, connection, search, stage }: {
+  search:string; stage:string;
   connection:string; query:string; hub:Person; people:Person[]; mes:Snapshot|null; rows:Card[]; warning:string;
 }) {
   const [filter,setFilter] = useState(0);
@@ -47,19 +48,25 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection }
     return `${a?.alias || '来源未知'} → ${b?.alias || '目标未知'}${path ? ` × ${path.weight}` : ''}`;
   }
   const unavailable = !!(!mes && (events.error || tasks.error || events.data?.unavailable));
-  const groups = [rows,rows.filter(core),rows.filter(c=>c.column==='doing'),rows.filter(c=>c.column==='done')];
+  const term=search.trim().toLowerCase();
+  const matches=new Set(nodes.filter(p=>term && `${p.alias} ${p.label}`.toLowerCase().includes(term)).map(p=>p.id));
+  const visible=rows.filter(c=>(!stage || c.column===stage) && (!term || matches.has(c.agent_owner?.id ?? '') ||
+    `#${c.seq} ${c.name} ${c.external_ref ?? ''}`.toLowerCase().includes(term)));
+  const highlights=term || stage ? new Set(visible.flatMap(c=>c.agent_owner?.id ?? [])) : null;
+  if(!stage) for(const id of matches) highlights?.add(id);
+  const groups = [visible,visible.filter(core),visible.filter(c=>c.column==='doing'),visible.filter(c=>c.column==='done')];
   const cards = groups[filter];
   const picked = cards.find(c=>c.id===selection.card);
   const selected = nodes.find(p=>p.id===(selection.card ? picked?.agent_owner?.id : selection.person));
   const select = (person='',card='')=>setSelection({person,card});
   const ledger = mes?.dev_ledger;
   const stats = mes ? [['总提交',ledger?.commits],['主干交接',ledger?.merges],['产出文件',ledger?.files?.total]] :
-    [['在线节点',`${people.filter(p=>!muted(p)).length}/${people.length}`],['在制需求',groups[2].length],['已验收',groups[3].length]];
+    [['在线节点',`${people.filter(p=>!muted(p)).length}/${people.length}`],['在制需求',rows.filter(c=>c.column==='doing').length],['已验收',rows.filter(c=>c.column==='done').length]];
   const repositories = [...new Set(rows.flatMap(c=>c.external_ref?.match(/^github:([\w.-]+\/[\w.-]+)/)?.[1] ?? []))];
   const document = feed.map(e=>typeof e.artifact==='string' ? e.artifact : e.artifact?.path).find(path=>path && /\.(md|pdf|docx?)$/i.test(path));
   const status = warning || unavailable || pages.error || current.error ? '同步异常' : connection;
   return <>
-    <Canvas people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select}
+    <Canvas people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select} highlights={highlights}
       events={feed} tasks={taskList} unavailable={unavailable} outputs={!!document || !!frames.length} serviceTime={mes ? serviceTime : undefined}>
       {document && <div className={s.document}>交付文档<b>{document.split('/').pop()}</b></div>}
       {frames.length>0 && <Screens frames={frames.slice(0,2)} query={query} show={show}/>}

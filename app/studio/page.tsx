@@ -41,12 +41,16 @@ function DepartmentPicker({ choices, id, select }: { choices: ReturnType<typeof 
 function Studio({ network }: { network: string }) {
   const [selected, select] = useState('');
   const [previous, remember] = useState('');
+  const [search, setSearch] = useState('');
+  const [stage, setStage] = useState('');
   const query = `?network_id=${encodeURIComponent(network)}`;
   const tree = useSWR<Tree>(`/api/hub/departments${query}`, read, { refreshInterval: 30000 });
   const choices = options(tree.data?.departments ?? []);
   const { choice, id, mesId, requested } = studioScope(choices,selected);
   function switchTo(next:string) {
     if (next===mesId && !requested) remember(id);
+    setSearch('');
+    setStage('');
     select(next);
   }
   const status = useSWR<Status>(`/api/hub/status${query}`, read, { refreshInterval: 10000 });
@@ -105,7 +109,14 @@ function Studio({ network }: { network: string }) {
   return <div className={s.studio}>
     <header>
       <DepartmentPicker choices={choices} id={id} select={switchTo} />
-      <h1>协同作战台</h1>
+      <h1 className="sr-only">协同作战台</h1>
+      <input className={s.search} type="search" aria-label="搜索员工、需求或交付引用" placeholder="搜索员工 / 需求 # / PR…"
+        value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSearch('');}} />
+      <div className={s.scope} role="group" aria-label="需求状态">
+        {['','doing','done'].map((value,i)=><button key={value} aria-pressed={value===stage} onClick={()=>setStage(value)}>
+          {['全部','进行中','已交付'][i]} {cards.data ? rows.filter(c=>!value || c.column===value).length : '—'}
+        </button>)}
+      </div>
       <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
       <span role="status">{mode} · {live ? stream || '连接中' : '自动同步'} · {staff.filter(p=>!muted(p)).length}/{staff.length} 在线</span>
     </header>
@@ -113,7 +124,7 @@ function Studio({ network }: { network: string }) {
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
-      connection={live ? stream || '连接中' : requested ? 'CommHub 轮询' : '自动同步'}
+      search={search} stage={stage} connection={live ? stream || '连接中' : requested ? 'CommHub 轮询' : '自动同步'}
       warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />
   </div>;
 }

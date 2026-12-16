@@ -12,7 +12,11 @@
   padding: 0 14px 12px;
 }
 .studio header, .progress { display: flex; align-items: center; gap: 14px; }
-.studio header { grid-column: 1/-1; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid #222b40; }
+.studio header { grid-column: 1/-1; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid #222b40; gap:8px; }
+.search { background:#070d18; border:1px solid #263654; padding:8px; border-radius:7px; width:clamp(170px,14vw,300px); }
+.scope { display:flex; padding:2px; border:1px solid #273449; background:#080c15; border-radius:7px; }
+.studio .scope button { padding:0 8px; border:0; font-size:12px; min-height:30px; background:transparent; }
+.studio .scope button[aria-pressed=true] { background:#1b2b45; color:#bce0ff; }
 .studio select, .studio button {
   min-height: 36px; max-width: 100%; background: #141e32; color: inherit;
   border: 1px solid #344765; border-radius: 6px; padding: 0 12px;
@@ -24,7 +28,7 @@
 .picker small { color:#80bcff; padding:5px; }
 .picker button small { float:right; }
 .picker > div button { margin-top:5px; }
-.picker { position: relative; width: min(300px, 100%); }
+.picker { position: relative; width: min(230px, 100%); }
 .picker > div { position: absolute; top: calc(100% + 4px); z-index: 5; width: 100%; max-height: 48vh; overflow: auto; padding: 6px; background: #101a2e; border: 1px solid #344765; border-radius: 8px; }
 .picker button, .picker input { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .picker > button { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -136,6 +140,8 @@
   .studio { height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 42px minmax(300px, 45vh) 226px auto; }
   .studio aside { grid-area: auto; }
   .studio header { gap: 8px; }
+  .picker,.search { flex:1 1 155px; min-width:0; }
+  .studio .scope button { min-height:40px; }
   .studio select, .studio button { min-height: 44px; }
   .cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .tabs h2 { display:none; }
