@@ -1,4 +1,5 @@
 import { read, type Activity } from './source';
+import { when } from './timeline';
 
 export type Card = { id: string; seq: number; name: string; priority: string; column: string; external_ref?: string;
   agent_owner?: { id: string }; checklist_count?: { done: number; total: number } };
@@ -26,7 +27,7 @@ export function progress(cards: Card[]) {
 export type Person = { id: string; alias: string; state: string; group: string; label: string; pct: number | null };
 export const muted = (p: Person) => /offline|error|fault|failed|replaced|stopped|离线|故障|换人/i.test(p.state);
 
-export function arrange(people: Person[], compact = false, selected = '') {
+export function arrange(people: Person[], compact = false, selected = '', outputs = false) {
   const groups = new Map<string, Person[]>();
   for (const p of people) {
     if (!groups.has(p.group)) groups.set(p.group, []);
@@ -51,11 +52,14 @@ export function arrange(people: Person[], compact = false, selected = '') {
     const next = boxes.find(b => b.band > box.band)?.band ?? height;
     box.y = (box.band + next - box.h)/2;
   }
+  const outputY = boxes.find(box=>box.band>0)?.band ?? height;
+  const gap = outputs ? 120 : 0;
+  for (const box of boxes) if (box.band>0) box.y += gap;
   const positions = boxes.flatMap(box => box.shown.map((p,i) => ({ ...p,
     x: box.x + (i === box.shown.length-1 && i%2===0 ? 116 : 60+i%2*112),
     y: box.y + 77 + Math.floor(i/2)*132, rail: box.x + (i%2 ? 244 : -12),
   })));
-  return { width: 184 + cols * 256, height, positions, boxes };
+  return { width: 184 + cols * 256, height:height+gap, positions, boxes, outputY };
 }
 
 type Port = { x: number; y: number; rail: number };
@@ -102,8 +106,7 @@ export function links(events: Activity[], tasks: Task[], people: Person[], hub: 
     if (!action) continue;
     if (!a || !b || a === b) continue;
     const key = JSON.stringify([a.id,b.id]), prev = paths.get(key);
-    const time = (e: Activity) => Date.parse(e.ts || e.created_at || '') || 0;
-    if (prev && time(prev.event) > time(event)) prev.weight++;
+    if (prev && (when(prev.event)||0) > (when(event)||0)) prev.weight++;
     else paths.set(key, { a: a.id, b: b.id, action, weight: (prev?.weight ?? 0) + 1, event });
   }
   return [...paths.values()];

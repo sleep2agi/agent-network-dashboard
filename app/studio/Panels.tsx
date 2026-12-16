@@ -3,8 +3,8 @@ import useSWR from 'swr';
 import { AliasAvatar } from '../components/AliasAvatar';
 import type { Profile } from '../lib/employee-profile';
 import { muted, type Card, type Person, type links } from './model';
-import { read, replayUrls, type Snapshot } from './source';
-import { stamp, type Frame } from './timeline';
+import { read, type Snapshot } from './source';
+import type { Frame } from './timeline';
 import s from './studio.module.css';
 
 export function Inspector({person, query, rows, mes, names, paths, close}: {
@@ -40,47 +40,39 @@ export function Inspector({person, query, rows, mes, names, paths, close}: {
 }
 
 function url(query:string, f:Frame) {
-  return `/api/studio/mes/page${query}&${new URLSearchParams({screen:f.screen,commit:f.commit})}`;
+  return `/api/studio/mes/page-at${query}&${new URLSearchParams({screen:f.screen,ts:f.display})}`;
 }
-function Historical({query,frame,clock,full=false}:{query:string;frame:Frame;clock:number;full?:boolean}) {
-  const src = replayUrls(query).page(frame.screen,clock);
-  const {data,error} = useSWR(src,async path=>{
-    const response=await fetch(path,{redirect:'error'});
-    const commit=response.headers.get('X-Page-Commit'), ts=response.headers.get('X-Page-Ts');
-    if (!response.ok || !commit || !ts || !(stamp(ts)<=clock)) throw Error('无对应版本');
-    // Keep the proxy CSP and an opaque sandbox origin when rendering the resolved HTML.
+function ScreenContent({query,frame,full=false}:{query:string;frame:Frame;full?:boolean}) {
+  const {data,error} = useSWR([query,frame.screen,frame.commit],async()=>{
+    const response=await fetch(url(query,frame),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+    const commit=response.headers.get('X-Page-Commit');
+    if (!response.ok || !commit || !frame.commit.startsWith(commit) || !response.headers.get('content-type')?.startsWith('text/html')) throw Error('页面不可用');
     const html=await response.text();
-    return {commit,ts,html:`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${html}`};
-  },{revalidateOnFocus:false,shouldRetryOnError:false});
-  return <>{data && <iframe title={full?'MES 实景':`预览 ${frame.screen}`} referrerPolicy="no-referrer" tabIndex={full?0:-1} sandbox="allow-scripts" srcDoc={data.html} />}
-    <span>{frame.screen}<br/>{error?'历史页不可用':data ? `${data.commit} · ${data.ts}`:'加载中…'}</span></>;
+    return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${html}`;
+  },{revalidateOnFocus:false,errorRetryInterval:10000});
+  if(error || !data) return <span>{error?'页面不可用，正在重试':'正在加载…'}</span>;
+  return <iframe title={full?'MES 实景':`预览 ${frame.screen}`} referrerPolicy="no-referrer" tabIndex={full?0:-1} sandbox="allow-scripts" srcDoc={data}/>;
 }
-export function Screens({frames,query,show,error,clock}:{frames:Frame[]; query:string; show:(f:Frame)=>void; error:boolean;clock:number|null}) {
-  return <><h2>MES 实景双屏 <small>{error?'目录更新失败':'点击展开 ↗'}</small></h2>
-    <div className={s.thumbs}>{frames.map(f=><button key={f.screen} onClick={()=>show(f)}>
-      {clock!==null ? <Historical query={query} frame={f} clock={clock}/> : <><iframe tabIndex={-1} sandbox="allow-scripts" title={`预览 ${f.screen}`} src={url(query,f)} />
-      <span>{f.screen} · {f.commit.slice(0,7)}</span></>}</button>)}{!frames.length && (clock!==null?'该时点尚无页面':'暂无可用版本')}</div></>;
+export function Screens({frames,query,show}:{frames:Frame[]; query:string; show:(screen:string)=>void}) {
+  return <div className={s.thumbs}>{frames.map(f=><button key={f.screen} onClick={e=>{e.stopPropagation();show(f.screen);}}>
+    <ScreenContent query={query} frame={f}/><span>{f.screen} ↗</span></button>)}</div>;
 }
 
-export function Viewer({query,initial,frames,close,clock,controls}:{query:string;initial:Frame;frames:Frame[];close:()=>void;clock:number|null;controls:React.ReactNode}) {
+export function Viewer({query,initial,frames,close}:{query:string;initial:string;frames:Frame[];close:()=>void}) {
   const ref=useRef<HTMLDialogElement>(null);
-  const [frame,set]=useState(initial);
-  const [follow,sync]=useState(clock!==null);
-  const revisions=frames.filter(r=>r.screen===frame.screen);
+  const [screen,set]=useState(initial);
+  const frame=frames.find(f=>f.screen===screen);
   useEffect(()=>{
     const el=ref.current!;
     el.showModal();
     return ()=>el.close();
   },[]);
-  return <dialog ref={ref} className={s.viewer} aria-label="MES 实景版本" onCancel={close}>
-    <div><strong>基于真实开发过程的演示系统</strong>
-      <select aria-label="切换屏幕" value={frame.screen} onChange={e=>{sync(clock!==null);set(frames.find(f=>f.screen===e.target.value)!);}}>
-      {[...new Set(frames.map(r=>r.screen))].map(name=><option key={name}>{name}</option>)}</select>
-      <select aria-label="历史版本" value={follow?'':frame.commit} onChange={e=>{sync(!e.target.value);if(e.target.value)set(revisions.find(r=>r.commit===e.target.value)!);}}>
-        {clock!==null && <option value="">跟随回放时钟</option>}
-        {revisions.map(r=><option key={r.commit} value={r.commit}>{new Date(r.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {r.commit.slice(0,8)}</option>)}
-      </select><button onClick={close}>关闭</button>{follow && <section className={s.replay}>{controls}</section>}</div>
-    {follow && clock!==null ? <section className={s.history}>{revisions.some(r=>r.at<=clock) ? <Historical full query={query} frame={frame} clock={clock}/> : '该时点尚无页面'}</section> :
-      revisions.some(r=>r.commit===frame.commit) ? <iframe title="MES 实景" sandbox="allow-scripts" src={url(query,frame)} /> : <p>当前版本已不可用</p>}
+  return <dialog ref={ref} className={s.viewer} aria-label="MES 实景" onCancel={close}>
+    <div><strong>MES 实景</strong>
+      <select aria-label="切换屏幕" value={screen} onChange={e=>set(e.target.value)}>
+        {!frame && <option disabled>{screen}</option>}
+        {frames.map(f=><option key={f.screen}>{f.screen}</option>)}
+      </select><button onClick={close}>关闭</button></div>
+    {frame ? <ScreenContent query={query} frame={frame} full/> : <p>当前屏幕不可用</p>}
   </dialog>;
 }
