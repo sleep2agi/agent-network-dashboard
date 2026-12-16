@@ -5307,8 +5307,8 @@ export default function Legion3DPage() {
       )}
 
       {/* 底部左：图例与操作提示 */}
-      <div ref={footerRef} className={`pointer-events-none absolute bottom-4 left-4 max-[380px]:right-4 space-y-1 text-[11px] text-[var(--fg-dim)] ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
-        <div className={`flex flex-wrap items-center gap-y-1 max-[380px]:grid max-[380px]:grid-cols-5 max-[380px]:gap-x-1 ${tightHeight ? 'gap-x-2' : 'gap-x-3'}`}>
+      <div ref={footerRef} className={`pointer-events-none absolute isolate bottom-4 left-4 max-sm:right-4 space-y-1 text-[11px] text-[var(--fg-dim)] before:absolute before:-inset-2 before:-z-10 before:rounded-xl before:border before:border-[var(--border)] before:bg-[var(--bg-secondary)]/90 before:shadow-lg before:backdrop-blur-md ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
+        <div className={`flex flex-wrap items-center gap-y-1 max-sm:grid max-sm:grid-cols-5 max-sm:gap-x-1 ${tightHeight ? 'gap-x-2' : 'gap-x-3'}`}>
           {/* 图例即筛选：点一下只看这个状态，再点取消（Esc 也能清）。 */}
           {STATUS_FILTERS.map(([key, label, color]) => {
             const active = statusOnly === key;
@@ -5323,11 +5323,11 @@ export default function Legion3DPage() {
                 onClick={() => setStatusOnly(active ? null : key)}
                 aria-pressed={active}
                 data-testid={`legion-3d-filter-${key}`}
-                className={`pointer-events-auto inline-flex relative items-center ${tightHeight ? 'gap-0.5' : 'gap-1.5'} max-[380px]:min-h-11 max-[380px]:flex-wrap max-[380px]:justify-center max-[380px]:content-center max-[380px]:gap-x-0.5 max-[380px]:gap-y-0 max-[380px]:before:hidden rounded px-1 py-0.5 transition-colors before:absolute before:inset-y-[-4px] before:inset-x-[-3px] before:content-[''] ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
+                className={`pointer-events-auto inline-flex relative items-center ${tightHeight ? 'gap-0.5' : 'gap-1.5'} max-sm:min-h-11 max-sm:flex-wrap max-sm:justify-center max-sm:content-center max-sm:gap-x-0.5 max-sm:gap-y-0 max-sm:before:hidden rounded-lg px-1 py-0.5 transition-colors before:absolute before:inset-y-[-4px] before:inset-x-[-3px] before:content-[''] ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
               >
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
                 <span className="whitespace-nowrap">{label}</span>
-                <span className="tabular-nums text-[var(--fg-dim)] max-[380px]:basis-full">{agentsKnown ? statusCounts[key] : '—'}</span>
+                <span className="tabular-nums text-[var(--fg)] max-sm:basis-full max-sm:font-semibold">{agentsKnown ? statusCounts[key] : '—'}</span>
               </button>
             );
           })}
