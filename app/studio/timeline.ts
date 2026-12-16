@@ -2,6 +2,10 @@ import type { Activity, Snapshot } from './source';
 
 export type Screen = { screen:string; revisions:{commit:string; ts:string}[] };
 export type Frame = { screen:string; commit:string; at:number; display:string };
+export function previewFrame(frame:Frame, items: {screen?:string; path?:string; commit?:string; summary?:string; direction?:string}[]) {
+  const item=items.find(i=>(i.screen || i.path)===frame.screen && i.commit===frame.commit);
+  return {...frame,caption:item?.summary,direction:item?.direction};
+}
 const hour = 3600000;
 
 // MES ledger/revision wall times are Shanghai local. Hub database times are UTC.

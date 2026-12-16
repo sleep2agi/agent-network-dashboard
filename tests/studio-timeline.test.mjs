@@ -1,5 +1,17 @@
 import {test,expect} from 'bun:test';
-import {latestFrames,stamp,pulse,when} from '../app/studio/timeline';
+import {latestFrames,previewFrame,stamp,pulse,when} from '../app/studio/timeline';
+
+test('同屏 20 秒内更新，缺 SHA 的旧事件不能给新屏附上摘要或交接人',()=>{
+  const old={ts:'2026-01-01 12:00:00',commit:'b'.repeat(40)};
+  const current={ts:'2026-01-01 12:00:20',commit:'c'.repeat(40)};
+  const [frame]=latestFrames([{screen:'B.html',revisions:[current,old]}],'2026-01-01 12:01');
+  const missing={screen:'B.html',e:{ts:old.ts},summary:'旧版无SHA',direction:'甲 → 乙'};
+  const stale=[missing,{...missing,commit:old.commit},{...missing,commit:current.commit.slice(0,8)},
+    {...missing,screen:'A.html',commit:current.commit}];
+  expect(previewFrame(frame,stale)).toEqual({...frame,caption:undefined,direction:undefined});
+  const exact={screen:'B.html',commit:current.commit,summary:'新版',direction:'丙 → 丁'};
+  expect(previewFrame(frame,[...stale,exact])).toEqual({...frame,caption:'新版',direction:'丙 → 丁'});
+});
 
 test('每屏仅取最新合法提交，乱序、重复目录和短 SHA 不回退',()=>{
   const old={commit:'a'.repeat(40),ts:'2026-01-01 23:57'};

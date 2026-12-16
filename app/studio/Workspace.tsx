@@ -4,7 +4,7 @@ import { Canvas } from './Canvas';
 import { Inspector, Screens, Viewer } from './Panels';
 import { endpoints, links, muted, progress, type Card, type Person, type Task } from './model';
 import { read, type Activity, type Snapshot } from './source';
-import { latestFrames, pulse, stamp, when, type Screen } from './timeline';
+import { latestFrames, previewFrame, pulse, stamp, when, type Screen } from './timeline';
 import s from './studio.module.css';
 
 const filters = ['全部','P0 核心','进行中','已验收'];
@@ -56,10 +56,7 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
     const title=summary || path || screen || commit?.slice(0,10) || action || '协作事件';
     return {e,type,path,screen,commit,direction,title,summary,action};
   });
-  const previews=frames.slice(0,2).map(f=>{
-    const item=items.find(i=>(i.screen || i.path)===f.screen && (i.commit ? i.commit.length>=7 && f.commit.startsWith(i.commit) : Math.abs(when(i.e)-f.at)<60000));
-    return {...f,caption:item?.summary,direction:item?.direction};
-  });
+  const previews=frames.slice(0,2).map(f=>previewFrame(f,items));
   const unavailable = !!(!mes && (events.error || tasks.error || events.data?.unavailable));
   const term=search.trim().toLowerCase();
   const matches=new Set(nodes.filter(p=>term && `${p.alias} ${p.label}`.toLowerCase().includes(term)).map(p=>p.id));
