@@ -2571,7 +2571,7 @@ export default function Legion3DPage() {
         // the camera moves, which must not move paused light along that edge.
         const worldLength = Math.hypot(e.b.point.x - e.a.point.x, e.b.point.y - e.a.point.y, e.b.point.z - e.a.point.z);
         const t = (flowTime * 0.18 / Math.max(0.35, worldLength) + i * 0.173) % 1;
-        const trail = Math.min(0.3, (e.trunk ? 48 : 32) / length);
+        const trail = Math.min(terminal ? 0.38 : 0.3, (terminal ? 56 : e.trunk ? 48 : 32) / length);
         // Fade near endpoints so light enters/leaves a node instead of teleporting.
         // 光点、光晕与尾迹随目标层一起出现，避免连线未亮时先冒出孤立亮点。
         // 沿连线插值景深，仅调节光点和尾迹的视觉层次，聚焦路径保持原亮度。
@@ -2586,16 +2586,24 @@ export default function Legion3DPage() {
           const [x1, y1] = quadAt(ax, ay, e.cx, e.cy, bx, by, tail);
           const [x2, y2] = quadAt(ax, ay, e.cx, e.cy, bx, by, tip);
           ctx.strokeStyle = dark && k === 1 ? tk.fg : tk.accent;
-          ctx.globalAlpha = envelope * (1 - k / 7) * (e.trunk ? 0.9 : 0.64);
+          if (tip <= tail) continue;
+          ctx.globalAlpha = envelope * (1 - k / 7) * (terminal ? 1 : e.trunk ? 0.9 : 0.64);
           ctx.lineWidth = (e.trunk ? 2.6 : 1.7) * (1 - (k - 1) * 0.12) * flowScale;
           ctx.beginPath();
-          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          ctx.moveTo(x1, y1);
+          if (terminal) {
+            // Use the tangent at the tail to follow the exact sub-curve, even on short, bowed links.
+            const dt = tip - tail;
+            const tx = (1 - tail) * (e.cx - ax) + tail * (bx - e.cx);
+            const ty = (1 - tail) * (e.cy - ay) + tail * (by - e.cy);
+            ctx.quadraticCurveTo(x1 + dt * tx, y1 + dt * ty, x2, y2);
+          } else ctx.lineTo(x2, y2);
           ctx.stroke();
         }
         const [hx, hy] = quadAt(ax, ay, e.cx, e.cy, bx, by, t);
-        if (dark && e.trunk) {
+        if (dark && (e.trunk || terminal)) {
           ctx.globalAlpha = envelope * 0.7;
-          const radius = terminal ? 16 : 10;
+          const radius = terminal ? Math.min(16, length * 0.32) : 10;
           ctx.drawImage(haloFor(tk.accent), hx - radius, hy - radius, radius * 2, radius * 2);
         }
         ctx.globalAlpha = envelope * 0.95;
