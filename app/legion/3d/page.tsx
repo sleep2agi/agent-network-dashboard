@@ -2578,13 +2578,14 @@ export default function Legion3DPage() {
         // the camera moves, which must not move paused light along that edge.
         const worldLength = Math.hypot(e.b.point.x - e.a.point.x, e.b.point.y - e.a.point.y, e.b.point.z - e.a.point.z);
         const t = (flowTime * 0.18 / Math.max(0.35, worldLength) + i * 0.173) % 1;
-        const trail = Math.min(terminal ? 0.38 : 0.3, (terminal ? 56 : e.trunk ? 48 : 32) / length);
+        const onRoute = priority >= 2;
+        const trail = Math.min(terminal ? 0.38 : onRoute ? 0.34 : 0.3, (terminal ? 56 : onRoute || e.trunk ? 48 : 32) / length);
         // Fade near endpoints so light enters/leaves a node instead of teleporting.
         // 光点、光晕与尾迹随目标层一起出现，避免连线未亮时先冒出孤立亮点。
         // 沿连线插值景深，仅调节光点和尾迹的视觉层次，聚焦路径保持原亮度。
         const depth = e.a.projected.depth + (e.b.projected.depth - e.a.projected.depth) * t;
         const depthT = Math.min(1, Math.max(0, (depth - near) / Math.max(0.001, far - near)));
-        const flowScale = (1.16 - 0.36 * depthT) * (terminal ? 1.4 : 1);
+        const flowScale = (1.16 - 0.36 * depthT) * (terminal ? 1.4 : onRoute ? 1.15 : 1);
         const envelope = Math.min(1, t * 12, (1 - t) * 12) * edgeRevealOf(e) * (activeSet ? 1 : 1 - 0.28 * depthT) * branchContrast(e);
         if (envelope <= 0) return;
         for (let k = 6; k >= 1; k--) {
@@ -2594,11 +2595,11 @@ export default function Legion3DPage() {
           const [x2, y2] = quadAt(ax, ay, e.cx, e.cy, bx, by, tip);
           ctx.strokeStyle = dark && k === 1 ? tk.fg : tk.accent;
           if (tip <= tail) continue;
-          ctx.globalAlpha = envelope * (1 - k / 7) * (terminal ? 1 : e.trunk ? 0.9 : 0.64);
+          ctx.globalAlpha = envelope * (1 - k / 7) * (terminal ? 1 : onRoute || e.trunk ? 0.9 : 0.64);
           ctx.lineWidth = (e.trunk ? 2.6 : 1.7) * (1 - (k - 1) * 0.12) * flowScale;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
-          if (terminal) {
+          if (onRoute) {
             // Use the tangent at the tail to follow the exact sub-curve, even on short, bowed links.
             const dt = tip - tail;
             const tx = (1 - tail) * (e.cx - ax) + tail * (bx - e.cx);
@@ -2608,9 +2609,9 @@ export default function Legion3DPage() {
           ctx.stroke();
         }
         const [hx, hy] = quadAt(ax, ay, e.cx, e.cy, bx, by, t);
-        if (dark && (e.trunk || terminal)) {
+        if (dark && (e.trunk || onRoute)) {
           ctx.globalAlpha = envelope * 0.7;
-          const radius = terminal ? Math.min(16, length * 0.32) : 10;
+          const radius = onRoute ? Math.min(terminal ? 16 : 12, length * 0.32) : 10;
           ctx.drawImage(haloFor(tk.accent), hx - radius, hy - radius, radius * 2, radius * 2);
         }
         ctx.globalAlpha = envelope * 0.95;
