@@ -513,12 +513,18 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
   for (const req of sorted) {
     const gap = 4;
     const candidates: { x: number; y: number; far: boolean }[] = [];
+    const available = (c: (typeof candidates)[number]) => {
+      const rect = { x: c.x, y: c.y, w: req.w, h: req.h };
+      if (rect.x < margin || rect.y < margin || rect.x + rect.w > size.width - margin || rect.y + rect.h > size.height - margin) return false;
+      if ((toolbar && rectsOverlap(rect, toolbar, 2)) || placed.some(p => rectsOverlap(rect, p, 2))) return false;
+      return !anchors.some(a => a.id !== req.id && rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)));
+    };
     // Keep the same side of a rotating node while the slot still clears all obstacles.
     const last = req.body.kind === 'agent' && prior?.get(req.id);
-    if (last && last.w === req.w && last.h === req.h) {
-      candidates.push({ x: req.x + (last.x - last.anchorX), y: req.y + (last.y - last.anchorY), far: last.leader });
-    }
-    for (let ring = 0; ring < (req.required ? 7 : 2); ring++) {
+    const origin = last && last.w === req.w && last.h === req.h
+      ? { x: req.x + (last.x - last.anchorX), y: req.y + (last.y - last.anchorY), far: last.leader } : undefined;
+    let chosen = origin && available(origin) ? origin : undefined;
+    for (let ring = 0; !chosen && ring < (req.required ? 7 : 2); ring++) {
       const d = req.r + gap + ring * (req.h + 2);
       candidates.push(
         { x: req.x - req.w / 2, y: req.y - d - req.h, far: ring > 1 },
@@ -535,15 +541,21 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
         );
       }
     }
-    let chosen: (typeof candidates)[number] | null = null;
-    for (const c of candidates) {
-      const rect = { x: c.x, y: c.y, w: req.w, h: req.h };
-      if (rect.x < margin || rect.y < margin || rect.x + rect.w > size.width - margin || rect.y + rect.h > size.height - margin) continue;
-      if ((toolbar && rectsOverlap(rect, toolbar, 2)) || placed.some(p => rectsOverlap(rect, p, 2))) continue;
-      if (anchors.some(a => a.id !== req.id && rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)))) continue;
-      chosen = c;
-      break;
+    // When rotation closes a gap, prefer a small slide over flipping across the node.
+    // On extra-narrow screens a slide can take the only free slot of a neighbour.
+    if (!chosen && origin && last && size.width >= 320) {
+      for (const step of [-3, 3, -8, 8]) {
+        for (const [x, y] of [[origin.x + step, origin.y], [origin.x, origin.y + step]]) {
+          const rect = { x, y, w: req.w, h: req.h };
+          if (rectHitsCircle(rect, req.x, req.y, req.r + 2)) continue;
+          if ((x + req.w / 2 - req.x) ** 2 + (y + req.h / 2 - req.y) ** 2 > 80 ** 2) continue;
+          candidates.push({ x, y, far: true });
+        }
+      }
+      const distance = (c: typeof origin) => (c.x - last.x) ** 2 + (c.y - last.y) ** 2;
+      candidates.sort((a, b) => distance(a) - distance(b));
     }
+    chosen ??= candidates.find(available);
     // Search between spokes before forcing a required label. On phones also
     // try to shorten distant leaders. Bound the grid on large desktop canvases.
     if (req.required && (!chosen || (chosen.far && size.width < 640))) {
