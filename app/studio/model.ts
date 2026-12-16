@@ -72,7 +72,8 @@ export function route(a: Port, b: Port, boxes: {y:number;h:number}[], height:num
   const turns = a.rail===b.rail ? [[a.rail,a.y],[b.rail,b.y]] :
     [[a.rail,a.y],[a.rail,lane],[b.rail,lane],[b.rail,b.y]];
   const points = [[a.x,a.y],...turns,[b.x,b.y]];
-  const towards = (v:number,w:number) => v+Math.sign(w-v)*Math.min(10,Math.abs(w-v)/2);
+  // Ease along the group gutters; keep the turn inside the avatar-to-rail clearance.
+  const towards = (v:number,w:number) => v+Math.sign(w-v)*Math.min(24,Math.abs(w-v)/2);
   return `M${a.x},${a.y}`+turns.map(([x,y],i) => {
     const [px,py]=points[i], [nx,ny]=points[i+2];
     return ` L${towards(x,px)},${towards(y,py)} Q${x},${y} ${towards(x,nx)},${towards(y,ny)}`;

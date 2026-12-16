@@ -148,3 +148,9 @@
   .tabs button, .canvas footer button { min-height:36px; padding:0 5px; }
   .studio aside { max-height:80dvh; }
 }
+@media (max-width: 560px) {
+  .studio { grid-template-rows:auto auto minmax(300px,45vh) 226px auto; }
+  .progress { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; align-items:center; }
+  .progress i { grid-column:3 / 5; }
+  .progress small { padding:3px 1px; text-align:center; white-space:normal; }
+}
