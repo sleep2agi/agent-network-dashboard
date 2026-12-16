@@ -7,7 +7,8 @@ type Directory = {
 export type Tree = { departments: Department[]; members?: { user_id: string; department_id: string | null }[] };
 export type Status = { sessions: { node_id?: string; alias: string; status: string; network_id?: string }[] };
 export type Activity = { id: string | number; type?: string; event_type?: string; ts?: string; created_at?: string;
-  screen?: string; commit?: string; source_ref?: string; artifact?: string | { screen?: string; commit?: string; path?: string };
+  title?:string; summary?:string; message?:string; task_title?:string; subject?:string;
+  screen?: string; commit?: string; source_ref?: string; artifact?: string | { screen?: string; commit?: string; path?: string; title?:string; summary?:string };
   from_node?: string; to_node?: string; from?: string; to?: string; actor?: string; task_id?: string; to_status?: string };
 export type Snapshot = { nodes: { alias: string; state: string; group: string }[]; groups: { name: string }[]; hub_ok: boolean;
   artifacts?: { tests?: number }; events?: Activity[]; dev_ledger?: { commits: number; merges: number; files?: { total: number; tests?: number };
@@ -78,8 +79,3 @@ export function scopedNodes(status: Status, network: string, id: string, tree: T
   return nodes.map(node => ({ ...node, dept: placement.get(node.node_id ?? '') ?? '' }))
     .filter(node => !id || departments.has(node.dept));
 }
-export const replayUrls = (query:string) => ({
-  plan:`/api/studio/replay-plan${query}&target_minutes=60`,
-  stream:`/api/studio/events${query}&mode=replay&duration_minutes=60`,
-  page:(screen:string,at:number)=>`/api/studio/mes/page-at${query}&${new URLSearchParams({screen,ts:new Date(at).toISOString()})}`,
-});
