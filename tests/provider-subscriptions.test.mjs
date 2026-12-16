@@ -1,5 +1,21 @@
 import { test, expect } from 'bun:test';
-import { canDelete, countdown, remaining } from '../app/providers/subscriptions';
+import { canDelete, countdown, deleteConfirmation, deleteFailure, remaining } from '../app/providers/subscriptions';
+
+test('delete confirmation identifies the account without promising re-registration', () => {
+  const target = 'Grok · lab***';
+  expect(deleteConfirmation(target, true)).toBe(`删除「${target}」的登记记录？节点心跳或重启不会自动恢复记录。`);
+  expect(deleteConfirmation(target, false)).toBe(`Delete the record for ${target}? Node heartbeats and restarts won't restore it.`);
+});
+
+test('delete treats a stripped 404 and a Hub not-found code alike without leaking codes', async () => {
+  const missing = Response.json({ok:false}, {status:404});
+  const coded = Response.json({error:'subscription_account_not_found'}, {status:409});
+  expect(await deleteFailure(missing,true)).toBe('账号已不存在或已被删除。');
+  expect(await deleteFailure(coded,true)).toBe('账号已不存在或已被删除。');
+  expect(await deleteFailure(new Response(null,{status:404}),false)).toContain('already been deleted');
+  expect(await deleteFailure(new Response('Forbidden',{status:403}),true)).toContain('删除失败');
+  expect(await deleteFailure(new Response(null,{status:204}),true)).toBe('');
+});
 
 test('subscription deletion respects current network, membership and credential kind', () => {
   const networks = ['owner','admin','member','viewer'].map(role => ({ network_id: role, role }));
