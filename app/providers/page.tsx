@@ -6,6 +6,7 @@ import { ProviderBindingsPanel } from '../components/ProviderBindingsPanel';
 import { ProviderFormModal } from '../components/ProviderFormModal';
 import { RuntimeSupportMatrix } from '../components/RuntimeSupportMatrix';
 import { useNetworkId } from '../lib/network-context';
+import { SubscriptionPanel } from './SubscriptionPanel';
 import { useIsZh } from '../lib/ui-lang';
 import {
   buildHubProviderQuery,
@@ -270,6 +271,8 @@ export default function ProvidersPage() {
         </div>
       </div>
 
+      {networkReady && networkId && <SubscriptionPanel key={networkId} network={networkId} zh={isZh} />}
+      <h2 className="mb-3 text-base font-semibold">{isZh ? 'API Key 共享配置' : 'Shared API keys'}</h2>
       {toggleError && (
         <div
           data-testid="providers-toggle-error"
