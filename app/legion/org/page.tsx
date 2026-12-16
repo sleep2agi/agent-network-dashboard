@@ -10,7 +10,7 @@ import { useNetworkId } from '../../lib/network-context';
 import { NetworkRequiredNotice } from '../../components/NetworkRequiredNotice';
 import type { Session } from '../../components/types';
 import { plazaAgentSnapshots, type PlazaNodeMetadata } from '../plaza/plaza-perspective-metadata';
-import { buildOrgScene, countsSummary, orgSubtreeCounts, ORG_STATUS_LABEL, searchOrg, type OrgBody, type OrgScene, type OrgStatus } from '../../lib/org-3d';
+import { buildOrgScene, countsSummary, orgSubtreeCounts, ORG_STATUSES, ORG_STATUS_LABEL, searchOrg, type OrgBody, type OrgScene, type OrgStatus } from '../../lib/org-3d';
 import { OrgGalaxy, type OrgGalaxyHandle } from './OrgGalaxy';
 
 /**
@@ -112,6 +112,13 @@ export default function LegionOrg3DPage() {
   const searchBox = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{ network: string; id: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState<OrgStatus | null>(null);
+  useEffect(() => {
+    const key = new URLSearchParams(location.search).get('agentStatus');
+    const initial = ORG_STATUSES.find(s => s === key);
+    if (!initial) return;
+    const frame = requestAnimationFrame(() => setStatusFilter(initial));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [query, setQuery] = useState('');
   const people = useSWR<PeopleResponse>(networkReady && networkId ? scopedUrl('/api/hub/people?limit=100&offset=0', networkId) : null, loadLegionDirectory, { refreshInterval: 30000, shouldRetryOnError: false });
   const hierarchy = useSWR<DepartmentsResponse | null>(networkReady && networkId ? scopedUrl('/api/hub/departments', networkId) : null, deptFetcher, { refreshInterval: 60000, shouldRetryOnError: false });
@@ -157,9 +164,13 @@ export default function LegionOrg3DPage() {
   };
   const topologyDept = selected?.kind === 'dept' && hierarchy.data?.departments?.find(
     d => `dept:${d.id}` === selected.id && d.name === selected.name);
-  const topologyHref = topologyDept
-    ? `/legion/3d?${new URLSearchParams({ focus: topologyDept.name, focusId: `dept:${topologyDept.id}` })}`
-    : '/legion/3d';
+  const topologyParams = new URLSearchParams();
+  if (topologyDept) {
+    topologyParams.set('focus', topologyDept.name);
+    topologyParams.set('focusId', `dept:${topologyDept.id}`);
+  }
+  if (statusFilter) topologyParams.set('agentStatus', statusFilter);
+  const topologyHref = topologyParams.size ? `/legion/3d?${topologyParams}` : '/legion/3d';
   const located = useRef(false);
   const pendingReveal = useRef<string | null>(null);
   useEffect(() => {

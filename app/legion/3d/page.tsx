@@ -551,6 +551,13 @@ export default function Legion3DPage() {
   const [cleanView, setCleanView] = useState(false);
   // 图例即筛选：点「运行中」只看在跑的 Agent，再看部门/人环做背景。
   const [statusOnly, setStatusOnly] = useState<typeof STATUS_FILTERS[number][0] | null>(null);
+  useEffect(() => {
+    const key = new URLSearchParams(window.location.search).get('agentStatus');
+    const initial = STATUS_FILTERS.find(([status]) => status === key)?.[0];
+    if (!initial) return;
+    const frame = requestAnimationFrame(() => setStatusOnly(initial));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [copyReceipt, setCopyReceipt] = useState<{ id: string } | null>(null);
   const copyRequest = useRef(0);
   const canvasTouch = useRef(false);
@@ -4588,7 +4595,10 @@ export default function Legion3DPage() {
   const orgTarget = selectedNode?.kind === 'group' ? selectedNode : focusedDepartment;
   const orgDept = !demo && orgTarget && hierarchy.data?.departments?.find(
     d => `dept:${d.id}` === orgTarget.id && d.name === orgTarget.label);
-  const orgHref = orgDept ? `/legion/org?${new URLSearchParams({ department: orgDept.id })}` : '/legion/org';
+  const orgParams = new URLSearchParams();
+  if (orgDept) orgParams.set('department', orgDept.id);
+  if (statusOnly) orgParams.set('agentStatus', statusOnly);
+  const orgHref = orgParams.size ? `/legion/org?${orgParams}` : '/legion/org';
   const OrgLink = orgDept ? 'a' : Link;
   const focusAncestors = useMemo(() => {
     if (!focusedDepartment?.parentId) return [];
