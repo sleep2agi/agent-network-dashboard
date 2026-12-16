@@ -340,7 +340,9 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       // 锚点取盘的「远端」边缘：标签像立在盘后方的路牌，不压住盘里的节点。
       const sub = deptCounts(d.people, d.agents);
       const w = Math.max(measure(d.name, deptFont), measure(sub, subFont)) + 16;
-      requests.push({ id: d.id, body: d, x: pd.x, y: pd.y - pd.r * Math.sin(view.pitch), r: 2, w, h: 34, priority: 1000 + d.agents + d.people * 10, required: true });
+      // Reserve the closest free slot for the selected department, regardless of team size.
+      const priority = d.id === sel?.id ? Number.MAX_SAFE_INTEGER : 1000 + d.agents + d.people * 10;
+      requests.push({ id: d.id, body: d, x: pd.x, y: pd.y - pd.r * Math.sin(view.pitch), r: 2, w, h: 34, priority, required: true });
     }
     for (const n of projected.nodes) {
       if (n.body.kind !== 'person') continue;
