@@ -656,11 +656,14 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       <button type="button" onClick={resetView} data-testid="org3d-reset"
         className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--fg)] hover:bg-[var(--hover-tint)]">重置视角</button>
     </div>
-    <div id="org-status-legend" ref={legendRef} className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1 max-[375px]:grid max-[375px]:grid-cols-5" role="group" aria-label="按状态筛选 Agent" data-testid="org3d-legend">
+    <div id="org-status-legend" ref={legendRef} className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1 max-sm:grid max-sm:grid-cols-5" role="group" aria-label="按状态筛选 Agent" data-testid="org3d-legend">
       {ORG_STATUSES.map(s => <button key={s} type="button" aria-pressed={statusFilter === s} onClick={() => onStatusFilter(statusFilter === s ? null : s)}
-        className={`flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs max-[375px]:flex-col max-[375px]:justify-center max-[375px]:gap-0 max-[375px]:px-0.5 ${statusFilter === s ? 'border-[var(--accent-text)] bg-[var(--bg-elevated)]' : 'border-[var(--border)] bg-[var(--bg-secondary)]'} text-[var(--fg)] hover:bg-[var(--hover-tint)]`}>
-        <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: `var(--${({ working: 'success', idle: 'info', blocked: 'warning', error: 'danger', offline: 'fg-muted' } as const)[s]})` }} />
-        <span>{ORG_STATUS_LABEL[s]}</span> <span>{scene.totals.counts[s]}</span>
+        className={`flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs max-sm:flex-col max-sm:justify-center max-sm:gap-0 max-sm:px-0 ${statusFilter === s ? 'border-[var(--accent-text)] bg-[var(--bg-elevated)]' : 'border-[var(--border)] bg-[var(--bg-secondary)]'} text-[var(--fg)] hover:bg-[var(--hover-tint)]`}>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap max-sm:gap-0.5 max-sm:text-[11px]">
+          <span aria-hidden className="inline-block size-2.5 rounded-full max-sm:size-1.5" style={{ background: `var(--${({ working: 'success', idle: 'info', blocked: 'warning', error: 'danger', offline: 'fg-muted' } as const)[s]})` }} />
+          {s === 'offline' ? <><span className="max-sm:sr-only">{ORG_STATUS_LABEL[s]}</span><span aria-hidden className="sm:hidden">未上报</span></> : ORG_STATUS_LABEL[s]}
+        </span>
+        <span className="tabular-nums max-sm:font-semibold">{scene.totals.counts[s]}</span>
       </button>)}
       <span className="ml-auto hidden text-[11px] text-[var(--fg-muted)] md:inline">拖动旋转 · 滚轮缩放 · Shift+拖动平移 · 双击聚焦 · R 重置</span>
     </div>
