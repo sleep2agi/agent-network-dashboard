@@ -77,14 +77,16 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const badges=mes ? [] : items.filter(i=>i!==document && (i.action || /release|publish|pull_request|^pr\./i.test(i.type || '')))
     .sort((a,b)=>Number(!!b.summary)-Number(!!a.summary)).slice(0,document ? 1 : 2);
   const status = warning || unavailable || pages.error || current.error ? '同步异常' : connection;
+  const outputEvents=[...(document?[document.e]:[]),...badges.map(i=>i.e),...previews.map(f=>
+    items.find(i=>(i.screen || i.path)===f.screen && i.commit===f.commit)?.e)];
   return <>
     <Canvas people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select} highlights={highlights}
-      events={feed} tasks={taskList} unavailable={unavailable} outputs={!!document || !!frames.length || !!badges.length} serviceTime={mes ? serviceTime : undefined}>
-      {document && <div className={s.document} title={document.title}><span>交付文档 · {document.path}</span>
+      events={feed} tasks={taskList} unavailable={unavailable} outputs={outputEvents} serviceTime={mes ? serviceTime : undefined}>
+      {document && <div className={`${s.document} ${s.window}`} title={document.title}><span>交付文档 · {document.path}</span>
         {document.summary && <b>{document.summary}</b>}<span>{document.direction}</span></div>}
       {badges.map(i=><div className={s.document} key={i.e.id} title={i.title}><span>{time(when(i.e))} · {i.action || i.type}</span>
         <b>{i.title}</b><span>{i.direction}</span></div>)}
-      {previews.length>0 && <Screens frames={previews} query={query} show={show}/>}
+      {previews.map(f=><Screens key={f.screen} frames={[f]} query={query} show={show}/>)}
     </Canvas>
     <section className={s.board} aria-label="项目管理看板">
       <div className={s.tabs}><h2>项目管理看板</h2>{filters.map((label,i)=><button key={label} aria-pressed={filter===i}
@@ -112,8 +114,12 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
             {h.value}<i style={{height:Math.max(2,h.value/(peaks[0]?.value || 1)*56)}}/>{h.label}</div>)}</div></article>
         <article>{mes ? <><h2>实时运行 MES 双屏 <small>{current.error?'服务时间不可用':pages.error?'目录更新失败':`${frames.length} 屏`}</small></h2>
           {frames.length ? <Screens frames={previews} query={query} show={show}/> : <p>{pages.isLoading?'正在连接…':'暂无可用页面'}</p>}</> : <>
-          <h2>关联代码仓与在岗统计</h2><div className={s.repos}>{repositories.map(repo=><div key={repo}>{repo}</div>)}</div>
-          <p>{!repositories.length && '暂无关联仓库 · '}工作中 {people.filter(p=>p.state==='working').length} · 空闲 {people.filter(p=>p.state==='idle').length} · 离线 {people.filter(p=>p.state==='offline').length}</p></>}</article>
+          <h2>关联代码仓与发版门禁状态</h2><div className={s.repos}>
+            <div>关联仓库 · {repositories.length}<b>{repositories.join(' · ') || '暂无关联仓库'}</b></div>
+            <div>发版门禁<b>未上报</b></div>
+            <div>在岗情况<b>工作中 {people.filter(p=>p.state==='working').length} · 空闲 {people.filter(p=>p.state==='idle').length}</b></div>
+            <div>节点状态<b>离线 {people.filter(p=>p.state==='offline').length} · 异常 {people.filter(p=>p.state!=='offline' && muted(p)).length}</b></div>
+          </div></>}</article>
         <article><h2>最近协作事件 <small>{items.length} 条事件</small></h2>
           <div className={s.feed}>{unavailable ? '事件源不可用' : items.length ? items.slice(0,30).map(i=>
             <div key={i.e.id}><time>{time(when(i.e))}</time> {i.direction}<b title={i.title}>{i.title}</b><small>{i.type}</small></div>) : '暂无协作事件'}</div></article>
