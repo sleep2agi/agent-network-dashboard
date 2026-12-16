@@ -2946,6 +2946,18 @@ export default function Legion3DPage() {
               : '';
         const face = avatarUrl && radiusPx >= 4.5 ? avatarImage(avatarUrl) : null;
         if (node.kind === 'core') {
+          // Keep the glow inside the department ring so its individual segments stay legible.
+          if (radiusPx >= 14) {
+            const rim = radiusPx * 1.32;
+            const halo = ctx.createRadialGradient(p.x, p.y, radiusPx * .95, p.x, p.y, rim);
+            halo.addColorStop(0, dark ? 'rgba(99,226,255,.68)' : 'rgba(30,107,218,.38)');
+            halo.addColorStop(.42, dark ? 'rgba(77,122,255,.36)' : 'rgba(70,112,234,.16)');
+            halo.addColorStop(1, 'rgba(99,90,255,0)');
+            ctx.save();
+            ctx.fillStyle = halo;
+            ctx.fillRect(p.x-rim, p.y-rim, rim*2, rim*2);
+            ctx.restore();
+          }
           drawLegionCore(ctx, p.x, p.y, radiusPx, { ...tk, isDark: dark }, corePhaseRef.current, !interacting,
             CORE_BIG ? 0.64 : 1, CORE_BIG ? -radiusPx * 0.26 : 0);
           // C 案变体（?core=ticks）v2。v1 实测失败：画在 1.26r、2px 单色，与外环光晕糊在一起，
