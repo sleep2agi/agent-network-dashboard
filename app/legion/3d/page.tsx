@@ -5519,13 +5519,12 @@ export default function Legion3DPage() {
           data-node-id={selected ?? ''}
           role="status"
           aria-live="polite"
-          className={`absolute inset-x-3 bottom-3 rounded-2xl bg-[var(--bg-secondary)]/95 p-3 backdrop-blur sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-72 ${cleanView ? 'invisible' : 'visible'} ${listOpen || toolsOpen ? 'hidden sm:block' : 'block'}`}
+          className={`absolute inset-x-3 bottom-3 rounded-2xl bg-[var(--bg-secondary)]/95 p-3 shadow-lg ring-1 ring-[var(--accent)]/30 backdrop-blur sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-72 ${cleanView ? 'invisible' : 'visible'} ${listOpen || toolsOpen ? 'hidden sm:block' : 'block'}`}
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 max-sm:flex-1">
-              <p className="text-[11px] text-[var(--fg-dim)] max-sm:pr-28 [overflow-wrap:anywhere]">{KIND_LABEL[selectedNode.kind]}{path.length > 0 ? ` · ${path.join(' / ')}` : ''}</p>
-              <div className="mt-0.5 flex items-start gap-2 max-sm:pr-28">
-                <p className="min-w-0 flex-1 [overflow-wrap:anywhere] text-sm font-semibold text-[var(--fg)]">{selectedNode.label}</p>
+              <div className="flex items-start gap-2 max-sm:min-h-9 max-sm:pr-28 max-sm:pt-1">
+                <p className="min-w-0 flex-1 border-l-2 border-[var(--accent)] pl-2 [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-[var(--fg)]">{selectedNode.label}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -5556,6 +5555,7 @@ export default function Legion3DPage() {
                   {copyReceipt?.id === selectedNode.id ? '已复制' : '复制链接'}
                 </button>
               </div>
+              <p className="text-[11px] leading-4 text-[var(--fg-muted)] [overflow-wrap:anywhere] sm:mt-1.5"><span className="font-medium text-[var(--fg)]">{KIND_LABEL[selectedNode.kind]}</span>{path.length > 0 ? ` · ${path.join(' / ')}` : ''}</p>
               {selectedNode.kind === 'group' && (
                 <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
                   {selectedNode.leader ? `负责人 ${selectedNode.leader} · ` : '未设负责人 · '}
