@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { brands, canDelete, countdown, remaining, type Overview, type Provider, type Subscription, type WindowQuota } from './subscriptions';
+import { brands, canDelete, countdown, deleteConfirmation, deleteFailure, remaining, type Overview, type Provider, type Subscription, type WindowQuota } from './subscriptions';
 
 const endpoint = '/api/hub/subscription-accounts';
 const providers = Object.keys(brands) as Provider[];
@@ -89,14 +89,12 @@ export function SubscriptionPanel({ network, zh }: { network: string; zh: boolea
 
   async function remove(a: Subscription, label: string) {
     const target = `${brands[a.provider]} · ${label}`;
-    if (!window.confirm(zh ? `删除「${target}」的登记记录？节点再次上报后可能重新出现。` : `Delete the record for ${target}? A new node report may restore it.`)) return;
+    if (!window.confirm(deleteConfirmation(target, zh))) return;
     setBusy(true);
     setFailure('');
     try {
       const res = await fetch(`${endpoint}/${encodeURIComponent(a.id)}?${query}`, { method: 'DELETE', cache: 'no-store' });
-      if (!res.ok) {
-        setFailure(`${zh ? '删除失败' : 'Delete failed'} (HTTP ${res.status})`);
-      }
+      setFailure(await deleteFailure(res, zh));
       await mutate();
     } catch {
       setFailure(zh ? '无法确认删除结果，请刷新核对' : 'Unable to confirm deletion. Refresh to check.');

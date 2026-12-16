@@ -1,3 +1,17 @@
+export function deleteConfirmation(target: string, zh: boolean) {
+  return zh
+    ? `删除「${target}」的登记记录？节点心跳或重启不会自动恢复记录。只有重新登录该账号或手动重新同步时，才会再次登记。`
+    : `Delete the record for ${target}? Node heartbeats and restarts won't restore it. The account will only be registered again when you sign in again or manually resync it.`;
+}
+
+export async function deleteFailure(response: Response, zh: boolean) {
+  if (response.ok) return '';
+  const missing = response.status === 404 || (await response.json().catch(() => null))?.error === 'subscription_account_not_found';
+  if (missing) return zh ? '账号已不存在或已被删除。' : 'This account no longer exists or has already been deleted.';
+  if (response.status === 403) return zh ? '删除失败，当前账号没有删除权限。' : 'You do not have permission to delete this record.';
+  return zh ? '删除失败，请稍后重试。' : 'Could not delete the record. Please try again later.';
+}
+
 export const brands = { openai:'OpenAI', grok:'Grok', antigravity:'Antigravity' } as const;
 export type Provider = keyof typeof brands;
 export type WindowQuota = { remaining_pct:number|null; used_pct?:number|null; reset_at:string|null };
