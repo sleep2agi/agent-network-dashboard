@@ -385,11 +385,11 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
       return [start, ...leaderPath(start, l, labels, width, height)];
     }), labels, width, height) : null;
     let routeIndex = 0;
+    // Draw every leader below the cards, including the direct lines used while rotating.
     for (const l of labels) {
       const isSel = sel?.id === l.body.id || hovered?.id === l.body.id;
-      const a = isSel || l.body.kind === 'agent' ? 1 : visibleAlpha(l.body.id) < 1 ? 0.45 : 1;
-      g.globalAlpha = a;
       if (l.leader) {
+        g.globalAlpha = isSel || l.body.kind === 'agent' ? 1 : visibleAlpha(l.body.id) < 1 ? 0.45 : 1;
         g.strokeStyle = isSel ? t.accent : rgba(t.muted, 0.6);
         g.lineWidth = isSel ? 1.6 : 1;
         g.beginPath();
@@ -403,12 +403,23 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
         }
         g.stroke();
       }
+    }
+    for (const l of labels) {
+      const isSel = sel?.id === l.body.id || hovered?.id === l.body.id;
+      g.globalAlpha = isSel || l.body.kind === 'agent' ? 1 : visibleAlpha(l.body.id) < 1 ? 0.45 : 1;
       g.fillStyle = isSel ? t.secondary : rgba(l.body.kind === 'agent' ? t.bg : t.secondary, l.body.kind === 'agent' ? 0.78 : 0.92);
       g.strokeStyle = isSel ? t.accent : rgba(l.body.kind === 'dept' ? t.accent : t.border, l.body.kind === 'dept' ? 0.55 : 1);
       g.lineWidth = isSel ? 1.5 : 1;
       g.beginPath();
       g.roundRect(l.x, l.y, l.w, l.h, l.body.kind === 'agent' ? 4 : 8);
       g.fill();
+      if (isSel && l.body.kind === 'dept') {
+        const tint = g.createLinearGradient(l.x, l.y, l.x + l.w, l.y);
+        tint.addColorStop(0, rgba(t.accent, 0.18));
+        tint.addColorStop(1, rgba(t.accent, 0));
+        g.fillStyle = tint;
+        g.fill();
+      }
       g.stroke();
       g.textAlign = 'left';
       g.textBaseline = 'middle';
