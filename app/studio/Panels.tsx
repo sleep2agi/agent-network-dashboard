@@ -53,9 +53,10 @@ function ScreenContent({query,frame,full=false}:{query:string;frame:Frame;full?:
   if(error || !data) return <span>{error?'页面不可用，正在重试':'正在加载…'}</span>;
   return <iframe title={full?'MES 实景':`预览 ${frame.screen}`} referrerPolicy="no-referrer" tabIndex={full?0:-1} sandbox="allow-scripts" srcDoc={data}/>;
 }
-export function Screens({frames,query,show}:{frames:Frame[]; query:string; show:(screen:string)=>void}) {
+export function Screens({frames,query,show}:{frames:(Frame & {caption?:string;direction?:string})[]; query:string; show:(screen:string)=>void}) {
   return <div className={s.thumbs}>{frames.map(f=><button key={f.screen} onClick={e=>{e.stopPropagation();show(f.screen);}}>
-    <ScreenContent query={query} frame={f}/><span>{f.screen} ↗</span></button>)}</div>;
+    <ScreenContent query={query} frame={f}/><span title={f.screen}><b>{f.caption || f.screen} ↗</b>
+      <em>{f.direction || `提交 ${f.commit.slice(0,8)}`}</em></span></button>)}</div>;
 }
 
 export function Viewer({query,initial,frames,close}:{query:string;initial:string;frames:Frame[];close:()=>void}) {

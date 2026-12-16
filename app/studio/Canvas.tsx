@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AliasAvatar } from '../components/AliasAvatar';
-import { arrange, links, muted, route, type Person, type Task } from './model';
+import { arrange, links, muted, router, type Person, type Task } from './model';
 import type { Activity, Snapshot } from './source';
 import { when } from './timeline';
 import s from './studio.module.css';
@@ -44,9 +44,11 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     return () => clearInterval(timer);
   }, []);
   const [expanded, expand] = useState(false);
-  const { width, height, boxes, positions, outputY } = arrange(people,!expanded,selected || highlights?.values().next().value,outputs);
+  const [zoom, setZoom] = useState(false);
+  const { width, height, boxes, positions } = arrange(people,!expanded,selected || highlights?.values().next().value);
+  const route=router(boxes,height);
   const center = height/2;
-  const nodes = [{ ...hub, x: 86, y: center-80, rail:182 }, ...positions];
+  const nodes = [{ ...hub, x: 86, y: center-80, rail:188 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
   const paths = links(events, tasks, people, hub);
@@ -63,21 +65,22 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     const recent = serviceTime===undefined ? age>=0 && age<12000 : age>-60000 && age<60000;
     const fresh = recent && !muted(start) && !muted(end);
     if (fresh) actions.set(action === '产出' ? a : b, action);
-    const port = { x:162, y:center, rail:182 };
-    const d = route(a===hub.id ? port : start,b===hub.id ? port : end,boxes,height);
+    const d = route(start,end);
     const color = muted(start) || muted(end) ? '#8190a9' : colors[action];
     const size = Math.min(8, 1.6 + Math.sqrt(weight));
     return <g key={event.id} opacity={direct ? 1 : .15} data-flow={action}>
       <title>{start.alias} → {end.alias} · {action} · {weight}</title>
       <path d={d} stroke={color} strokeWidth={size*3} opacity={.17} />
-      <path d={d} stroke={color} strokeWidth={size} opacity={fresh || focus ? 1 : .6} />
+      <path d={d} stroke={color} strokeWidth={size} opacity={fresh || focus ? 1 : .6} markerEnd={`url(#studio-${action})`} />
       {fresh && direct && <g className={s.spark} fill="white"><circle r={4}/><path d="M-6 -7L6 0L-6 7" stroke={color} fill="none" strokeWidth={3}/>
         <animateMotion path={d} dur="1.7s" rotate="auto" repeatCount="indefinite" /></g>}
     </g>;
   });
   return <section className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
     <div className={s.viewport}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{minHeight:height*.58, minWidth:width*.58}} fill="#eef5ff" textAnchor="middle">
+      <svg viewBox={`0 0 ${width} ${height}`} style={zoom ? {minHeight:height*.95,minWidth:width*.95} : undefined} fill="#eef5ff" textAnchor="middle">
+        <defs>{Object.entries(colors).map(([key,color])=><marker key={key} id={`studio-${key}`} orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="12" refY="6">
+          <path d="M0 0L12 6L0 12L3 6Z" fill={color}/></marker>)}</defs>
         {boxes.map(({team,shown,x,y,h}) => <g key={team[0].group} transform={`translate(${x} ${y})`}>
           <rect className={s.glass} width={232} height={h} rx={12} fill="#121f36" fillOpacity={.72} stroke={team.some(p => p.id===focus) ? '#54baff' : '#334765'} />
           <rect x={3} y={10} width={3} height={19} rx={2} fill="#55bdff"/>
@@ -87,9 +90,6 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
           <text x={222} y={27} textAnchor="end" fontSize={19} fill="#62e2cc">{shown.length<team.length ? `+${team.length-shown.length}` : `${team.filter(p=>!muted(p)).length}/${team.length}`}</text>
         </g>)}
         <g fill="none">{flows}</g>
-        {outputs && <foreignObject x={194} y={outputY+6} width={width-214} height={108}>
-          <div className={s.outputs}>{children}</div>
-        </foreignObject>}
         <g transform={`translate(10 ${center-140})`} opacity={!focus || near.has(hub.id) ? 1 : .25}>
           <rect className={actions.get(hub.id)==='合并' ? s.pulse : ''} width={152} height={280} rx={14} fill="#211c17" stroke="#e09c29" />
           {stats.map(([label,value],i) => <g key={label} transform={`translate(${42+i%2*68} ${188+Math.floor(i/2)*55})`}>
@@ -101,7 +101,9 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
         </g>)}
       </svg>
     </div>
+    {outputs && <div className={s.outputs} data-outputs="">{children}</div>}
     <footer>{unavailable ? '协作事件不可用' : paths.length ? `${flows.filter(Boolean).length}/${paths.length} 条协作路径` : '暂无可匹配的协作事件'}
+      <button aria-pressed={zoom} onClick={e=>{e.stopPropagation();setZoom(!zoom);}}>{zoom?'恢复总览':'放大拓扑'}</button>
       {boxes.some(b=>b.team.length>6) && <button aria-expanded={expanded} onClick={e=>{e.stopPropagation();expand(!expanded);}}>
         {expanded ? '收起大组' : `总览 ${positions.length}/${people.length} · 展开大组`}</button>}</footer>
   </section>;
