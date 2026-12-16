@@ -1,11 +1,10 @@
 import { test, expect } from 'bun:test';
 import { canDelete, countdown, deleteConfirmation, deleteFailure, remaining } from '../app/providers/subscriptions';
 
-test('delete confirmation identifies the account and explains explicit re-registration', () => {
-  const zh = deleteConfirmation('Grok · lab***', true);
-  expect(zh).toContain('Grok · lab***');
-  expect(zh).toMatch(/心跳或重启不会自动恢复.*重新登录.*手动重新同步/);
-  expect(deleteConfirmation('Grok', false)).toMatch(/heartbeats and restarts won't restore.*sign in again.*manually resync/);
+test('delete confirmation identifies the account without promising re-registration', () => {
+  const target = 'Grok · lab***';
+  expect(deleteConfirmation(target, true)).toBe(`删除「${target}」的登记记录？节点心跳或重启不会自动恢复记录。`);
+  expect(deleteConfirmation(target, false)).toBe(`Delete the record for ${target}? Node heartbeats and restarts won't restore it.`);
 });
 
 test('delete treats a stripped 404 and a Hub not-found code alike without leaking codes', async () => {

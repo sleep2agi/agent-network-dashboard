@@ -1,7 +1,7 @@
 export function deleteConfirmation(target: string, zh: boolean) {
   return zh
-    ? `删除「${target}」的登记记录？节点心跳或重启不会自动恢复记录。只有重新登录该账号或手动重新同步时，才会再次登记。`
-    : `Delete the record for ${target}? Node heartbeats and restarts won't restore it. The account will only be registered again when you sign in again or manually resync it.`;
+    ? `删除「${target}」的登记记录？节点心跳或重启不会自动恢复记录。`
+    : `Delete the record for ${target}? Node heartbeats and restarts won't restore it.`;
 }
 
 export async function deleteFailure(response: Response, zh: boolean) {
