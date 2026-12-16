@@ -7,11 +7,11 @@ import s from './studio.module.css';
 const colors: Record<string,string> = { 派工: '#449cff', 回执: '#24e4a9', 产出: '#bb8aff', 合并: '#ffba42' };
 const states: Record<string,string> = { idle: '空闲', working: '工作中', busy: '忙碌', offline: '离线', error: '故障' };
 
-function Employee({ p, main, action, active, choose }: { p: Person; main: boolean; action?: string; active: boolean; choose: () => void }) {
+function Employee({ p, main, action, active, choose }: { p: Person & {badge?:string}; main: boolean; action?: string; active: boolean; choose: () => void }) {
   const id = useId();
   const r = 31, arc = 0.75 * 2 * Math.PI * r;
   const name = Array.from(p.alias);
-  const initials = name.slice(-2).join('');
+  const initials = p.badge || name.slice(-2).join('');
   const lines=nameLines(p.alias);
   const tone = muted(p) ? '#8290a6' : main ? colors.合并 : action === '回执' || p.pct === 100 ? colors.回执 :
     /联调|integrat/.test(p.state) ? colors.产出 : colors.派工;
@@ -20,7 +20,7 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
     className={s.employee} onClick={e => { e.stopPropagation(); choose(); }}
     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } }}>
     <title>{p.alias} · {status}</title>
-    <rect x={-54} y={-35} width={108} height={lines.length===2 ? 126 : 108} rx={10} fill="transparent" />
+    <rect x={-54} y={-35} width={108} height={108+18*(lines.length-1)} rx={10} fill="transparent" />
     <defs><linearGradient id={id} x2="100%" y2="100%"><stop stopColor={tone}/><stop offset="1" stopColor="#bceaff"/></linearGradient></defs>
     <g transform="rotate(135)" fill="none" strokeWidth={2.5} strokeLinecap="round">
       <circle r={r} stroke={tone} opacity={.38} strokeDasharray={`${arc} ${arc}`} />

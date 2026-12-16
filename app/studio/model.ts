@@ -29,9 +29,26 @@ export const muted = (p: Person) => /offline|error|fault|failed|replaced|stopped
 
 export function nameLines(alias:string) {
   const chars=Array.from(alias);
-  if(chars.length<=6) return [alias];
-  const split=Math.min(6,Math.ceil(chars.length/2));
-  return [chars.slice(0,split).join(''),chars.length>12 ? '…'+chars.slice(-5).join('') : chars.slice(split).join('')];
+  const rows=Math.max(1,Math.ceil(chars.length/6));
+  const span=Math.ceil(chars.length/rows);
+  return Array.from({length:rows},(_,i)=>chars.slice(i*span,(i+1)*span).join(''));
+}
+
+export function teamBadges(team:Person[]) {
+  const badges=new Map<string,string>();
+  const used=new Set<string>();
+  const names=team.map(p=>Array.from(p.alias || ''));
+  for(const [i,chars] of names.entries()) {
+    const suffix=chars.slice(-2).join('');
+    const peers=names.filter(n=>n.slice(-2).join('')===suffix);
+    const at=peers.length>1 ? chars.findIndex((c,j)=>peers.every(n=>n===chars || n[j]!==c)) : -1;
+    let badge=at<0 ? suffix : chars.slice(at,at+2).join('');
+    let count=i+1;
+    while(used.has(badge)) badge=String(count++);
+    badges.set(team[i].id,badge);
+    used.add(badge);
+  }
+  return badges;
 }
 
 export function arrange(people: Person[], compact = false, selected = '', reserveOutputs=false) {
@@ -50,10 +67,15 @@ export function arrange(people: Person[], compact = false, selected = '', reserv
     const shown = compact && team.length > 6 ? team.slice(0,4) : team;
     const focus = team.find(p => p.id === selected);
     if (focus && !shown.includes(focus)) shown[shown.length-1] = focus;
-    const stride=shown.some(p=>nameLines(p.alias || '').length>1) ? 130 : 112;
-    const h = 40 + Math.ceil(shown.length / 2) * stride;
+    const rows:number[]=[];
+    let h=40;
+    for(let j=0;j<shown.length;j+=2){
+      rows.push(h+37);
+      const lines=Math.max(...shown.slice(j,j+2).map(p=>nameLines(p.alias || '').length));
+      h+=112+(lines-1)*18;
+    }
     bottom = Math.max(bottom, band + h + 88);
-    return { team, shown, col, band, h, stride, x: 244 + col * 328, y:band + 44 };
+    return { team, shown, col, band, h, rows, badges:teamBadges(team), x: 244 + col * 328, y:band + 44 };
   });
   const outputBand=reserveOutputs && boxes.length>cols ? boxes[cols].band : 0;
   const height = Math.max(360, bottom);
@@ -65,7 +87,7 @@ export function arrange(people: Person[], compact = false, selected = '', reserv
   if(outputBand) for(const box of boxes) if(box.band>outputBand) box.band+=162;
   const positions = boxes.flatMap(box => box.shown.map((p,i) => ({ ...p,
     x: box.x + (i === box.shown.length-1 && i%2===0 ? 116 : 60+i%2*112),
-    y: box.y + 77 + Math.floor(i/2)*box.stride, rail: box.x + (i%2 ? 280 : -48),
+    y: box.y + box.rows[Math.floor(i/2)], badge:box.badges.get(p.id), rail: box.x + (i%2 ? 280 : -48),
   })));
   return { width: 196 + cols * 328 + 40, height:height+(outputBand ? 162 : 0), positions, boxes, outputBand };
 }

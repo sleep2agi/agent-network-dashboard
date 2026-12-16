@@ -1,6 +1,14 @@
 import { test, expect } from 'bun:test';
 import { arrange, links, progress, muted, nameLines, router } from '../app/studio/model';
 
+test('13 字同头尾员工名完整显示，徽章取区别所在的组别',()=>{
+  const names=['生产线零部件一组质量检验员','生产线零部件二组质量检验员','下一排'];
+  const {positions}=arrange(names.map((alias,id)=>({alias,id,group:'QA'})));
+  for(const p of positions) expect(nameLines(p.alias).join('')).toBe(p.alias);
+  expect(positions.slice(0,2).map(p=>p.badge)).toEqual(['一组','二组']);
+  expect(positions[2].y-positions[0].y).toBeGreaterThan(144);
+});
+
 test('同前后缀员工名常显且为第二行预留空间',()=>{
   const names=['生产线质量检验员','生产线装配检验员','生产线零部件质量检员','生产线成品检员'];
   for(const alias of names) expect(nameLines(alias).join('')).toBe(alias);
