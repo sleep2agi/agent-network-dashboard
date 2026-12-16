@@ -337,6 +337,14 @@ const FOCUS_ZOOM_BY_DEPTH = (depth: number) => Math.min(2, FOCUS_ZOOM + 0.35 * (
 const SPIN_RAD_PER_SEC = 0.027;
 const IDLE_BEFORE_SPIN = 3000;
 
+const STATUS_FILTERS = [
+  ['working', '运行中', 'var(--success)'],
+  ['idle', '空闲', 'var(--fg-muted)'],
+  ['blocked', '阻塞', 'var(--warning)'],
+  ['error', '错误', 'var(--danger)'],
+  ['offline', '未上报', 'var(--fg-dim)'],
+] as const;
+
 const KIND_LABEL: Record<LegionNode['kind'], string> = {
   core: '网络',
   group: '部门',
@@ -542,7 +550,7 @@ export default function Legion3DPage() {
   // 净屏：把标题/按钮/图例/提示全隐掉，只留拓扑 —— 截屏、做 PPT 用。
   const [cleanView, setCleanView] = useState(false);
   // 图例即筛选：点「运行中」只看在跑的 Agent，再看部门/人环做背景。
-  const [statusOnly, setStatusOnly] = useState<'working' | 'idle' | 'blocked' | 'error' | 'offline' | null>(null);
+  const [statusOnly, setStatusOnly] = useState<typeof STATUS_FILTERS[number][0] | null>(null);
   const [copyReceipt, setCopyReceipt] = useState<{ id: string } | null>(null);
   const copyRequest = useRef(0);
   const canvasTouch = useRef(false);
@@ -4856,6 +4864,18 @@ export default function Legion3DPage() {
       <div className="pointer-events-none min-w-0 max-w-full sm:max-w-sm">
         <div className="flex min-h-11 items-center gap-2 pr-20 max-[350px]:min-h-7 sm:min-h-0 sm:items-baseline sm:pr-0">
           <h1 className="text-xl font-semibold text-[var(--fg)]">军团 · 3D</h1>
+          {/* 选中节点时手机详情取代底部图例，保留同一套状态筛选。 */}
+          {selectedNode && <select
+            aria-label="全图 Agent 状态筛选"
+            data-testid="legion-3d-focus-filter"
+            className="pointer-events-auto h-11 min-w-0 max-w-28 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-1 text-xs sm:hidden"
+            style={{ color: STATUS_FILTERS.find(([key]) => key === statusOnly)?.[2] ?? 'var(--fg)' }}
+            value={statusOnly ?? ''}
+            onChange={event => setStatusOnly(STATUS_FILTERS.find(([key]) => key === event.target.value)?.[0] ?? null)}
+          >
+            <option value="">全部状态</option>
+            {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label} · {agentsKnown ? statusCounts[key] : '—'}</option>)}
+          </select>}
           <span className="hidden text-[11px] text-[var(--fg-dim)] sm:inline">军团拓扑</span>
         </div>
         <p className={`mt-1 text-xs text-[var(--fg-muted)] max-[350px]:mt-0 max-[350px]:pr-20 ${focus && selectedNode && size.width < 640 && size.height < 480 ? 'sr-only' : ''}`}>
@@ -5262,13 +5282,7 @@ export default function Legion3DPage() {
       <div ref={footerRef} className={`pointer-events-none absolute bottom-4 left-4 max-[380px]:right-4 space-y-1 text-[11px] text-[var(--fg-dim)] ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
         <div className={`flex flex-wrap items-center gap-y-1 max-[380px]:grid max-[380px]:grid-cols-5 max-[380px]:gap-x-1 ${tightHeight ? 'gap-x-2' : 'gap-x-3'}`}>
           {/* 图例即筛选：点一下只看这个状态，再点取消（Esc 也能清）。 */}
-          {([
-            ['working', '运行中', 'var(--success)'],
-            ['idle', '空闲', 'var(--fg-muted)'],
-            ['blocked', '阻塞', 'var(--warning)'],
-            ['error', '错误', 'var(--danger)'],
-            ['offline', '未上报', 'var(--fg-dim)'],
-          ] as const).map(([key, label, color]) => {
+          {STATUS_FILTERS.map(([key, label, color]) => {
             const active = statusOnly === key;
             return (
               /* 触控命中区：外观只有 21px 高（底部图例要紧凑），但手机拇指点不准。
