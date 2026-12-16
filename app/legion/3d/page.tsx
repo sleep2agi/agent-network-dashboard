@@ -1789,11 +1789,11 @@ export default function Legion3DPage() {
         // 而下一帧 introRef 已是 null、入场分支不再运行 ⇒ 画面冻结在 0.62× 低俯角，
         // 而维度标签已经写成 100%（评审 2026-11-11 读码发现，实测路径确实只有慢设备才会走到）。
         if (introRef.current) {
-        const t = Math.min(1, (now - a.t0) / 900);
-        const ease = 1 - Math.pow(1 - t, 3);
+        const t = Math.max(0, Math.min(1, (now - a.t0) / 900));
+        // 先推近核心，再抬升展开部门环；两个方向在终点都平滑减速到零。
+        const ease = 1 - (1 - t) ** 3 * (1 + 2 * t);
         view.zoom = a.from + (a.to - a.from) * ease;
-        // `?intro=fly` 的俯仰段：与缩放同一条缓动曲线，终点精确落在目标视角上（不留偏差）。
-        if (a.pitchFrom !== a.pitchTo) view.pitch = a.pitchFrom + (a.pitchTo - a.pitchFrom) * ease;
+        if (a.pitchFrom !== a.pitchTo) view.pitch = a.pitchFrom + (a.pitchTo - a.pitchFrom) * t * t * (3 - 2 * t);
         // 只读取证（§77）：入场分支到底有没有把 zoom 写进去。
         // 若这里在变、而 __legionProjected.zoom 不变，说明写进去之后又被覆盖了。
         if (canvasRef.current) {
