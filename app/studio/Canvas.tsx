@@ -1,5 +1,5 @@
 import { Children, useEffect, useId, useRef, useState } from 'react';
-import { arrange, links, muted, nameLines, router, type Person, type Task } from './model';
+import { arrange, links, muted, nameLines, organisationRoots, router, type Person, type Task } from './model';
 import type { Activity, Snapshot } from './source';
 import { when } from './timeline';
 import s from './studio.module.css';
@@ -59,9 +59,9 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   const candidate=arrange(people,!expanded,target,outputs.length>0 && !zoom && !expanded);
   const scale=Math.min(size.w/candidate.width,(size.h-34)/candidate.height);
   const { width, height, boxes, positions,outputBand } = candidate.outputBand && scale<.66 ? arrange(people,!expanded,target) : candidate;
-  const route=router(boxes,height,outputBand);
+  const route=router();
   const center = height/2;
-  const nodes = [{ ...hub, x: 86, y: center-80, rail:196 }, ...positions];
+  const nodes = [{ ...hub, x: 86, y: center-80, left:10,right:162,col:-1,band:0 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
   const paths = links(events, tasks, people, hub);
@@ -82,6 +82,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   const ledger = mes?.dev_ledger;
   const stats = mes ? [['提交',ledger?.commits],['合并',ledger?.merges],['节点',nodes.length],['分组',boxes.length]] :
     [['节点',people.length],['分组',boxes.length],['工作中',people.filter(n => n.state==='working').length],['离线/异常',people.filter(muted).length]];
+  const liveBands = new Set<number>();
   const flows = paths.map(({ a,b,action,event,weight }) => {
     const start = points.get(a), end = points.get(b);
     if (!start || !end) return null;
@@ -92,14 +93,24 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     const fresh = recent && !muted(start) && !muted(end);
     if (fresh) actions.set(action === '产出' ? a : b, action);
     const d = route(start,end);
+    if (!d) return null;
+    if (a===hub.id) liveBands.add(end.band);
     const color = muted(start) || muted(end) ? '#8190a9' : colors[action];
-    const size = Math.min(3, 1.15 + Math.sqrt(weight)*.6);
+    const size = Math.min(3.6, 1.9 + Math.sqrt(weight)*.6);
     return <g key={event.id} opacity={direct ? 1 : .15} data-flow={action}>
       <title>{start.alias} → {end.alias} · {action} · {weight}</title>
       <path className={s.beam} d={d} stroke={color} strokeWidth={size*3} opacity={.36} />
       <path d={d} stroke={color} strokeWidth={size} opacity={fresh || focus ? 1 : .6} markerEnd={`url(#studio-${action})`} />
       {fresh && direct && <g className={s.spark} fill="white"><circle r={7} fill={color} opacity={.4}/><circle r={3}/>
         <animateMotion path={d} dur="1.7s" rotate="auto" repeatCount="indefinite" /></g>}
+    </g>;
+  });
+  const trunks = !mes && organisationRoots(boxes,liveBands).map(root=>{
+    const d=route(nodes[0],root);
+    return d && <g key={root.band} data-org-trunk="" stroke="#ffba42" opacity={focus && focus!==hub.id ? .2 : .95}>
+      <title>{hub.alias} · 组织分组：{root.label}</title>
+      <path className={s.beam} d={d} strokeWidth={8} opacity={.36}/>
+      <path d={d} strokeWidth={2.5}/>
     </g>;
   });
   return <section ref={surface} className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
@@ -118,7 +129,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
           <text x={10} y={27} textAnchor="start" fontSize={20} fontWeight={600}>{team[0].label.length>7 ? team[0].label.slice(0,6)+'…' : team[0].label}</text>
           <text x={222} y={27} textAnchor="end" fontSize={19} fill="#62e2cc">{shown.length<team.length ? `+${team.length-shown.length}` : `${team.filter(p=>!muted(p)).length}/${team.length}`}</text>
         </g>)}
-        <g fill="none">{flows}</g>
+        <g fill="none">{trunks}{flows}</g>
         <g transform={`translate(10 ${center-140})`} opacity={!focus || near.has(hub.id) ? 1 : .25}>
           <rect className={actions.get(hub.id)==='合并' ? s.pulse : ''} width={152} height={280} rx={14} fill="#211c17" stroke="#e09c29" />
           {stats.map(([label,value],i) => <g key={label} transform={`translate(${42+i%2*68} ${188+Math.floor(i/2)*55})`}>
@@ -131,7 +142,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
       </svg>
     </div>
     {outputs.length>0 && <div className={`${s.outputs} ${placed?s.embedded:''}`} data-outputs="">{placed || children}</div>}
-    <footer>{unavailable ? '协作事件不可用' : paths.length ? `${flows.filter(Boolean).length}/${paths.length} 条协作路径` : '暂无可匹配的协作事件'}
+    <footer>{unavailable ? '协作事件不可用' : paths.length ? `${flows.filter(Boolean).length}/${paths.length} 条主线 · 点击节点查看关联` : '暂无可匹配的协作事件'}
       <button aria-pressed={zoom} onClick={e=>{e.stopPropagation();setZoom(!zoom);}}>{zoom?'恢复总览':'放大拓扑'}</button>
       {boxes.some(b=>b.team.length>6) && <button aria-expanded={expanded} onClick={e=>{e.stopPropagation();expand(!expanded);}}>
         {expanded ? '收起大组' : `总览 ${positions.length}/${people.length} · 展开大组`}</button>}</footer>
