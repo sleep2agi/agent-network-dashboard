@@ -508,6 +508,7 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
   // 手机可以省略成员姓名，但画布上的头像仍需留出点选空间。
   const anchors = [...requests.filter(r => r.required || r.body.kind === 'person'), ...focusNodes];
   const sorted = [...requests].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
+  const deferred: LabelRequest[] = [];
   for (const req of sorted) {
     const gap = 4;
     const candidates: { x: number; y: number; far: boolean }[] = [];
@@ -554,7 +555,10 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
         }
       }
     }
-    if (!chosen && !req.required) continue;
+    if (!chosen && !req.required) {
+      if (size.width < 640 && focusNodes.length && deferred.length < 12 && req.body.kind === 'agent') deferred.push(req);
+      continue;
+    }
     // 聚焦避让是额外约束；空间不足时优先保证部门全名和头像可点。
     if (!chosen && focusNodes.length) return layoutOrgLabels(requests, size, margin, toolbar);
     const c = chosen ?? candidates[0];
@@ -562,6 +566,29 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
       ...req, x: Math.max(margin, Math.min(size.width - margin - req.w, c.x)), y: Math.max(margin, Math.min(size.height - margin - req.h, c.y)),
       anchorX: req.x, anchorY: req.y, leader: !chosen || c.far, forced: !chosen,
     });
+  }
+  // Only fill free space after all nearby labels have had their turn. Limit extra leaders on phones.
+  let added = 0;
+  for (const req of deferred) {
+    if (added >= 2) break;
+    const { w, h } = req;
+    let best = 80 ** 2;
+    let slot: { x: number; y: number } | undefined;
+    for (let y = Math.max(margin, req.y - h / 2 - 72); y <= Math.min(size.height - margin - h, req.y - h / 2 + 72); y += 8) {
+      for (let x = Math.max(margin, req.x - w / 2 - 72); x <= Math.min(size.width - margin - w, req.x - w / 2 + 72); x += 8) {
+        const distance = (x + w / 2 - req.x) ** 2 + (y + h / 2 - req.y) ** 2;
+        if (distance >= best) continue;
+        const rect = { x, y, w, h };
+        if ((toolbar && rectsOverlap(rect, toolbar, 2)) || placed.some(p => rectsOverlap(rect, p, 2))) continue;
+        if (anchors.some(a => rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)))) continue;
+        best = distance;
+        slot = { x, y };
+      }
+    }
+    if (slot) {
+      placed.push({ ...req, ...slot, anchorX: req.x, anchorY: req.y, leader: true, forced: false });
+      added++;
+    }
   }
   return placed;
 }
