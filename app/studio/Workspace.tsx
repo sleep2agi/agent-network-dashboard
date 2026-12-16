@@ -77,14 +77,16 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const badges=mes ? [] : items.filter(i=>i!==document && (i.action || /release|publish|pull_request|^pr\./i.test(i.type || '')))
     .sort((a,b)=>Number(!!b.summary)-Number(!!a.summary)).slice(0,document ? 1 : 2);
   const status = warning || unavailable || pages.error || current.error ? '同步异常' : connection;
+  const outputEvents=[...(document?[document.e]:[]),...badges.map(i=>i.e),...previews.map(f=>
+    items.find(i=>(i.screen || i.path)===f.screen && i.commit===f.commit)?.e)];
   return <>
     <Canvas people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select} highlights={highlights}
-      events={feed} tasks={taskList} unavailable={unavailable} outputs={!!document || !!frames.length || !!badges.length} serviceTime={mes ? serviceTime : undefined}>
+      events={feed} tasks={taskList} unavailable={unavailable} outputs={outputEvents} serviceTime={mes ? serviceTime : undefined}>
       {document && <div className={`${s.document} ${s.window}`} title={document.title}><span>交付文档 · {document.path}</span>
         {document.summary && <b>{document.summary}</b>}<span>{document.direction}</span></div>}
       {badges.map(i=><div className={s.document} key={i.e.id} title={i.title}><span>{time(when(i.e))} · {i.action || i.type}</span>
         <b>{i.title}</b><span>{i.direction}</span></div>)}
-      {previews.length>0 && <Screens frames={previews} query={query} show={show}/>}
+      {previews.map(f=><Screens key={f.screen} frames={[f]} query={query} show={show}/>)}
     </Canvas>
     <section className={s.board} aria-label="项目管理看板">
       <div className={s.tabs}><h2>项目管理看板</h2>{filters.map((label,i)=><button key={label} aria-pressed={filter===i}

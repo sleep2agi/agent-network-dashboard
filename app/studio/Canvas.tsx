@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import { arrange, links, muted, router, type Person, type Task } from './model';
+import { Children, useEffect, useId, useRef, useState } from 'react';
+import { arrange, links, muted, nameLines, router, type Person, type Task } from './model';
 import type { Activity, Snapshot } from './source';
 import { when } from './timeline';
 import s from './studio.module.css';
@@ -12,6 +12,7 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
   const r = 31, arc = 0.75 * 2 * Math.PI * r;
   const name = Array.from(p.alias);
   const initials = name.slice(-2).join('');
+  const lines=nameLines(p.alias);
   const tone = muted(p) ? '#8290a6' : main ? colors.合并 : action === '回执' || p.pct === 100 ? colors.回执 :
     /联调|integrat/.test(p.state) ? colors.产出 : colors.派工;
   const status = !muted(p) && action === '回执' ? '工作中' : states[p.state] || p.state;
@@ -19,7 +20,7 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
     className={s.employee} onClick={e => { e.stopPropagation(); choose(); }}
     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } }}>
     <title>{p.alias} · {status}</title>
-    <rect x={-54} y={-35} width={108} height={108} rx={10} fill="transparent" />
+    <rect x={-54} y={-35} width={108} height={lines.length===2 ? 126 : 108} rx={10} fill="transparent" />
     <defs><linearGradient id={id} x2="100%" y2="100%"><stop stopColor={tone}/><stop offset="1" stopColor="#bceaff"/></linearGradient></defs>
     <g transform="rotate(135)" fill="none" strokeWidth={2.5} strokeLinecap="round">
       <circle r={r} stroke={tone} opacity={.38} strokeDasharray={`${arc} ${arc}`} />
@@ -29,8 +30,8 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
     <text y={6} fontSize={17} fontWeight={700}>{initials}</text>
     <rect x={-19} y={24} width={38} height={13} rx={6.5} stroke={tone} fill="#08101f" />
     <text y={33.5} fill={tone} fontWeight={700} fontSize={8.5}>{p.pct === null ? '—' : `${p.pct}%`}</text>
-    <text y={53} fontWeight={600} fontSize={16}>{name.length > 6 ? name.slice(0,3).join('')+'…'+initials : p.alias}</text>
-    <text y={70} fill={tone} fontSize={14}>{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
+    {lines.map((line,i)=><text key={i} y={53+i*17} fontWeight={600} fontSize={16}>{line}</text>)}
+    <text y={53+17*lines.length} fill={tone} fontSize={14}>{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
     {action === '产出' && <g><rect x={16} y={-35} width={35} height={15} rx={6} fill="#513d92"/><text x={33} y={-23} fontSize={12}>产出</text></g>}
   </g>;
 }
@@ -38,7 +39,7 @@ function Employee({ p, main, action, active, choose }: { p: Person; main: boolea
 export function Canvas({ people, hub, mes, selected, select, events, tasks, unavailable, children, outputs, serviceTime, highlights }: {
   highlights:Set<string>|null;
   people: Person[]; hub: Person; mes: Snapshot | null; selected: string; select: (id: string) => void;
-  events: Activity[]; tasks: Task[]; outputs:boolean; unavailable: boolean; children: React.ReactNode; serviceTime?:number;
+  events: Activity[]; tasks: Task[]; outputs:(Activity|undefined)[]; unavailable: boolean; children: React.ReactNode; serviceTime?:number;
 }) {
   const [now, tick] = useState(0);
   useEffect(() => {
@@ -47,13 +48,36 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   }, []);
   const [expanded, expand] = useState(false);
   const [zoom, setZoom] = useState(false);
-  const { width, height, boxes, positions } = arrange(people,!expanded,selected || highlights?.values().next().value);
-  const route=router(boxes,height);
+  const surface=useRef<HTMLElement>(null);
+  const [size,resize]=useState({w:0,h:0});
+  useEffect(()=>{
+    const observer=new ResizeObserver(([entry])=>resize({w:entry.contentRect.width,h:entry.contentRect.height}));
+    if(surface.current) observer.observe(surface.current);
+    return ()=>observer.disconnect();
+  },[]);
+  const target=selected || highlights?.values().next().value;
+  const candidate=arrange(people,!expanded,target,outputs.length>0 && !zoom && !expanded);
+  const scale=Math.min(size.w/candidate.width,(size.h-34)/candidate.height);
+  const { width, height, boxes, positions,outputBand } = candidate.outputBand && scale<.66 ? arrange(people,!expanded,target) : candidate;
+  const route=router(boxes,height,outputBand);
   const center = height/2;
   const nodes = [{ ...hub, x: 86, y: center-80, rail:196 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
   const paths = links(events, tasks, people, hub);
+  // Assign confirmed transfers first, nearest the receiving team's column.
+  const free=boxes.filter(box=>!box.band);
+  const slots=outputs.map((event,index)=>({index,edge:paths.find(path=>event && path.event.id===event.id)}));
+  const cards=Children.toArray(children);
+  const placed=outputBand ? slots.sort((a,b)=>Number(!!b.edge)-Number(!!a.edge)).map(({index,edge})=>{
+    const dest=edge && points.get(edge.b);
+    const x=dest?.x ?? width;
+    free.sort((a,b)=>Math.abs(a.x+116-x)-Math.abs(b.x+116-x));
+    const box=free.shift()!;
+    const left=size.w/2+(box.x+116-width/2)*scale;
+    const top=(size.h-34)/2+(outputBand+106-height/2)*scale;
+    return <div key={index} style={{left,top}} data-linked={!!dest}>{cards[index]}</div>;
+  }) : null;
   const near = new Set([focus]), actions = new Map<string,string>();
   const ledger = mes?.dev_ledger;
   const stats = mes ? [['提交',ledger?.commits],['合并',ledger?.merges],['节点',nodes.length],['分组',boxes.length]] :
@@ -78,7 +102,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
         <animateMotion path={d} dur="1.7s" rotate="auto" repeatCount="indefinite" /></g>}
     </g>;
   });
-  return <section className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
+  return <section ref={surface} className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
     <div className={s.viewport}>
       <svg viewBox={`0 0 ${width} ${height}`} style={zoom ? {minHeight:height*.95,minWidth:width*.95} : undefined} fill="#eef5ff" textAnchor="middle">
         <defs>
@@ -106,7 +130,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
         </g>)}
       </svg>
     </div>
-    {outputs && <div className={s.outputs} data-outputs="">{children}</div>}
+    {outputs.length>0 && <div className={`${s.outputs} ${placed?s.embedded:''}`} data-outputs="">{placed || children}</div>}
     <footer>{unavailable ? '协作事件不可用' : paths.length ? `${flows.filter(Boolean).length}/${paths.length} 条协作路径` : '暂无可匹配的协作事件'}
       <button aria-pressed={zoom} onClick={e=>{e.stopPropagation();setZoom(!zoom);}}>{zoom?'恢复总览':'放大拓扑'}</button>
       {boxes.some(b=>b.team.length>6) && <button aria-expanded={expanded} onClick={e=>{e.stopPropagation();expand(!expanded);}}>

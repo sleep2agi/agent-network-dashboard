@@ -1,5 +1,12 @@
 import { test, expect } from 'bun:test';
-import { arrange, links, progress, muted, router } from '../app/studio/model';
+import { arrange, links, progress, muted, nameLines, router } from '../app/studio/model';
+
+test('同前后缀员工名常显且为第二行预留空间',()=>{
+  const names=['生产线质量检验员','生产线装配检验员','生产线零部件质量检员','生产线成品检员'];
+  for(const alias of names) expect(nameLines(alias).join('')).toBe(alias);
+  const {positions}=arrange(names.map(alias=>({alias,group:'QA'})));
+  expect(positions[2].y-positions[0].y).toBeGreaterThan(125);
+});
 
 test('跨组与组内协作曲线保持在画布内，避开头像、名称、徽章及标题', () => {
   const staff = [6,3,2,2,2,2,2,1].flatMap((n,group)=>Array.from({length:n},()=>({group})));

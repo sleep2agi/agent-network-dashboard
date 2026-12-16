@@ -27,7 +27,14 @@ export function progress(cards: Card[]) {
 export type Person = { id: string; alias: string; state: string; group: string; label: string; pct: number | null };
 export const muted = (p: Person) => /offline|error|fault|failed|replaced|stopped|离线|故障|换人/i.test(p.state);
 
-export function arrange(people: Person[], compact = false, selected = '') {
+export function nameLines(alias:string) {
+  const chars=Array.from(alias);
+  if(chars.length<=6) return [alias];
+  const split=Math.min(6,Math.ceil(chars.length/2));
+  return [chars.slice(0,split).join(''),chars.length>12 ? '…'+chars.slice(-5).join('') : chars.slice(split).join('')];
+}
+
+export function arrange(people: Person[], compact = false, selected = '', reserveOutputs=false) {
   const groups = new Map<string, Person[]>();
   for (const p of people) {
     if (!groups.has(p.group)) groups.set(p.group, []);
@@ -43,25 +50,29 @@ export function arrange(people: Person[], compact = false, selected = '') {
     const shown = compact && team.length > 6 ? team.slice(0,4) : team;
     const focus = team.find(p => p.id === selected);
     if (focus && !shown.includes(focus)) shown[shown.length-1] = focus;
-    const h = 40 + Math.ceil(shown.length / 2) * 112;
+    const stride=shown.some(p=>nameLines(p.alias || '').length>1) ? 130 : 112;
+    const h = 40 + Math.ceil(shown.length / 2) * stride;
     bottom = Math.max(bottom, band + h + 88);
-    return { team, shown, col, band, h, x: 244 + col * 328, y:band + 44 };
+    return { team, shown, col, band, h, stride, x: 244 + col * 328, y:band + 44 };
   });
+  const outputBand=reserveOutputs && boxes.length>cols ? boxes[cols].band : 0;
   const height = Math.max(360, bottom);
   for (const box of boxes) {
     const next = boxes.find(b => b.band > box.band)?.band ?? height;
     box.y = (box.band + next - box.h)/2 + [0,-1,1,-.6][box.col] * Math.min(56,(next-box.band-box.h-88)*.34);
+    if(outputBand && box.band) box.y+=162;
   }
+  if(outputBand) for(const box of boxes) if(box.band>outputBand) box.band+=162;
   const positions = boxes.flatMap(box => box.shown.map((p,i) => ({ ...p,
     x: box.x + (i === box.shown.length-1 && i%2===0 ? 116 : 60+i%2*112),
-    y: box.y + 77 + Math.floor(i/2)*112, rail: box.x + (i%2 ? 280 : -48),
+    y: box.y + 77 + Math.floor(i/2)*box.stride, rail: box.x + (i%2 ? 280 : -48),
   })));
-  return { width: 196 + cols * 328 + 40, height, positions, boxes };
+  return { width: 196 + cols * 328 + 40, height:height+(outputBand ? 162 : 0), positions, boxes, outputBand };
 }
 
 type Port = { x: number; y: number; rail: number };
 // Output cards occupy a separate layout row outside the entire routing surface.
-export function router(boxes: ReturnType<typeof arrange>['boxes'], height:number) {
+export function router(boxes: ReturnType<typeof arrange>['boxes'], height:number, outputBand=0) {
   const lanes = [...new Set(boxes.map(b=>b.band).filter(Boolean))];
   if (!lanes.length) lanes.push(height-40);
   const usage = new Map<string,number>();
@@ -96,7 +107,8 @@ export function router(boxes: ReturnType<typeof arrange>['boxes'], height:number
     // A single sweeping cubic when the line of sight between ports is clear.
     // Guard the entire team silhouette, except for the two endpoint rows.
     const span=Math.abs(u-x);
-    if (Math.sign(x-a.x)===sign && Math.sign(u-b.x)===-sign) {
+    const crossesOutputs=outputBand && Math.min(y,v)<outputBand+162 && Math.max(y,v)>outputBand;
+    if (!crossesOutputs && Math.sign(x-a.x)===sign && Math.sign(u-b.x)===-sign) {
       const cx=x+sign*span*.46, dx=u-sign*span*.46;
       const clear=boxes.every(box=>{
         if (box.x>Math.max(x,u) || box.x+232<Math.min(x,u)) return true;
