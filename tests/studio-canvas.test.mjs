@@ -1,5 +1,15 @@
 import { test, expect } from 'bun:test';
-import { arrange, links, progress, muted, nameLines, router } from '../app/studio/model';
+import { arrange, links, progress, muted, nameLines, organisationRoots, router } from '../app/studio/model';
+
+test('组织枢纽按实际分组分流，已有协作线的层不重复出线',()=>{
+  const {boxes,height}=arrange(Array.from({length:8},(_,group)=>({group,label:`组${group}`})));
+  const roots=organisationRoots(boxes,new Set());
+  expect(roots.map(r=>r.label)).toEqual(['组0','组4']);
+  const route=router(),hub={col:-1,right:162,y:height/2-80};
+  expect(roots.every(r=>route(hub,r))).toBe(true);
+  expect(organisationRoots(boxes,new Set([roots[0].band]))).toEqual([roots[1]]);
+  expect(organisationRoots([],new Set())).toEqual([]);
+});
 
 test('13 字同头尾员工名完整显示，徽章取区别所在的组别',()=>{
   const names=['生产线零部件一组质量检验员','生产线零部件二组质量检验员','下一排'];
@@ -16,17 +26,28 @@ test('同前后缀员工名常显且为第二行预留空间',()=>{
   expect(positions[2].y-positions[0].y).toBeGreaterThan(125);
 });
 
-test('跨组与组内协作曲线保持在画布内，避开头像、名称、徽章及标题', () => {
+test('同列间距内拒绝交叉主线，下一列独立排线',()=>{
+  const route=router();
+  const port=(col,y)=>({col,y,band:0,left:col*390,right:col*390+232});
+  expect(route(port(0,80),port(1,230))).toBeTruthy();
+  expect(route(port(0,230),port(1,80))).toBeNull();
+  expect(route(port(1,230),port(2,80))).toBeTruthy();
+});
+
+test('仅相邻层顺流，单段曲线避开头像、名称、徽章及标题', () => {
   const staff = [6,3,2,2,2,2,2,1].flatMap((n,group)=>Array.from({length:n},()=>({group})));
   const {positions,boxes,height,width}=arrange(staff);
-  const route=router(boxes,height);
-  const nodes=[{x:86,y:height/2-80,rail:196},...positions];
-  for (const [a,b] of [[0,20],[1,19],[2,18],[3,17],[4,16],[5,15],[6,14],[7,13],[8,12],[9,11],[10,12],[11,10]]) {
+  const route=router();
+  const nodes=[{x:86,y:height/2-80,right:162,col:-1},...positions];
+  for(const [a,b] of [[0,20],[1,19],[7,1],[2,3],[12,14]]) expect(route(nodes[a],nodes[b])).toBeNull();
+  for (const [a,b] of [[0,1],[0,14],[3,7],[9,10],[11,12],[14,16],[17,18],[19,20]]) {
     const d=route(nodes[a],nodes[b]);
-    expect(d).toMatch(/^M[^A-Z]+( C[^A-Z]+)+$/);
+    expect(d).toMatch(/^M[^A-Z]+ C[^A-Z]+$/);
     const [start,...parts]=d.slice(1).split(' C').map(part=>part.split(/[ ,]/).map(Number));
     let [x,y]=start;
     for (const [cx,cy,dx,dy,u,v] of parts) {
+      expect(x).toBeLessThan(u);
+      expect([cx,cy,dx,dy]).toEqual([(x+u)/2,y,(x+u)/2,v]);
       for(let i=0;i<=100;i++) {
         const t=i/100,s=1-t;
         const px=s**3*x+3*s*s*t*cx+3*s*t*t*dx+t**3*u;
