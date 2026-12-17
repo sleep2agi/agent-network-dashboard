@@ -1147,6 +1147,8 @@ export default function Legion3DPage() {
     () => (selected ? layout.nodes.find(n => n.id === selected) ?? null : null),
     [layout.nodes, selected],
   );
+  const agentStatus = selectedNode?.kind === 'agent' ? statusByAlias.get(selectedNode.label) : undefined;
+  const statusStyle = STATUS_FILTERS.find(([key]) => key === agentStatus);
 
   /** 选中节点的「血脉」：向上到圆心、向下到子孙，与 2D 页高亮口径一致。 */
   const related = useMemo(() => {
@@ -5524,7 +5526,7 @@ export default function Legion3DPage() {
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 max-sm:flex-1">
               <div className="flex items-start gap-2 max-sm:min-h-9 max-sm:pr-28 max-sm:pt-1">
-                <p className="min-w-0 flex-1 border-l-2 border-[var(--accent)] pl-2 [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-[var(--fg)]">{selectedNode.label}</p>
+                <p className="min-w-0 flex-1 border-l-2 border-[var(--accent)] pl-2 [overflow-wrap:anywhere] text-sm font-semibold leading-5 text-[var(--fg)]" style={{ borderColor: statusStyle?.[2] }}>{selectedNode.label}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -5567,8 +5569,9 @@ export default function Legion3DPage() {
                 <p className="mt-1 text-[11px] text-[var(--fg-muted)]">名下 {selectedNode.agentCount} 个 Agent</p>
               )}
               {selectedNode.kind === 'agent' && (
-                <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                  {statusByAlias.get(selectedNode.label) ?? '未上报状态'}
+                <p className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)] [overflow-wrap:anywhere]">
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: statusStyle?.[2] ?? 'var(--fg-dim)' }} />
+                  {agentStatus === 'offline' ? '离线' : statusStyle?.[1] ?? (agentStatus || '未上报状态')}
                 </p>
               )}
               {selectedNode.kind === 'core' && (
