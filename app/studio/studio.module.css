@@ -184,6 +184,8 @@
   .progress small { padding:3px 1px; text-align:center; white-space:normal; }
 }
 /* The shell is a sibling of the route. Never overwrite the user's saved theme. */
+body:has(.studio[data-mes-live=true]) :global(.anet-health-banner):has(a[href="/tasks?status=failed"]) { display:none; }
+
 body:has(.studio) [data-sidebar-mode] {
   color-scheme:dark;
   --bg:#0d111a; --bg-secondary:#141e30; --bg-elevated:#1b2b42; --border:#2b3a51;

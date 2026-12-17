@@ -106,7 +106,7 @@ function Studio({ network }: { network: string }) {
 
   const issue = tree.error || status.error || cards.error || (id && people.error);
   const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
-  return <div className={s.studio}>
+  return <div className={s.studio} data-mes-live={live}>
     <header>
       <DepartmentPicker choices={choices} id={id} select={switchTo} />
       <h1 className="sr-only">协同作战台</h1>

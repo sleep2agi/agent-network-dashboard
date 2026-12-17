@@ -1,5 +1,11 @@
 import type { Activity, Snapshot } from './source';
 
+type Clock = { ts?:string; display?:string };
+export type MesNow = Clock & { ok?:boolean; data?:Clock };
+export function mesDisplay(payload?:MesNow) {
+  return payload?.data?.display ?? payload?.display ?? '';
+}
+
 export type Screen = { screen:string; revisions:{commit:string; ts:string}[] };
 export type Frame = { screen:string; commit:string; at:number; display:string };
 export function previewFrame(frame:Frame, items: {screen?:string; path?:string; commit?:string; summary?:string; direction?:string}[]) {

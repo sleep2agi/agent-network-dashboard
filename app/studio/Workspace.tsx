@@ -4,7 +4,7 @@ import { Canvas } from './Canvas';
 import { Inspector, Screens, Viewer } from './Panels';
 import { endpoints, links, muted, progress, type Card, type Person, type Task } from './model';
 import { read, type Activity, type Snapshot } from './source';
-import { latestFrames, previewFrame, pulse, stamp, when, type Screen } from './timeline';
+import { latestFrames, mesDisplay, previewFrame, pulse, stamp, when, type MesNow, type Screen } from './timeline';
 import s from './studio.module.css';
 
 const filters = ['全部','P0 核心','进行中','已验收'];
@@ -27,8 +27,8 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const events = useSWR<{events:Activity[]; unavailable?:boolean}>(mes ? null : `/api/hub/task-events${query}&limit=100`,read,{refreshInterval:5000});
   const tasks = useSWR<{tasks:Task[]}>(mes ? null : `/api/hub/tasks${query}&limit=100`,read,{refreshInterval:10000});
   const pages = useSWR<{screens:Screen[]}>(mes ? `/api/studio/mes/pages${query}` : null,read,{refreshInterval:15000});
-  const current = useSWR<{display:string}>(mes ? `/api/studio/mes/now${query}` : null,read,{refreshInterval:5000});
-  const display = current.error ? '' : current.data?.display ?? '';
+  const current = useSWR<MesNow>(mes ? `/api/studio/mes/now${query}` : null,read,{refreshInterval:5000});
+  const display = current.error ? '' : mesDisplay(current.data);
   const serviceTime = mes ? stamp(display) : now;
   const frames = latestFrames(pages.error ? [] : pages.data?.screens ?? [],display);
   const nodes = [hub,...people];
