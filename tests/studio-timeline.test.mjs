@@ -1,5 +1,18 @@
 import {test,expect} from 'bun:test';
-import {latestFrames,previewFrame,stamp,pulse,when} from '../app/studio/timeline';
+import {latestFrames,mesDisplay,previewFrame,stamp,pulse,when} from '../app/studio/timeline';
+
+test('MES now 信封与平铺时间均可恢复双屏和当前分钟事件',()=>{
+  const data={ts:'2026-12-17T03:15:26',display:'2026-12-17 03:15'};
+  const screens=['A','B'].map(screen=>({screen,revisions:[{ts:'2026-12-17T03:14:59',commit:'a'.repeat(40)}]}));
+  for(const payload of [{ok:true,data},{display:data.display},{data,display:'2026-12-17 02:00'}]) {
+    const display=mesDisplay(payload);
+    expect(display).toBe(data.display);
+    expect(latestFrames(screens,display)).toHaveLength(2);
+    expect(when({ts:data.ts})).toBeLessThan(stamp(display)+60000);
+  }
+  expect(mesDisplay()).toBe('');
+  expect(latestFrames(screens,mesDisplay({data:{}}))).toHaveLength(0);
+});
 
 test('同屏 20 秒内更新，缺 SHA 的旧事件不能给新屏附上摘要或交接人',()=>{
   const old={ts:'2026-01-01 12:00:00',commit:'b'.repeat(40)};
