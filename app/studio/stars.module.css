@@ -1,0 +1,21 @@
+.map { position:relative; color:#e2efff; background:radial-gradient(ellipse at 50% 56%,#112e61,#071739 55%,#030b20 90%); color-scheme:dark; }
+.map svg { width:100%; display:block; }
+.map header,.map header div { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.map header { position:absolute; inset:3% 3% auto; justify-content:flex-end; font-size:14px; }
+.map strong { margin-right:auto; font-size:18px; }
+.map button,.map input,.map header div { color:inherit; border-radius:24px; background:#071935; border:1px solid #30527e; }
+.map input { width:170px; padding:9px 16px; }
+.map button { border:none; padding:8px 15px; cursor:pointer; }
+.map button[aria-pressed=true] { background:#214e89; color:white; }
+.map output { min-width:110px; text-align:right; color:#a6d5ff; }
+.badge { filter:drop-shadow(0 0 26px #376fee80); }
+.star { transition:opacity 150ms; }
+.flow g { offset-distance:55%; filter:drop-shadow(0 0 6px #53dcff); animation:travel 2s linear forwards; }
+@keyframes travel { from { offset-distance:0%; } to { offset-distance:100%; } }
+@media(prefers-reduced-motion:reduce) { .flow g { animation:none; } .star { transition:none; } }
+@media(max-width:900px) {
+  .map header { position:static; padding:10px; justify-content:space-between; }
+  .map button,.map input { min-height:44px; padding-inline:10px; }
+  .map output { min-width:0; }
+  .map svg { width:100%; }
+}
