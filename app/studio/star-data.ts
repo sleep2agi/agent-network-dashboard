@@ -33,6 +33,22 @@ export function roster(networkId:string, tree:Tree, pages:Directory[], sessions:
     member.alias=session.alias || member.alias;
     member.status=session.status;
   }
+  // Count occupied first-level branches only after deduplication and network isolation.
+  const children=new Map<string,Set<string>>();
+  const branch=(n:Member)=>Array.from(paths.get(n.group)?.ids ?? []).at(-2);
+  for (const n of nodes.values()) {
+    const child=branch(n);
+    if (!child || !n.team) continue;
+    const occupied=children.get(n.team.id) ?? new Set<string>();
+    occupied.add(child);
+    children.set(n.team.id,occupied);
+  }
+  for (const n of nodes.values()) {
+    const root=n.team;
+    if (!root || (children.get(root.id)?.size ?? 0)<2) continue;
+    const child=departments.get(branch(n) ?? '');
+    n.team={id:child?.id ?? root.id,name:child?.name ?? `${root.name}直属`,parent:root.name,parentId:root.id};
+  }
   return [...nodes.values()].sort((a,b)=>(a.path||'').localeCompare(b.path||'','zh') ||
     (b.grade||'').localeCompare(a.grade||'') || a.id.localeCompare(b.id));
 }
