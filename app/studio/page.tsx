@@ -6,6 +6,8 @@ import { useNetworkId } from '../lib/network-context';
 import { directory, matchesPath, options, read, scopedNodes, studioScope, type Snapshot, type Status, type Tree } from './source';
 import s from './studio.module.css';
 import { Workspace } from './Workspace';
+import { roster } from './star-data';
+import type { StarView } from './StarCanvas';
 import { delivery, muted, progress, type Person } from './model';
 
 export default function StudioPage() {
@@ -39,6 +41,9 @@ function DepartmentPicker({ choices, id, select }: { choices: ReturnType<typeof 
 }
 
 function Studio({ network }: { network: string }) {
+  const [classic,setClassic]=useState(false);
+  const [drill,enter]=useState('');
+  const [view,save]=useState<StarView>();
   const [selected, select] = useState('');
   const [previous, remember] = useState('');
   const [search, setSearch] = useState('');
@@ -48,11 +53,28 @@ function Studio({ network }: { network: string }) {
   const choices = options(tree.data?.departments ?? []);
   const { choice, id, mesId, requested } = studioScope(choices,selected);
   function switchTo(next:string) {
+    enter('');
     if (next===mesId && !requested) remember(id);
     setSearch('');
     setStage('');
     select(next);
   }
+  function openTeam(key:string, snapshot:StarView) {
+    save(snapshot);
+    history.pushState({studioNetwork:network,studioTeam:key},'',location.href);
+    switchTo(key.startsWith('team:')?key.slice(5):'');
+    enter(key);
+  }
+  useEffect(()=>{
+    function back(e:PopStateEvent) {
+      const key=e.state?.studioNetwork===network ? e.state.studioTeam : '';
+      enter(key || '');
+      select(key?.startsWith('team:')?key.slice(5):'');
+      setSearch(''); setStage('');
+    }
+    window.addEventListener('popstate',back);
+    return ()=>window.removeEventListener('popstate',back);
+  },[network]);
   const status = useSWR<Status>(`/api/hub/status${query}`, read, { refreshInterval: 10000 });
   const people = useSWR(`/api/hub/people${query}`, directory, { refreshInterval: 30000 });
   const nodes = status.data?.sessions && (!id || people.data) ? scopedNodes(status.data, network, id,
@@ -64,13 +86,18 @@ function Studio({ network }: { network: string }) {
   const filter = id ? `&department_id=${encodeURIComponent(id)}` : '';
   const cards = useSWR(`/api/hub/requirements${query}${filter}&view=summary&limit=200`,
     delivery, { refreshInterval: 30000 });
-  const rows = cards.data ?? [], pct = progress(rows);
+  const panorama=!id && !drill && !classic;
+  const members=(panorama || drill) && !requested && !tree.error && !people.error && !status.error && tree.data && people.data && status.data?.sessions
+    ? roster(network,tree.data,people.data,status.data.sessions) : [];
+  const team=drill && !requested ? members.filter(n=>(n.team?`team:${n.team.id}`:n.team===null?'ungrouped':'unknown')===drill) : null;
+  const rows = team && !id ? (cards.data ?? []).filter(c=>team.some(n=>n.id===c.agent_owner?.id)) : cards.data ?? [], pct = progress(rows);
   const stages = [rows.filter(c => c.column === 'pool').length, rows.filter(c => c.column === 'doing' && progress([c]) !== 100).length,
     rows.filter(c => c.column === 'doing' && progress([c]) === 100).length, rows.filter(c => c.column === 'done').length];
   const departments = tree.data?.departments ?? [];
   const lead = departments.find(d => d.id === id)?.leader_user_id;
   const owner = people.data?.flatMap(page => page.people).find(p => p.user_id === lead);
-  const staff: Person[] = (mes?.nodes ?? nodes ?? []).map(n => {
+  const staff: Person[] = team ? team.map(n=>({id:n.id,alias:n.alias,state:n.status || '未上报',group:n.group,label:n.label,grade:n.grade,
+    pct:progress(rows.filter(c=>c.agent_owner?.id===n.id))})) : (mes?.nodes ?? nodes ?? []).map(n => {
     const node = 'dept' in n ? n : status.data?.sessions.find(v => v.alias === n.alias);
     const dept = 'dept' in n ? n.dept : n.group;
     return { alias: n.alias, id: node?.node_id || n.alias, state: 'state' in n ? n.state : n.status,
@@ -78,11 +105,11 @@ function Studio({ network }: { network: string }) {
       pct: node?.node_id ? progress(rows.filter(c => c.agent_owner?.id === node.node_id)) : null };
   });
   const commander = mes && staff.find(p => p.group === '指挥');
-  const hub = { id: lead || 'overview', alias: owner?.display_name || choice?.path || '全网总览', group: '',
+  const hub = { id: lead || 'overview', alias: owner?.display_name || choice?.path || team?.[0]?.label || '全网总览', group: '',
     state: '组织枢纽', label: '', ...commander, pct };
   const [stream, setStream] = useState('');
   const { mutate:refreshKey } = useSWRConfig();
-  const key = `${query}:${id}:${live}`;
+  const key = `${query}:${id}:${live}:${drill}`;
   const refreshCards = cards.mutate;
   useEffect(() => {
     if (!live) return;
@@ -104,26 +131,32 @@ function Studio({ network }: { network: string }) {
     return () => { events.close(); window.clearTimeout(pending); setStream(''); };
   }, [query, live, mutate, refreshKey, refreshCards]);
 
-  const issue = tree.error || status.error || cards.error || (id && people.error);
+  const issue = tree.error || status.error || cards.error || ((id || panorama || drill) && people.error);
   const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
-  return <div className={s.studio} data-mes-live={live}>
+  return <div className={s.studio} data-mes-live={live} data-panorama={panorama}>
     <header>
       <DepartmentPicker choices={choices} id={id} select={switchTo} />
       <h1 className="sr-only">协同作战台</h1>
-      <input className={s.search} type="search" aria-label="搜索员工、需求或交付引用" placeholder="搜索员工 / 需求 # / PR…"
+      {team && <button onClick={()=>history.state?.studioTeam===drill ? history.back() : switchTo('')}>← 全网总览</button>}
+      {!id && !drill && <div className={s.scope} role="group" aria-label="视图切换">
+        <button aria-pressed={!classic} onClick={()=>setClassic(false)}>全景星图</button>
+        <button aria-pressed={classic} onClick={()=>setClassic(true)}>传统视图</button>
+      </div>}
+      {!panorama && <><input className={s.search} type="search" aria-label="搜索员工、需求或交付引用" placeholder="搜索员工 / 需求 # / PR…"
         value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSearch('');}} />
       <div className={s.scope} role="group" aria-label="需求状态">
         {['','doing','done'].map((value,i)=><button key={value} aria-pressed={value===stage} onClick={()=>setStage(value)}>
           {['全部','进行中','已交付'][i]} {cards.data ? rows.filter(c=>!value || c.column===value).length : '—'}
         </button>)}
-      </div>
+      </div></>}
       <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
-      <span role="status">{mode} · {live ? stream || '连接中' : '自动同步'} · {staff.filter(p=>!muted(p)).length}/{staff.length} 在线</span>
+      <span role="status">{mode} · {live ? stream || '连接中' : '自动同步'} · {panorama ? `${members.filter(n=>n.status && !muted({state:n.status})).length}/${members.length}` : `${staff.filter(p=>!muted(p)).length}/${staff.length}`} 在线</span>
     </header>
     <div className={s.progress}>交付进度 <b>{pct === null ? '—' : `${pct}%`}</b><i><em style={{width:`${pct ?? 0}%`}} /></i>
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
+      expanded={!!team} overview={panorama ? {networkId:network,nodes:members,onTeam:openTeam,initial:view} : undefined}
       search={search} stage={stage} connection={live ? stream || '连接中' : requested ? 'CommHub 轮询' : '自动同步'}
       warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />
   </div>;

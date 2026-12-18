@@ -1,6 +1,6 @@
 type Department = { id: string; name: string; parent_id?: string | null; leader_user_id?: string };
-type Agent = { node_id: string; department_id?: string | null };
-type Directory = {
+export type Agent = { node_id: string; alias?:string; network_id?:string; department_id?: string | null; grade?:string; profile?:{grade?:string} };
+export type Directory = {
   people: { user_id: string; display_name?: string; department?: { id: string }; agents: Agent[] }[];
   agents_without_owner?: Agent[]; has_more?: boolean; next_offset?: number;
 };

@@ -31,12 +31,13 @@ function Employee({ p, main, action, active, choose }: { p: Person & {badge?:str
     <rect x={-19} y={24} width={38} height={13} rx={6.5} stroke={tone} fill="#08101f" />
     <text y={33.5} fill={tone} fontWeight={700} fontSize={8.5}>{p.pct === null ? '—' : `${p.pct}%`}</text>
     {lines.map((line,i)=><text key={i} y={53+i*17} fontWeight={600} fontSize={16}>{line}</text>)}
-    <text y={53+17*lines.length} fill={tone} fontSize={14}>{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
+    <text y={53+17*lines.length} fill={tone} fontSize={14}>{p.grade && `${p.grade} · `}{status?.length>5 ? status.slice(0,4)+'…' : status}</text>
     {action === '产出' && <g><rect x={16} y={-35} width={35} height={15} rx={6} fill="#513d92"/><text x={33} y={-23} fontSize={12}>产出</text></g>}
   </g>;
 }
 
-export function Canvas({ people, hub, mes, selected, select, events, tasks, unavailable, children, outputs, serviceTime, highlights }: {
+export function Canvas({ people, hub, mes, selected, select, events, tasks, unavailable, children, outputs, serviceTime, highlights, initialExpanded=false }: {
+  initialExpanded?:boolean;
   highlights:Set<string>|null;
   people: Person[]; hub: Person; mes: Snapshot | null; selected: string; select: (id: string) => void;
   events: Activity[]; tasks: Task[]; outputs:(Activity|undefined)[]; unavailable: boolean; children: React.ReactNode; serviceTime?:number;
@@ -46,7 +47,8 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
     const timer = window.setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const [expanded, expand] = useState(false);
+  const [expanded, expand] = useState(initialExpanded);
+  const [grade,setGrade]=useState('');
   const [zoom, setZoom] = useState(false);
   const surface=useRef<HTMLElement>(null);
   const [size,resize]=useState({w:0,h:0});
@@ -60,7 +62,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   const scale=Math.min(size.w/candidate.width,(size.h-34)/candidate.height);
   const { width, height, boxes, positions,outputBand } = candidate.outputBand && scale<.66 ? arrange(people,!expanded,target) : candidate;
   const route=router();
-  const center = height/2;
+  const center = initialExpanded && expanded ? Math.min(220,height/2) : height/2;
   const nodes = [{ ...hub, x: 86, y: center-80, left:10,right:162,col:-1,band:0 }, ...positions];
   const points = new Map(nodes.map(n => [n.id, n]));
   const focus = points.has(selected) ? selected : '';
@@ -115,7 +117,7 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
   });
   return <section ref={surface} className={s.canvas} data-selected-node={focus} aria-label="协作拓扑" onClick={() => select('')}>
     <div className={s.viewport}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={zoom ? {minHeight:height*.95,minWidth:width*.95} : undefined} fill="#eef5ff" textAnchor="middle">
+      <svg viewBox={`0 0 ${width} ${height}`} style={zoom ? {minHeight:height*.95,minWidth:width*.95} : initialExpanded && expanded ? {minHeight:height*.71,minWidth:width*.71} : undefined} fill="#eef5ff" textAnchor="middle">
         <defs>
           <radialGradient id="studio-badge" cx="30%" cy="18%" r="88%"><stop stopColor="#355f96"/><stop offset="1" stopColor="#09162e"/></radialGradient>
           <linearGradient id="studio-glass" x2="30%" y2="100%"><stop stopColor="#20375b" stopOpacity=".75"/><stop offset="1" stopColor="#101d36" stopOpacity=".45"/></linearGradient>
@@ -136,13 +138,14 @@ export function Canvas({ people, hub, mes, selected, select, events, tasks, unav
             <rect x={-31} y={-20} width={62} height={51} rx={6} fill="#111928"/><text fontWeight={700} fontSize={20}>{value ?? '—'}</text>
             <text y={22} fontSize={19} fill="#bdc9dc">{label==='离线/异常'?'异常':label}</text></g>)}
         </g>
-        {nodes.map(p => <g key={p.id} transform={`translate(${p.x} ${p.y})`} opacity={(focus ? near.has(p.id) : !highlights || highlights.has(p.id)) ? 1 : .25}>
+        {nodes.map(p => <g key={p.id} data-grade={p.grade} transform={`translate(${p.x} ${p.y})`} opacity={(grade ? p.grade===grade : focus ? near.has(p.id) : !highlights || highlights.has(p.id)) ? 1 : .25}>
           <Employee p={p} active={focus === p.id} main={p.id === hub.id} action={actions.get(p.id)} choose={() => select(p.id)} />
         </g>)}
       </svg>
     </div>
     {outputs.length>0 && <div className={`${s.outputs} ${placed?s.embedded:''}`} data-outputs="">{placed || children}</div>}
     <footer>{unavailable ? '协作事件不可用' : paths.length ? `${flows.filter(Boolean).length}/${paths.length} 条主线 · 点击节点查看关联` : '暂无可匹配的协作事件'}
+      {initialExpanded && ['D4','D3','D2','D1'].filter(g=>people.some(p=>p.grade===g)).map(g=><button key={g} aria-pressed={grade===g} onClick={e=>{e.stopPropagation();setGrade(grade===g?'':g);}}>{g}</button>)}
       <button aria-pressed={zoom} onClick={e=>{e.stopPropagation();setZoom(!zoom);}}>{zoom?'恢复总览':'放大拓扑'}</button>
       {boxes.some(b=>b.team.length>6) && <button aria-expanded={expanded} onClick={e=>{e.stopPropagation();expand(!expanded);}}>
         {expanded ? '收起大组' : `总览 ${positions.length}/${people.length} · 展开大组`}</button>}</footer>
