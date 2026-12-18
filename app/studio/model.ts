@@ -24,8 +24,8 @@ export function progress(cards: Card[]) {
   return Math.round(sum * 100 / cards.length);
 }
 
-export type Person = { id: string; alias: string; state: string; group: string; label: string; pct: number | null };
-export const muted = (p: Person) => /offline|error|fault|failed|replaced|stopped|离线|故障|换人/i.test(p.state);
+export type Person = { id: string; alias: string; state: string; group: string; label: string; pct: number | null; grade?:string };
+export const muted = (p: Pick<Person,'state'>) => p.state==='未上报' || /offline|error|fault|failed|replaced|stopped|离线|故障|换人/i.test(p.state);
 
 export function nameLines(alias:string) {
   const chars=Array.from(alias);

@@ -12,6 +12,7 @@
   padding: 0 14px 12px;
 }
 .studio header, .progress { display: flex; align-items: center; gap: 14px; }
+.studio[data-panorama=true] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); }
 .studio header { grid-column: 1/-1; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid #222b40; gap:8px; }
 .search { background:#070d18; border:1px solid #263654; padding:8px; border-radius:7px; width:clamp(170px,14vw,300px); }
 .scope { display:flex; padding:2px; border:1px solid #273449; background:#080c15; border-radius:7px; }

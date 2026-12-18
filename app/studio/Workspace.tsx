@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Canvas } from './Canvas';
+import { StarCanvas, type Overview } from './StarCanvas';
+import { recent } from './star-data';
 import { Inspector, Screens, Viewer } from './Panels';
 import { endpoints, links, muted, progress, type Card, type Person, type Task } from './model';
 import { read, type Activity, type Snapshot } from './source';
@@ -12,7 +14,8 @@ const core = (c: Card) => ['high','P0'].includes(c.priority);
 const stages: Record<string,string> = { pool:'待启动', doing:'进行中', done:'已验收' };
 const time = (at:number) => Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'}) : '—';
 
-export function Workspace({ query, hub, people, mes, rows, warning, connection, search, stage }: {
+export function Workspace({ query, hub, people, mes, rows, warning, connection, search, stage,overview,expanded }: {
+  overview?:Overview; expanded?:boolean;
   search:string; stage:string;
   connection:string; query:string; hub:Person; people:Person[]; mes:Snapshot|null; rows:Card[]; warning:string;
 }) {
@@ -20,11 +23,12 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const [selection,setSelection] = useState({card:'',person:''});
   const [open,show] = useState('');
   const [now,tick] = useState(()=>Date.now());
+  const panoramic=!!overview;
   useEffect(()=>{
-    const id = window.setInterval(()=>tick(Date.now()),30000);
+    const id = window.setInterval(()=>tick(Date.now()),panoramic ? 5000 : 30000);
     return ()=>clearInterval(id);
-  },[]);
-  const events = useSWR<{events:Activity[]; unavailable?:boolean}>(mes ? null : `/api/hub/task-events${query}&limit=100`,read,{refreshInterval:5000});
+  },[panoramic]);
+  const events = useSWR<{events:Activity[]; unavailable?:boolean}>(mes || overview ? null : `/api/hub/task-events${query}&limit=100`,read,{refreshInterval:5000});
   const tasks = useSWR<{tasks:Task[]}>(mes ? null : `/api/hub/tasks${query}&limit=100`,read,{refreshInterval:10000});
   const pages = useSWR<{screens:Screen[]}>(mes ? `/api/studio/mes/pages${query}` : null,read,{refreshInterval:15000});
   const current = useSWR<MesNow>(mes ? `/api/studio/mes/now${query}` : null,read,{refreshInterval:5000});
@@ -34,6 +38,8 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const nodes = [hub,...people];
   const names = new Map(nodes.map(p=>[p.id,p.alias]));
   const taskList = tasks.data?.tasks ?? [];
+  if (overview && !mes) return <StarCanvas {...overview} records={tasks.error?[]:recent(overview.nodes,taskList,now)}
+    warning={warning || (tasks.error || taskList.length>=100 ? '往来数据不全' : '')}/>;
   const resolve = endpoints(taskList,people,hub);
   const feed = (mes ? mes.events ?? [] : events.data?.events ?? []).filter(e=>{
     const {a,b} = resolve(e);
@@ -80,7 +86,7 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const outputEvents=[...(document?[document.e]:[]),...badges.map(i=>i.e),...previews.map(f=>
     items.find(i=>(i.screen || i.path)===f.screen && i.commit===f.commit)?.e)];
   return <>
-    <Canvas people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select} highlights={highlights}
+    <Canvas initialExpanded={expanded} people={people} hub={hub} mes={mes} selected={selected?.id ?? ''} select={select} highlights={highlights}
       events={feed} tasks={taskList} unavailable={unavailable} outputs={outputEvents} serviceTime={mes ? serviceTime : undefined}>
       {document && <div className={`${s.document} ${s.window}`} title={document.title}><span>交付文档 · {document.path}</span>
         {document.summary && <b>{document.summary}</b>}<span>{document.direction}</span></div>}
@@ -118,7 +124,7 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
             <div>关联仓库 · {repositories.length}<b>{repositories.join(' · ') || '暂无关联仓库'}</b></div>
             <div>发版门禁<b>未上报</b></div>
             <div>在岗情况<b>工作中 {people.filter(p=>p.state==='working').length} · 空闲 {people.filter(p=>p.state==='idle').length}</b></div>
-            <div>节点状态<b>离线 {people.filter(p=>p.state==='offline').length} · 异常 {people.filter(p=>p.state!=='offline' && muted(p)).length}</b></div>
+            <div>节点状态<b>离线 {people.filter(p=>p.state==='offline').length} · 异常 {people.filter(p=>p.state!=='offline' && p.state!=='未上报' && muted(p)).length}{expanded && ` · 未上报 ${people.filter(p=>p.state==='未上报').length}`}</b></div>
           </div></>}</article>
         <article><h2>最近协作事件 <small>{items.length} 条事件</small></h2>
           <div className={s.feed}>{unavailable ? '事件源不可用' : items.length ? items.slice(0,30).map(i=>
