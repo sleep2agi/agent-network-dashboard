@@ -3,7 +3,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {relations,type Exchange} from './star-data';
 import {StarDetails} from './StarDetails';
-import {arc,camera,hit,home,matchesStar,starMap,visibleFlows,type LiveFlow,type StarFilter,type StarNode} from './star-map';
+import {camera,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
+import {placeLabel,routeFlow,type Box} from './star-screen';
 import s from './stars.module.css';
 
 const colors:Record<string,string>={idle:'#daf4ff',working:'#42ebb3',blocked:'#ffd169',error:'#ff617a'};
@@ -24,11 +25,24 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   const clear=()=>setPair({a:'',b:'',reverse:false});
   if(pair.a!==a || pair.b!==b) clear();
   function pick(id:string){
+    if(id!==a)locate();
     if(id===a) clear();
     else setPair({a:a || id,b:a && id!==b?id:'',reverse:false});
   }
   const pose=useRef({...(initial?.pose ?? home)});
-  const stillUntil=useRef(0);
+  const [spinning,spin]=useState(!initial);
+  const flight=useRef<{start:number;from:typeof home;zoom:number}|null>(null);
+  function locate(){
+    spin(false);
+    flight.current={start:performance.now(),from:{...pose.current},zoom:.84};
+  }
+  const pointers=useRef(new Map<number,{x:number;y:number}>());
+  const pinch=useRef(0);
+  const distance=()=>{
+    const [p,q]=pointers.current.values();
+    return p && q?Math.max(1,Math.hypot(p.x-q.x,p.y-q.y)):0;
+  };
+  const cores=useRef<Array<{x:number;y:number;z:number;r:number;key:string;name:string}>>([]);
   const canvas=useRef<HTMLCanvasElement>(null);
   const drag=useRef<{x:number;y:number;yaw:number;pitch:number;moved:boolean}|null>(null);
   const projected=useRef<Array<{x:number;y:number;z:number;r:number;node:StarNode}>>([]);
@@ -38,12 +52,25 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   const active=!!hover || !!query.trim() || filter!=='all';
   const hits=stars.filter(star=>(!hover || hover===star.team) && matchesStar(star.node,query,filter));
   const matches=new Set(hits);
+  const exact=query.trim().toLowerCase();
+  const focus=exact && (hits.find(s=>s.node.id.toLowerCase()===exact || s.node.alias.toLowerCase()===exact) ?? (hits.length===1?hits[0]:undefined));
   const links=a?edges:live?visibleFlows(networkId,new Set(positions.keys()),live.events,live.now):
     records.filter(e=>positions.get(e.from)?.team!==positions.get(e.to)?.team).slice(0,3);
 
   useEffect(()=>{
     const el=canvas.current!,ctx=el.getContext('2d')!,box=el.parentElement!;
     const labels=Array.from(box.querySelectorAll('button'));
+    const sizes=labels.map(l=>({width:l.offsetWidth,height:l.offsetHeight}));
+    const measure=new ResizeObserver(()=>labels.forEach((l,i)=>{sizes[i]={width:l.offsetWidth,height:l.offsetHeight}}));
+    labels.forEach(l=>measure.observe(l));
+    const fit=()=>{
+      const top=box.getBoundingClientRect().top;
+      box.style.setProperty('--available',`${window.innerHeight-top-108}px`);
+    };
+    const toolbar=new ResizeObserver(fit);
+    toolbar.observe(box.previousElementSibling!);
+    window.addEventListener('resize',fit);
+    fit();
     const halos=palette.map(color=>{
       const tile=document.createElement('canvas');
       tile.width=tile.height=192;
@@ -63,7 +90,8 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
     resize.observe(el);
     function wheel(e:WheelEvent){
       e.preventDefault();
-      pose.current.zoom=Math.max(.45,Math.min(3,pose.current.zoom*Math.exp(-e.deltaY*.001)));
+      spin(false);flight.current=null;
+      pose.current.zoom=zoomLimit(pose.current.zoom*Math.exp(-e.deltaY*.001));
     }
     box.addEventListener('wheel',wheel,{passive:false});
     function dot(x:number,y:number,r:number,color:string){
@@ -73,40 +101,55 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       frame=requestAnimationFrame(draw);
       const dt=Math.min(50,time-last);last=time;
       if(!w || !h || document.hidden)return;
-      if(time>stillUntil.current && !reduce.matches && !drag.current && !box.matches(':hover, :focus-within') && !hover){
+      const moving=flight.current;
+      if(moving){
+        const t=reduce.matches?1:Math.min(1,Math.max(0,(time-moving.start)/320));
+        const f=(1-t)**3,from=moving.from;
+        pose.current={yaw:home.yaw+f*Math.atan2(Math.sin(from.yaw-home.yaw),Math.cos(from.yaw-home.yaw)),
+          pitch:home.pitch+f*(from.pitch-home.pitch),zoom:moving.zoom+f*(from.zoom-moving.zoom)};
+        if(t===1)flight.current=null;
+      }else if(spinning && !reduce.matches && !drag.current && !box.matches(':hover, :focus-within') && !hover){
         const next=phase+dt*.00022;
         pose.current.yaw+=.14*(Math.sin(next)-Math.sin(phase));phase=next;
       }
       const project=camera(pose.current,w,h);
       ctx.clearRect(0,0,w,h);
-      const occupied:{x:number;y:number}[]=[];
+      const occupied:Box[]=[];
+      const centers=teams.map(t=>({...project(t),key:t.key,name:t.name,r:22}));
+      cores.current=[...centers].sort((p,q)=>p.z-q.z);
+      const targets=[focus || undefined,positions.get(a),positions.get(b)].flatMap(t=>t?[{...project(t),node:t.node}]:[]);
+      const protectedPoints=[...centers,...targets];
+      const start=positions.get(links[0]?.from),end=positions.get(links[0]?.to);
+      const channel=start && end?routeFlow(start,end,project,[]):undefined;
       teams.forEach((t,i)=>{
-        const {x,y,k}=project(t),label=labels[i],color=palette[t.tint%palette.length];
+        const {x,y,k}=centers[i],label=labels[i];
         if(t.rank!==2){
-          const r=(55+Math.sqrt(t.count)*12)*k;
+          const r=(55+Math.sqrt(t.count)*12)*k*Math.min(1,w/950);
           ctx.drawImage(halos[t.tint%halos.length],x-r,y-r,r*2,r*2);
-          dot(x,y,6*k,color);dot(x,y,3*k,'white');
         }
-        const dx=Math.max(65,Math.min(w-65,x));
-        const dy=[25,-28,68,-71].map(offset=>y+offset).find(py=>py>21 && py<h-21 && !occupied.some(p=>Math.abs(p.x-dx)<132 && Math.abs(p.y-py)<43));
-        label.hidden=dy===undefined || x<0 || x>w || y<0 || y>h;
-        if(!label.hidden && dy!==undefined){
-          occupied.push({x:dx,y:dy});
-          label.style.transform=`translate(${dx}px,${dy}px) translate(-50%,-50%)`;
+        const rect=placeLabel(centers[i],sizes[i].width,sizes[i].height,w,h,occupied,protectedPoints,channel);
+        label.style.visibility=rect?'visible':'hidden';
+        if(rect){
+          occupied.push(rect);
+          if(Math.abs(rect.y-y)>rect.halfH+30){
+            ctx.strokeStyle='#89bfee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(rect.x,rect.y);ctx.stroke();
+          }
+          label.style.transform=`translate(${rect.x}px,${rect.y}px) translate(-50%,-50%)`;
         }
       });
       for(const link of links){
         const from=positions.get(link.from),to=positions.get(link.to);
         if(!from || !to)continue;
+        const path=routeFlow(from,to,project,occupied);
+        if(!path)continue;
         ctx.beginPath();ctx.strokeStyle='#75e4ffac';ctx.lineWidth=1.6;
-        for(let i=0;i<=32;i++){
-          const p=project(arc(from,to,i/32));ctx.lineTo(p.x,p.y);
-        }
+        for(const p of path)ctx.lineTo(p.x,p.y);
         ctx.stroke();
         const t=reduce.matches?.55:(time%2400)/2400;
         for(let i=0;i<10;i++){
-          const p=project(arc(from,to,Math.max(0,t-i*.009)));
-          dot(p.x,p.y,3-i*.28,i?'#76efff':'white');
+          const index=Math.max(0,t-i*.009)*32,j=Math.floor(index),f=index-j;
+          const p=path[j],q=path[j+1];
+          dot(p.x+(q.x-p.x)*f,p.y+(q.y-p.y)*f,3-i*.28,i?'#76efff':'white');
         }
       }
       const points=stars.map(star=>{
@@ -128,42 +171,71 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         }
       }
       ctx.globalAlpha=1;
+      for(const core of cores.current){
+        const color=core.key.startsWith('team:')?'#5cdfff':'#849abc';
+        dot(core.x,core.y,10,color+'47');dot(core.x,core.y,7,color);dot(core.x,core.y,4,'white');
+      }
+      for(const target of targets){
+        const {x,y,node}=target;
+        ctx.font='bold 13px sans-serif';
+        const width=Math.min(w-16,ctx.measureText(node.alias).width+16);
+        const left=Math.max(8,Math.min(w-width-8,x-width/2));
+        const top=y<54?y+14:y-38;
+        ctx.fillStyle='#061733';ctx.fillRect(left,top,width,23);
+        ctx.fillStyle='#acf8ff';ctx.fillText(node.alias,left+8,top+16,width-16);
+      }
     }
     frame=requestAnimationFrame(draw);
-    return ()=>{cancelAnimationFrame(frame);resize.disconnect();box.removeEventListener('wheel',wheel)};
+    return ()=>{cancelAnimationFrame(frame);resize.disconnect();measure.disconnect();toolbar.disconnect();window.removeEventListener('resize',fit);box.removeEventListener('wheel',wheel)};
   });
 
   return <div className={s.overview} data-picked={!!a}><div className={s.map} role="region" aria-label="全网星图">
     <header><strong>全网总览</strong>
-      <input type="search" aria-label="搜索节点" placeholder="搜索节点 / 团队" value={query} onChange={e=>search(e.target.value)} />
-      <div role="group" aria-label="节点状态">{filters.map(([key,label])=><button key={key} aria-pressed={filter===key} onClick={()=>select(key)}>{label}</button>)}</div>
+      <input type="search" aria-label="搜索节点" placeholder="搜索节点 / 团队" value={query} onChange={e=>{search(e.target.value);if(e.target.value.trim())locate()}} />
+      <div role="group" aria-label="节点状态">{filters.map(([key,label])=><button key={key} aria-pressed={filter===key} onClick={()=>{spin(false);select(key)}}>{label}</button>)}</div>
       <select aria-label="选择节点" value="" onChange={e=>pick(e.target.value)}>
         <option value="" disabled>{a?'选择对照节点':'选择节点'}</option>
         {hits.map(({node})=><option key={node.id} value={node.id}>{node.alias} · {node.id}</option>)}
       </select>
       <select aria-label="展开团队" value="" onChange={e=>open(e.target.value)}><option value="" disabled>展开团队</option>
         {teams.map(t=><option key={t.key} value={t.key}>{t.parent && `${t.parent} / `}{t.name} {t.count}</option>)}</select>
-      <button onClick={()=>{pose.current={...home};stillUntil.current=performance.now()+3000}}>复位视角</button>
+      <button onClick={()=>{spin(false);flight.current=null;pose.current={...home}}}>复位视角</button>
+      <button onClick={()=>{flight.current=null;spin(!spinning)}}>{spinning?'暂停自旋':'恢复自旋'}</button>
       <output>{active?`匹配 ${hits.length} / ${stars.length}`:`${stars.length} 个节点`}</output>
     </header>
     <div className={s.space}>
       <canvas ref={canvas} aria-label={`全网 ${stars.length} 个节点`}
-        onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,...pose.current,moved:false}}}
+        onPointerDown={e=>{
+          spin(false);flight.current=null;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+          pinch.current=distance();
+          drag.current={x:e.clientX,y:e.clientY,...pose.current,moved:pointers.current.size>1};
+        }}
         onPointerMove={e=>{
           const d=drag.current;
-          if(!d){const n=hit(projected.current,e.nativeEvent.offsetX,e.nativeEvent.offsetY)?.node;
-            e.currentTarget.title=n?`${n.alias} · ${n.path || n.id}`:'';return;}
+          if(!d){const {offsetX:x,offsetY:y}=e.nativeEvent,n=hit(projected.current,x,y)?.node;
+            e.currentTarget.title=hit(cores.current,x,y)?.name ?? (n?`${n.alias} · ${n.path || n.id}`:'');return;}
+          pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+          if(pinch.current){
+            const next=distance();
+            pose.current.zoom=zoomLimit(pose.current.zoom*next/pinch.current);
+            pinch.current=next;return;
+          }
           const dx=e.clientX-d.x,dy=e.clientY-d.y;
           if(Math.hypot(dx,dy)>3)d.moved=true;
-          if(d.moved){pose.current.yaw=d.yaw+dx*.006;pose.current.pitch=d.pitch-dy*.006;}
-        }} onPointerCancel={()=>{drag.current=null}} onPointerUp={e=>{
-          const d=drag.current;drag.current=null;
-          const p=hit(projected.current,e.nativeEvent.offsetX,e.nativeEvent.offsetY);
-          if(d && !d.moved && p)pick(p.node.id);
+          if(d.moved){pose.current.yaw=d.yaw+dx*.006;pose.current.pitch=pitchLimit(d.pitch-dy*.006);}
+        }} onPointerCancel={()=>{pointers.current.clear();drag.current=null}} onPointerUp={e=>{
+          const d=drag.current;drag.current=null;pointers.current.delete(e.pointerId);
+          if(!d || d.moved)return;
+          const {offsetX:x,offsetY:y}=e.nativeEvent;
+          const core=hit(cores.current,x,y),p=hit(projected.current,x,y);
+          if(core && (!p || Math.hypot(x-core.x,y-core.y)<=10))open(core.key);
+          else if(p)pick(p.node.id);
         }}/>
       {teams.map(t=><button key={t.key} data-team={t.key} style={{borderColor:t.rank===2?'#475e80':palette[t.tint%palette.length]}}
         onMouseEnter={()=>highlight(t.key)} onMouseLeave={()=>highlight('')} onClick={()=>open(t.key)}>
-        {t.parent && <small>{t.parent}</small>}{t.name} <b>{t.count}</b></button>)}
+        {t.parent && <small>{t.parent} · {t.total}</small>}<span title={t.name}>{t.name}</span><b>{t.count}</b></button>)}
     </div>
     <footer>{warning || (!stars.length?'暂无可见节点':'拖动旋转 · 滚轮缩放 · 点击星点查看往来 · 光弧为近 15 分钟任务')}</footer>
     </div>

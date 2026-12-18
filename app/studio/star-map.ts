@@ -12,11 +12,20 @@ const compare = (a = '', b = '') => a < b ? -1 : a > b ? 1 : 0;
 const teamKey = (n: StarNode) => n.team ? `team:${n.team.id}` : n.team === null ? 'ungrouped' : 'unknown';
 
 export type Point={x:number;y:number;z:number};
-export const home={yaw:0,pitch:0,zoom:1};
+const deg=Math.PI/180, focal=600/Math.tan(22.5*deg);
+export const home={yaw:18*deg,pitch:22*deg,zoom:1};
+export const zoomLimit=(n:number)=>Math.max(.6,Math.min(2.5,n));
+export const pitchLimit=(n:number)=>Math.max(-75*deg,Math.min(75*deg,n));
+// Inverse of the opening camera. Pack projected silhouettes before assigning depth.
+function world(x:number,y:number,z:number){
+  const scale=1-z/focal, u=Math.cos(home.pitch),v=Math.sin(home.pitch);
+  const c=Math.cos(home.yaw),s=Math.sin(home.yaw),d=z*u-y*scale*v;
+  return {x:x*scale*c-d*s,y:y*scale*u+z*v,z:x*scale*s+d*c};
+}
 export function camera({yaw,pitch,zoom}:typeof home,w:number,h:number) {
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
   return ({x,y,z}:Point)=>{
-    const d=z*c-x*s,depth=d*u+y*v,k=zoom*1800/(1800-depth);
+    const d=z*c-x*s,depth=d*u+y*v,k=zoom*focal/(focal-depth);
     return {x:w*(.5+(x*c+z*s)*k/1200),y:h*(.5+(y*u-d*v)*k/650),z:depth,k};
   };
 }
@@ -54,24 +63,39 @@ export function starMap(networkId: string, nodes: readonly StarNode[]) {
   // Stagger strata in the opening projection, then unproject each centre at its own depth.
   const slots=Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/cols),n=Math.min(cols,count-row*cols);
-    const x=((i%cols+.5)/n-.5)*1000+36*Math.sin(row*4+i*.4);
-    const y=((row+.5)/rows-.5)*510+26*Math.sin(i*4.4);
+    const x=((i%cols+.5)/n-.5)*1060+21*Math.sin(row*4+i*.4);
+    const y=((row+.5)/rows-.5)*526+14*Math.sin(i*4.4);
     return {x,y,d:x*x+3*y*y};
   }).sort((a,b)=>a.d-b.d);
   const families=[...new Set(list.map(t=>t.family))];
   const teams=list.map((t,i)=>{
-    const z=t.rank===2?-410:Math.cos(i*2.3)*180;
-    const slot=slots[i] ?? {x:t.key==='ungrouped'?420:-420,y:277};
-    return {...t,tint:families.indexOf(t.family),x:slot.x*(1-z/1800),y:slot.y*(1-z/1800),z};
+    const depth=t.rank===2?-210:Math.cos(i*2.3)*112;
+    const slot=slots[i] ?? {x:t.key==='ungrouped'?420:-420,y:267};
+    const nearest=slots.reduce((d,p)=>p===slot?d:Math.min(d,Math.hypot(p.x-slot.x,p.y-slot.y)),Infinity);
+    const radius=Math.max(12,Math.min(24+Math.sqrt(t.count)*9,nearest/2-19,516-Math.abs(slot.x),245-Math.abs(slot.y)));
+    const total=list.reduce((n,s)=>n+(s.family===t.family?s.count:0),0);
+    return {...t,total,radius,depth,slot,tint:families.indexOf(t.family),...world(slot.x,slot.y,depth)};
   });
-  const stars=teams.flatMap((team,j)=>groups.get(team.key)!.sort((a,b)=>compare(a.id,b.id)).map((node,i)=>{
-    const angle=i*2.4+j, f=noise(i*3+j), far=team.rank===2;
-    const radius=far?1:Math.min(112,28+Math.sqrt(team.count)*10)*(.21+.79*Math.sqrt(f));
-    const z=team.z+(noise(i+j*7)-.5)*124;
-    const x=far?Math.sin(angle)*(510+f*162):team.x+Math.cos(angle)*radius;
-    const y=far?Math.cos(angle)*(290+noise(i)*90):team.y+Math.sin(angle)*radius*.63+Math.cos(angle)*radius*Math.sin(j+1)*.29;
-    return {node,team:team.key,x,y,z,far,tint:team.tint};
-  }));
+  let outer=0;
+  const perimeter=list.reduce((n,t)=>n+(t.rank===2?t.count:0),0);
+  const stars=teams.flatMap((team,j)=>{
+    const far=team.rank===2;
+    return groups.get(team.key)!.sort((a,b)=>compare(a.id,b.id)).map((node,i)=>{
+      const angle=i*2.399963+j;
+      const r=team.radius*Math.sqrt((i+4)/(team.count+3));
+      const depth=team.depth+(noise(i+j*7)-.5)*76;
+      let x=team.slot.x+Math.cos(angle)*r,y=team.slot.y+Math.sin(angle)*r*.87;
+      if(far){
+        // Distribute the two outlying populations along one shared, jittered perimeter.
+        const t=(outer+.5)*3360/perimeter,side=t%1680,sign=t<1680?1:-1;
+        outer++;
+        const jitter=12+26*noise(outer);
+        x=sign*(side<1120?side-560:550+jitter);
+        y=sign*(side<1120?-275-jitter:side-1400);
+      }
+      return {node,team:team.key,...world(x,y,depth),far,tint:team.tint};
+    });
+  });
   return {stars,teams};
 }
 
