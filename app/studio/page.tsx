@@ -51,7 +51,8 @@ function Studio({ network }: { network: string }) {
   const query = `?network_id=${encodeURIComponent(network)}`;
   const tree = useSWR<Tree>(`/api/hub/departments${query}`, read, { refreshInterval: 30000 });
   const choices = options(tree.data?.departments ?? []);
-  const { choice, id, mesId, requested } = studioScope(choices,selected);
+  const { choice, id, mesId, requested:mesSelected } = studioScope(choices,selected);
+  const requested = mesSelected && !drill;
   function switchTo(next:string) {
     enter('');
     if (next===mesId && !requested) remember(id);
@@ -139,7 +140,7 @@ function Studio({ network }: { network: string }) {
       <h1 className="sr-only">协同作战台</h1>
       {team && <button onClick={()=>history.state?.studioTeam===drill ? history.back() : switchTo('')}>← 全网总览</button>}
       {!id && !drill && <div className={s.scope} role="group" aria-label="视图切换">
-        <button aria-pressed={!classic} onClick={()=>setClassic(false)}>全景星图</button>
+        <button aria-pressed={!classic} onClick={()=>setClassic(false)}>全景 3D</button>
         <button aria-pressed={classic} onClick={()=>setClassic(true)}>传统视图</button>
       </div>}
       {!panorama && <><input className={s.search} type="search" aria-label="搜索员工、需求或交付引用" placeholder="搜索员工 / 需求 # / PR…"
