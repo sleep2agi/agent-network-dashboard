@@ -4,7 +4,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {relations,type Exchange} from './star-data';
 import {StarDetails} from './StarDetails';
 import {camera,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
-import {placeLabel,routeFlow,type Box} from './star-screen';
+import {placeLabel,routeFlow,type Box,type DrawnFlow} from './star-screen';
 import s from './stars.module.css';
 
 const colors:Record<string,string>={idle:'#daf4ff',working:'#42ebb3',blocked:'#ffd169',error:'#ff617a'};
@@ -137,11 +137,13 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
           label.style.transform=`translate(${rect.x}px,${rect.y}px) translate(-50%,-50%)`;
         }
       });
+      const accepted:DrawnFlow[]=[];
       for(const link of links){
         const from=positions.get(link.from),to=positions.get(link.to);
         if(!from || !to)continue;
-        const path=routeFlow(from,to,project,occupied);
+        const path=routeFlow(from,to,project,occupied,accepted);
         if(!path)continue;
+        accepted.push({from,to,path});
         ctx.beginPath();ctx.strokeStyle='#75e4ffac';ctx.lineWidth=1.6;
         for(const p of path)ctx.lineTo(p.x,p.y);
         ctx.stroke();

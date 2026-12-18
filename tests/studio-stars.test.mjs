@@ -62,6 +62,29 @@ test('标签避开星核及扩展矩形，协作弧绕行或隐藏且不折返',
   expect(path.every(p=>Math.abs(p.x-160)>43 || Math.abs(p.y-141)>28)).toBe(true);
   expect(routeFlow(a,b,p=>p,[{...obstacle,...a}])).toBeUndefined();
 });
+test('跨段交点先换弯，所有弯向均受阻时仅收起后来的弧',()=>{
+  const a={x:0,y:0,z:0},b={x:100,y:0,z:0},project=({x,y})=>({x,y});
+  const from={x:49,y:4,z:0},to={x:49,y:40,z:0};
+  const wall={from,to,path:[from,to]};
+  expect(routeFlow(a,b,project,[])[16].y).toBeGreaterThan(0);
+  const detour=routeFlow(a,b,project,[],[wall]);
+  expect(detour[16].y).toBeLessThan(0);
+  expect(detour[0]).toEqual(project(a));
+  expect(detour.at(-1)).toEqual(project(b));
+  const lower={x:49,y:-40,z:0};
+  expect(routeFlow(a,b,project,[],[wall,{from:lower,to:from,path:[lower,from]}])).toBeUndefined();
+  expect(wall.path).toEqual([from,to]);
+});
+
+test('共享节点可分叉，异节点同投影不能豁免，共端重叠必须绕开',()=>{
+  const a={x:0,y:0,z:0},b={x:100,y:0,z:0},c={x:0,y:100,z:0},project=p=>p;
+  const first=routeFlow(a,b,project,[]),accepted=[{from:a,to:b,path:first}];
+  expect(routeFlow(a,c,project,[],accepted)).toHaveLength(33);
+  expect(routeFlow(c,a,project,[],accepted)).toHaveLength(33);
+  expect(routeFlow({...a},c,project,[],accepted)).toBeUndefined();
+  expect(routeFlow(a,b,project,[],accepted)[16].y).not.toBe(first[16].y);
+});
+
 test('缺少归属不等于明确未分组；名称和状态取交集',()=>{
   expect(starMap('local',[nodes[220],{...nodes[0],team:undefined}]).teams).toHaveLength(2);
   expect(matchesStar({...nodes[0],status:'error'},' NODE0 ','error')).toBe(true);
