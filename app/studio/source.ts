@@ -48,6 +48,17 @@ export async function read(url: string) {
   return data;
 }
 
+// A denial replaces SWR's cached value. Only transport failures may retain a snapshot.
+export async function readSnapshot(url:string) {
+  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if (response.status===503) return {snapshot:null,recovering:true};
+  if (response.status>=500) throw new Error('MES temporarily unavailable');
+  if (!response.ok) return {snapshot:null,recovering:false};
+  const data:Snapshot & {ok?:boolean}=await response.json();
+  const valid=data?.ok!==false && data?.hub_ok && Array.isArray(data.nodes) && Array.isArray(data.groups);
+  return {snapshot:valid?data:null,recovering:response.headers.get('X-Studio-Auth')==='grace'};
+}
+
 export async function directory(url: string) {
   const pages: Directory[] = [];
   let offset = 0;

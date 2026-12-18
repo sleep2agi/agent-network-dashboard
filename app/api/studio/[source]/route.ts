@@ -1,5 +1,6 @@
 import { getV3UserToken, requireDashboardAuth } from '@/app/lib/dashboard-auth';
-import { hubFetch } from '@/app/lib/hub';
+import { HUB_URL, hubFetch } from '@/app/lib/hub';
+import { checkMembership } from '../membership';
 import { stamp } from '@/app/studio/timeline';
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -14,15 +15,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ source: string 
   const query = new URL(req.url).searchParams;
   const network = query.get('network_id');
   // Local MES has no user session. Never infer its network from a client-supplied name.
-  if (!network || network !== process.env.MES_LEGION_NETWORK_ID || !await getV3UserToken()) return failure(403);
+  const token = await getV3UserToken();
+  if (!network || network !== process.env.MES_LEGION_NETWORK_ID || !token) return failure(403);
   try {
-    const me = await hubFetch('/api/auth/me', {
-      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000),
-    });
-    if (!me.ok) return failure(403);
-    const profile = await me.json();
-    if (profile.current_network?.network_id !== network &&
-        !profile.networks?.some((n: { network_id: string }) => n.network_id === network)) return failure(403);
+    const auth = await checkMembership(HUB_URL,token,network,source==='events',()=>hubFetch('/api/auth/me', {
+      headers:{ Authorization:`Bearer ${token}` }, cache:'no-store', redirect:'manual', signal:AbortSignal.timeout(4000),
+    }));
+    if (auth.status!==200) return failure(auth.status);
 
     const base = process.env.MES_LEGION_URL || 'http://127.0.0.1:8811';
     if (source === 'events' && (query.getAll('mode').length > 1 || !['live',null].includes(query.get('mode')) ||
@@ -59,7 +58,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ source: string 
       if (!result.headers.get('content-type')?.startsWith('text/event-stream')) return failure(502);
       return new Response(result.body, { headers: { ...headers, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' } });
     }
-    return Response.json(await result.json(), { headers });
+    return Response.json(await result.json(), { headers:auth.grace ? {...headers,'X-Studio-Auth':'grace'} : headers });
   } catch {
     return failure(502);
   }

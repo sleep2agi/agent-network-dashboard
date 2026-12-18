@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNetworkId } from '../lib/network-context';
-import { directory, matchesPath, options, read, scopedNodes, studioScope, type Snapshot, type Status, type Tree } from './source';
+import { directory, matchesPath, options, read, readSnapshot, scopedNodes, studioScope, type Status, type Tree } from './source';
 import s from './studio.module.css';
 import { Workspace } from './Workspace';
 import { roster } from './star-data';
@@ -79,9 +79,10 @@ function Studio({ network }: { network: string }) {
   const people = useSWR(`/api/hub/people${query}`, directory, { refreshInterval: 30000 });
   const nodes = status.data?.sessions && (!id || people.data) ? scopedNodes(status.data, network, id,
     tree.data ?? { departments: [] }, people.data ?? []) : undefined;
-  const { data, error, mutate } = useSWR<Snapshot>(requested ? `/api/studio/snapshot${query}` : null,
-    read, { refreshInterval: 15000, errorRetryInterval: 30000 });
-  const mes = requested && !error && data?.hub_ok && Array.isArray(data.nodes) && Array.isArray(data.groups) ? data : null;
+  const { data, error, mutate } = useSWR(requested ? `/api/studio/snapshot${query}` : null,
+    readSnapshot, { refreshInterval: value=>value?.recovering?5000:15000, errorRetryInterval:5000 });
+  const mes = requested ? data?.snapshot ?? null : null;
+  const recovering = requested && !!(error || data?.recovering);
   const live = !!mes;
   const filter = id ? `&department_id=${encodeURIComponent(id)}` : '';
   const cards = useSWR(`/api/hub/requirements${query}${filter}&view=summary&limit=200`,
@@ -132,7 +133,7 @@ function Studio({ network }: { network: string }) {
   }, [query, live, mutate, refreshKey, refreshCards]);
 
   const issue = tree.error || status.error || cards.error || ((id || panorama || drill) && people.error);
-  const mode = mes ? 'MES 实景增强' : requested ? (error || data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
+  const mode = recovering ? 'MES · 连接恢复中' : mes ? 'MES 实景增强' : requested ? (data ? 'MES 不可用 · 已切回 CommHub' : 'CommHub · 正在连接 MES') : 'CommHub 通用模式';
   return <div className={s.studio} data-mes-live={live} data-panorama={panorama}>
     <header>
       <DepartmentPicker choices={choices} id={id} select={switchTo} />
@@ -150,14 +151,15 @@ function Studio({ network }: { network: string }) {
         </button>)}
       </div></>}
       <button type="button" disabled={!mesId} aria-pressed={requested} onClick={() => switchTo(requested ? previous : mesId!)}>MES 实景</button>
-      <span role="status">{mode} · {live ? stream || '连接中' : '自动同步'} · {panorama ? `${members.filter(n=>n.status && !muted({state:n.status})).length}/${members.length}` : `${staff.filter(p=>!muted(p)).length}/${staff.length}`} 在线</span>
+      <span role="status">{mode} · {recovering ? '自动重试' : live ? stream || '连接中' : '自动同步'} · {panorama ? `${members.filter(n=>n.status && !muted({state:n.status})).length}/${members.length}` : `${staff.filter(p=>!muted(p)).length}/${staff.length}`} 在线</span>
     </header>
     <div className={s.progress}>交付进度 <b>{pct === null ? '—' : `${pct}%`}</b><i><em style={{width:`${pct ?? 0}%`}} /></i>
       {['待启动','进行中','待验收','已完成'].map((label,i) => <small key={label}>{label} {cards.data ? stages[i] : '—'}</small>)}
     </div>
+    {recovering && !mes ? <section className={s.canvas} role="status">正在重新核验 MES 访问权限…</section> :
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
       expanded={!!team} overview={panorama ? {networkId:network,nodes:members,onTeam:openTeam,initial:view} : undefined}
       search={search} stage={stage} connection={live ? stream || '连接中' : requested ? 'CommHub 轮询' : '自动同步'}
-      warning={issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />
+      warning={recovering ? (error?'连接恢复中 · 显示上次快照':'连接恢复中 · 正在重试 Hub 鉴权') : issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />}
   </div>;
 }
