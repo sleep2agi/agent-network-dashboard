@@ -39,7 +39,7 @@ function intersects(a:XY,b:XY,c:XY,d:XY,shared:XY[]){
 }
 
 // Check whole segments, including pulse clearance, rather than just the sampled vertices.
-export function routeFlow(from:Point,to:Point,project:(p:Point)=>XY,labels:Box[],accepted:readonly DrawnFlow[]=[]){
+export function routeFlow(from:Point,to:Point,project:(p:Point)=>XY,labels:Box[],accepted:readonly DrawnFlow[]=[],viewport?:{width:number;height:number}){
   const a=project(from),b=project(to),dx=b.x-a.x,dy=b.y-a.y;
   if(dx*dx+dy*dy<64)return;
   const obstacles=accepted.map(edge=>{
@@ -54,6 +54,7 @@ export function routeFlow(from:Point,to:Point,project:(p:Point)=>XY,labels:Box[]
       const t=i/32,k=t*(1-t)*(bend ?? 0);
       const p=bend===null?project(arc(from,to,t)):{x:a.x+t*dx-k*dy,y:a.y+t*dy+k*dx};
       const prev=path[i-1];
+      if(viewport && (p.x<4 || p.y<4 || p.x>viewport.width-4 || p.y>viewport.height-4))break;
       if((p.x-prev.x)*dx+(p.y-prev.y)*dy<=0)break;
       if(labels.some(r=>Math.min(p.x,prev.x)<=r.x+r.halfW+11 && Math.max(p.x,prev.x)>=r.x-r.halfW-11 &&
         Math.min(p.y,prev.y)<=r.y+r.halfH+11 && Math.max(p.y,prev.y)>=r.y-r.halfH-11))break;

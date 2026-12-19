@@ -12,21 +12,16 @@ const compare = (a = '', b = '') => a < b ? -1 : a > b ? 1 : 0;
 const teamKey = (n: StarNode) => n.team ? `team:${n.team.id}` : n.team === null ? 'ungrouped' : 'unknown';
 
 export type Point={x:number;y:number;z:number};
-const deg=Math.PI/180, focal=600/Math.tan(22.5*deg);
-export const home={yaw:18*deg,pitch:22*deg,zoom:1};
+const deg=Math.PI/180, focal=6200;
+export const home={yaw:0,pitch:-27*deg,zoom:1};
 export const zoomLimit=(n:number)=>Math.max(.6,Math.min(2.5,n));
-export const pitchLimit=(n:number)=>Math.max(-75*deg,Math.min(75*deg,n));
-// Inverse of the opening camera. Pack projected silhouettes before assigning depth.
-function world(x:number,y:number,z:number){
-  const scale=1-z/focal, u=Math.cos(home.pitch),v=Math.sin(home.pitch);
-  const c=Math.cos(home.yaw),s=Math.sin(home.yaw),d=z*u-y*scale*v;
-  return {x:x*scale*c-d*s,y:y*scale*u+z*v,z:x*scale*s+d*c};
-}
+export const pitchLimit=(n:number)=>Math.max(-52*deg,Math.min(-20*deg,n));
+export const horizon=.555;
 export function camera({yaw,pitch,zoom}:typeof home,w:number,h:number) {
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
   return ({x,y,z}:Point)=>{
     const d=z*c-x*s,depth=d*u+y*v,k=zoom*focal/(focal-depth);
-    return {x:w*(.5+(x*c+z*s)*k/1200),y:h*(.5+(y*u-d*v)*k/650),z:depth,k};
+    return {x:w*(.5+(x*c+z*s)*k/1200),y:h*(horizon+(y*u-d*v)*k/650),z:depth,k};
   };
 }
 export function hit<T extends Point & {r:number}>(points:T[],x:number,y:number) {
@@ -41,7 +36,45 @@ export function arc(a:Point,b:Point,t:number){
   return {x:a.x+(b.x-a.x)*t-(b.y-a.y)*bend*.55,
     y:a.y+(b.y-a.y)*t+(b.x-a.x)*bend*.55,z:a.z+(b.z-a.z)*t+480*bend};
 }
-const noise=(i:number)=>Math.sin(i*42.731+4)*.5+.5;
+// The five bands share a tide, with independent local spacing and altitude.
+// Allocate seats before applying live state so status changes never move a node.
+function orbit(count:number){
+  const weights=[88,95,101,108,115];
+  let used=0,sum=0;
+  return weights.flatMap((weight,band)=>{
+    sum+=weight;
+    const end=Math.round(count*sum/507),n=end-used;
+    used=end;
+    return Array.from({length:n},(_,i)=>{
+      const fraction=(i+.5+band*.13)/n,phase=fraction*2*Math.PI;
+      const angle=phase+.023*Math.sin(phase*4+band*.35)+.0025*Math.sin(17*i+band);
+      const r=440+band*25+10*Math.sin(3*angle+.45)+6*Math.cos(7*angle)+2*Math.sin(i*2.17+band);
+      return {fraction,band,x:r*Math.cos(angle),z:r*Math.sin(angle),y:1.5*Math.sin(5*angle+band)+.55*Math.cos(i*4.7)};
+    });
+  }).sort((a,b)=>a.fraction-b.fraction);
+}
+
+// Stagger rows inside the stage; larger departments get the central seats.
+function seats(count:number){
+  const cols=Math.max(1,Math.ceil(Math.sqrt(count*1.45))),rows=Math.ceil(count/cols);
+  const lengths=Array.from({length:rows},()=>cols);
+  for(let i=0;i<rows*cols-count;i++)lengths[i%2?rows-1:0]--;
+  const scale=Math.min(1,5/cols,4/Math.max(1,rows));
+  return lengths.flatMap((n,row)=>Array.from({length:n},(_,i)=>{
+    const x=((i-(n-1)/2)*146+Math.sin(row*3.8)*17)*scale;
+    const y=((row-(rows-1)/2)*69-9+Math.sin(i*2.3+row)*6)*scale;
+    return {x,y,scale,priority:x*x+4*y*y};
+  })).sort((a,b)=>a.priority-b.priority);
+}
+
+// Keep the type upright on a shallow, camera-facing shelf while the outer field rotates freely.
+export function discPosition(slot:{x:number;y:number},pose:typeof home,w:number,h:number){
+  const angle=.22*Math.sin(pose.yaw),s=Math.sin(angle),c=Math.cos(angle);
+  const depth=slot.y*2*c-slot.x*s;
+  const k=pose.zoom*focal/(focal-depth);
+  return {x:w*(.5+(slot.x*c+slot.y*2*s)*k/1200),
+    y:h*(horizon+depth*.5*k*(1+(home.pitch-pose.pitch)*.38)/650),z:depth,k};
+}
 
 export function starMap(networkId: string, nodes: readonly StarNode[]) {
   const unique = new Map(nodes.filter(n=>n.networkId===networkId && n.id).map(n=>[n.id,n]));
@@ -58,44 +91,14 @@ export function starMap(networkId: string, nodes: readonly StarNode[]) {
     return {key,parent:team?.parent,family:team?.parentId ?? team?.id, name:team?.name ?? (team===null?'未分组':'归属未知'), count:members.length,
       rank:muted ? 2 : team.aggregate ? 1 : 0, order:team?.order ?? 0};
   }).sort((a,b)=>a.rank-b.rank || a.order-b.order || b.count-a.count || compare(a.key,b.key));
-  const count=list.filter(t=>t.rank!==2).length;
-  const cols=Math.min(count,Math.ceil(Math.sqrt(count*1.65))),rows=Math.ceil(count/cols);
-  // Stagger strata in the opening projection, then unproject each centre at its own depth.
-  const slots=Array.from({length:count},(_,i)=>{
-    const row=Math.floor(i/cols),n=Math.min(cols,count-row*cols);
-    const x=((i%cols+.5)/n-.5)*1060+21*Math.sin(row*4+i*.4);
-    const y=((row+.5)/rows-.5)*526+14*Math.sin(i*4.4);
-    return {x,y,d:x*x+3*y*y};
-  }).sort((a,b)=>a.d-b.d);
-  const families=[...new Set(list.map(t=>t.family))];
+  const slots=seats(list.length);
   const teams=list.map((t,i)=>{
-    const depth=t.rank===2?-210:Math.cos(i*2.3)*112;
-    const slot=slots[i] ?? {x:t.key==='ungrouped'?420:-420,y:267};
-    const nearest=slots.reduce((d,p)=>p===slot?d:Math.min(d,Math.hypot(p.x-slot.x,p.y-slot.y)),Infinity);
-    const radius=Math.max(12,Math.min(24+Math.sqrt(t.count)*9,nearest/2-19,516-Math.abs(slot.x),245-Math.abs(slot.y)));
-    const total=list.reduce((n,s)=>n+(s.family===t.family?s.count:0),0);
-    return {...t,total,radius,depth,slot,tint:families.indexOf(t.family),...world(slot.x,slot.y,depth)};
+    const tier=t.rank===2?1:t.count>=30?3:t.count>=12?2:0;
+    const wide=Array.from(t.name).length>6;
+    return {...t,slot:slots[i],width:wide?138:108+tier*10,height:wide?56:43+tier*5};
   });
-  let outer=0;
-  const perimeter=list.reduce((n,t)=>n+(t.rank===2?t.count:0),0);
-  const stars=teams.flatMap((team,j)=>{
-    const far=team.rank===2;
-    return groups.get(team.key)!.sort((a,b)=>compare(a.id,b.id)).map((node,i)=>{
-      const angle=i*2.399963+j;
-      const r=team.radius*Math.sqrt((i+4)/(team.count+3));
-      const depth=team.depth+(noise(i+j*7)-.5)*76;
-      let x=team.slot.x+Math.cos(angle)*r,y=team.slot.y+Math.sin(angle)*r*.87;
-      if(far){
-        // Distribute the two outlying populations along one shared, jittered perimeter.
-        const t=(outer+.5)*3360/perimeter,side=t%1680,sign=t<1680?1:-1;
-        outer++;
-        const jitter=12+26*noise(outer);
-        x=sign*(side<1120?side-560:550+jitter);
-        y=sign*(side<1120?-275-jitter:side-1400);
-      }
-      return {node,team:team.key,...world(x,y,depth),far,tint:team.tint};
-    });
-  });
+  const sorted=teams.flatMap(t=>groups.get(t.key)!.sort((a,b)=>compare(a.path,b.path)||compare(a.ownerId,b.ownerId)||compare(a.id,b.id)));
+  const stars=orbit(sorted.length).map((p,i)=>({...p,node:sorted[i],team:teamKey(sorted[i])}));
   return {stars,teams};
 }
 

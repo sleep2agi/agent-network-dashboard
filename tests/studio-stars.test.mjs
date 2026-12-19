@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { starMap, matchesStar, visibleFlows, camera,home,hit,arc } from '../app/studio/star-map';
+import { starMap, matchesStar, visibleFlows, camera,home,hit,arc,discPosition,horizon } from '../app/studio/star-map';
 import {roster} from '../app/studio/star-data';
 import {placeLabel,routeFlow} from '../app/studio/star-screen';
 
@@ -8,26 +8,23 @@ const nodes=Array.from({length:507},(_,i)=>({networkId:'local',id:String(i),alia
 
 const sample=[52,42,21,18,14,12,12,9,9,8,6,4,24,22,36,26,285].flatMap((count,j)=>
   Array.from({length:count},(_,i)=>({networkId:'local',id:`${j}:${i}`,alias:`N${i}`,team:j===16?null:{id:String(j),name:`group${j}`}})));
-test('600 点复位态跨团净距 ≥24px，团内实心点分离，未分组全量可见',()=>{
-  const {stars}=starMap('local',sample);
-  for(const [w,h] of [[1204,660],[1684,840]]){
-    const project=camera(home,w,h),points=stars.map(s=>({...project(s),team:s.team,far:s.far}));
-    let within=Infinity,between=Infinity;
-    for(const [i,p] of points.entries())for(const q of points.slice(i+1)){
-      const gap=Math.hypot(p.x-q.x,p.y-q.y)-(p.far?1.7:3.5)*p.k-(q.far?1.7:3.5)*q.k;
-      if(p.team===q.team)within=Math.min(within,gap);else between=Math.min(between,gap);
-    }
-    console.log({w,within,between});
-    expect(between).toBeGreaterThanOrEqual(24);
-    expect(within).toBeGreaterThan(0);
-    expect(points.filter(p=>p.far && p.x>8 && p.x<w-8 && p.y>8 && p.y<h-8)).toHaveLength(285);
+test('全员环抱舞台，首帧和旋转 25° 不裁切，子团队浮盘不相交',()=>{
+  const {stars,teams}=starMap('local',sample);
+  expect(stars.filter(s=>s.team==='ungrouped')).toHaveLength(285);
+  for(const [w,h] of [[1204,660],[1684,840]])for(const yaw of [0,25*Math.PI/180]){
+    const pose={...home,yaw},points=stars.map(camera(pose,w,h));
+    expect(points.filter(p=>p.x>6 && p.x<w-6 && p.y>6 && p.y<h-6)).toHaveLength(600);
+    const discs=teams.map(t=>{const p=discPosition(t.slot,pose,w,h),scale=p.k*t.slot.scale*Math.min(w/1200,h/650);
+      return {...p,rx:t.width*scale/2,ry:t.height*scale/2}});
+    for(const [i,p] of discs.entries())for(const q of discs.slice(i+1))
+      expect(Math.hypot((p.x-q.x)/(p.rx+q.rx),(p.y-q.y)/(p.ry+q.ry))).toBeGreaterThan(1);
   }
 });
 
-test('三维独立落点，状态更新和输入顺序不影响席位，未分组位于远景',()=>{
+test('三维独立落点，状态更新和输入顺序不影响席位，未分组融入外围',()=>{
   const {stars,teams}=starMap('local',[...nodes,nodes[0],{...nodes[0],id:'hidden',networkId:'foreign'}]);
   expect(teams.map(t=>t.count)).toEqual([215,36,1,46,209]);
-  expect(stars.filter(s=>camera(home,1200,650)(s).z < -160)).toHaveLength(209);
+  expect(new Set(stars.filter(s=>s.team==='ungrouped').map(s=>s.band)).size).toBe(5);
   const points=list=>list.map(s=>[s.node.id,s.x,s.y,s.z]);
   expect(points(starMap('local',nodes.map(n=>({...n,status:'working'})).reverse()).stars)).toEqual(points(stars));
   expect(new Set(stars.map(s=>`${s.x},${s.y},${s.z}`)).size).toBe(507);
@@ -45,8 +42,8 @@ test('近大远小，旋转一周归位，重叠时命中前景，弧线抬升',
   expect(project(p).k).toBeGreaterThan(project(q).k);
   expect(camera({...pose,yaw:Math.PI*2},1200,650)(p).x).toBeCloseTo(600);
   const pts=[q,p].map(v=>({...project(v),r:3}));
-  expect(hit(pts,600,325).z).toBe(100);
-  expect(hit(pts,604,325)).toBeUndefined();
+  expect(hit(pts,600,650*horizon).z).toBe(100);
+  expect(hit(pts,604,650*horizon)).toBeUndefined();
   expect(arc(p,q,.5).z).toBeGreaterThan(0);
 });
 test('标签避开星核及扩展矩形，协作弧绕行或隐藏且不折返',()=>{
@@ -61,6 +58,10 @@ test('标签避开星核及扩展矩形，协作弧绕行或隐藏且不折返',
   expect(path.every((p,i)=>!i || p.x>path[i-1].x)).toBe(true);
   expect(path.every(p=>Math.abs(p.x-160)>43 || Math.abs(p.y-141)>28)).toBe(true);
   expect(routeFlow(a,b,p=>p,[{...obstacle,...a}])).toBeUndefined();
+});
+test('前景跨团队光弧切换弯向，整段留在画布内',()=>{
+  const path=routeFlow({x:20,y:92,z:0},{x:180,y:92,z:0},p=>p,[],[],{width:200,height:100});
+  expect(path.every(p=>p.y<=96 && p.y>=4)).toBe(true);
 });
 test('跨段交点先换弯，所有弯向均受阻时仅收起后来的弧',()=>{
   const a={x:0,y:0,z:0},b={x:100,y:0,z:0},project=({x,y})=>({x,y});

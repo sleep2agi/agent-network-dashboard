@@ -3,13 +3,12 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {relations,type Exchange} from './star-data';
 import {StarDetails} from './StarDetails';
-import {camera,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
-import {placeLabel,routeFlow,type Box,type DrawnFlow} from './star-screen';
+import {camera,discPosition,horizon,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
+import {routeFlow,type Box,type DrawnFlow} from './star-screen';
 import s from './stars.module.css';
 
-const colors:Record<string,string>={idle:'#daf4ff',working:'#42ebb3',blocked:'#ffd169',error:'#ff617a'};
+const colors:Record<string,string>={idle:'#f1f6ff',working:'#32dfa3',blocked:'#ffcd73',error:'#ff587b'};
 const filters=[['all','全部'],['working','工作中'],['error','异常']] as const;
-const palette=['#56bcff','#b290ff','#4ee7cd','#ffbc73'];
 export type StarView={query:string;filter:StarFilter;a:string;b:string;reverse:boolean;pose?:typeof home};
 export type Overview={initial?:StarView;onTeam:(key:string,view:StarView)=>void;networkId:string;nodes:readonly StarNode[];
   live?:{events:readonly LiveFlow[];now:number}};
@@ -20,6 +19,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   const [pair,setPair]=useState({a:initial?.a || '',b:initial?.b || '',reverse:initial?.reverse || false});
   const [hover,highlight]=useState('');
   const {stars,teams}=useMemo(()=>starMap(networkId,nodes),[networkId,nodes]);
+  const owners=[...new Set(nodes.flatMap(n=>n.networkId===networkId && n.ownerId?[n.ownerId]:[]))].slice(0,9);
   const positions=new Map(stars.map(star=>[star.node.id,star]));
   const a=positions.has(pair.a)?pair.a:'', b=a && positions.has(pair.b)?pair.b:'';
   const clear=()=>setPair({a:'',b:'',reverse:false});
@@ -42,7 +42,6 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
     const [p,q]=pointers.current.values();
     return p && q?Math.max(1,Math.hypot(p.x-q.x,p.y-q.y)):0;
   };
-  const cores=useRef<Array<{x:number;y:number;z:number;r:number;key:string;name:string}>>([]);
   const canvas=useRef<HTMLCanvasElement>(null);
   const drag=useRef<{x:number;y:number;yaw:number;pitch:number;moved:boolean}|null>(null);
   const projected=useRef<Array<{x:number;y:number;z:number;r:number;node:StarNode}>>([]);
@@ -59,10 +58,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
 
   useEffect(()=>{
     const el=canvas.current!,ctx=el.getContext('2d')!,box=el.parentElement!;
-    const labels=Array.from(box.querySelectorAll('button'));
-    const sizes=labels.map(l=>({width:l.offsetWidth,height:l.offsetHeight}));
-    const measure=new ResizeObserver(()=>labels.forEach((l,i)=>{sizes[i]={width:l.offsetWidth,height:l.offsetHeight}}));
-    labels.forEach(l=>measure.observe(l));
+    const labels=Array.from(box.querySelectorAll<HTMLButtonElement>('[data-team]'));
     const fit=()=>{
       const top=box.getBoundingClientRect().top;
       box.style.setProperty('--available',`${window.innerHeight-top-108}px`);
@@ -71,15 +67,6 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
     toolbar.observe(box.previousElementSibling!);
     window.addEventListener('resize',fit);
     fit();
-    const halos=palette.map(color=>{
-      const tile=document.createElement('canvas');
-      tile.width=tile.height=192;
-      const surface=tile.getContext('2d')!;
-      const glow=surface.createRadialGradient(96,96,0,96,96,96);
-      glow.addColorStop(0,color+'76');glow.addColorStop(.42,color+'28');glow.addColorStop(1,color+'00');
-      surface.fillStyle=glow;surface.fillRect(0,0,192,192);
-      return tile;
-    });
     const reduce=matchMedia('(prefers-reduced-motion: reduce)');
     let w=0,h=0,frame=0,last=0,phase=0;
     const resize=new ResizeObserver(()=>{
@@ -115,57 +102,73 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       const project=camera(pose.current,w,h);
       ctx.clearRect(0,0,w,h);
       const occupied:Box[]=[];
-      const centers=teams.map(t=>({...project(t),key:t.key,name:t.name,r:22}));
-      cores.current=[...centers].sort((p,q)=>p.z-q.z);
+      const scale=Math.min(w/1200,h/650),zoom=pose.current.zoom;
+      ctx.save();
+      ctx.translate(w/2,h*horizon);
+      ctx.scale(w/1200*zoom,h/650*zoom);
+      for(const [rx,ry] of [[416,181],[395,171]]){
+        ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2);
+        ctx.fillStyle='#18326b30';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle='#5990ea40';ctx.stroke();
+      }
+      ctx.restore();
       const targets=[focus || undefined,positions.get(a),positions.get(b)].flatMap(t=>t?[{...project(t),node:t.node}]:[]);
-      const protectedPoints=[...centers,...targets];
-      const start=positions.get(links[0]?.from),end=positions.get(links[0]?.to);
-      const channel=start && end?routeFlow(start,end,project,[]):undefined;
       teams.forEach((t,i)=>{
-        const {x,y,k}=centers[i],label=labels[i];
-        if(t.rank!==2){
-          const r=(55+Math.sqrt(t.count)*12)*k*Math.min(1,w/950);
-          ctx.drawImage(halos[t.tint%halos.length],x-r,y-r,r*2,r*2);
+        const {x,y,k}=discPosition(t.slot,pose.current,w,h);
+        const size=k*t.slot.scale*scale;
+        occupied.push({x,y,halfW:t.width*size/2,halfH:t.height*size/2});
+        labels[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) scale(${size})`;
+      });
+      // Structural rays connect the network emblem to the canopy; only observed tasks get moving tails.
+      for(const offset of [-.32,-.18,0,.18,.32]){
+        const angle=pose.current.yaw-Math.PI/2+offset*2.8;
+        const {x,y}=project({x:493*Math.cos(angle),y:0,z:493*Math.sin(angle)});
+        const cx=w*(.5+offset*.62),cy=h*.10;
+        ctx.beginPath();ctx.moveTo(w/2,h*.085);ctx.quadraticCurveTo(cx,cy,x,y);
+        ctx.strokeStyle=offset===-.32?'#ffce7ca6':'#6dabfc73';ctx.lineWidth=1;ctx.stroke();
+        if(Math.abs(offset)>.2){
+          const t=offset<0?.66:.76,u=1-t;
+          const px=u*u*w/2+2*u*t*cx+t*t*x,py=u*u*h*.085+2*u*t*cy+t*t*y;
+          dot(px,py,7*scale,offset<0?'#ffcc6640':'#67dbff40');
+          dot(px,py,3*scale,offset<0?'#ffcf75':'#84e5ff');
         }
-        const rect=placeLabel(centers[i],sizes[i].width,sizes[i].height,w,h,occupied,protectedPoints,channel);
-        label.style.visibility=rect?'visible':'hidden';
-        if(rect){
-          occupied.push(rect);
-          if(Math.abs(rect.y-y)>rect.halfH+30){
-            ctx.strokeStyle='#89bfee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(rect.x,rect.y);ctx.stroke();
-          }
-          label.style.transform=`translate(${rect.x}px,${rect.y}px) translate(-50%,-50%)`;
-        }
+      }
+      owners.forEach((_,i)=>{
+        const theta=((i+.5)/owners.length-.5)*1.26;
+        const x=w*(.5+zoom*.33*Math.sin(theta)),y=h*(horizon+zoom*(.18+.094*Math.cos(theta)));
+        const r=14*scale*zoom;
+        dot(x,y,r,'#102752');ctx.strokeStyle='#88aeebad';ctx.stroke();
+        dot(x,y-r*.24,r*.26,'#c0d5f3');
+        ctx.beginPath();ctx.ellipse(x,y+r*.44,r*.52,r*.35,0,Math.PI,2*Math.PI);ctx.fill();
+        occupied.push({x,y,halfW:r,halfH:r});
       });
       const accepted:DrawnFlow[]=[];
       for(const link of links){
         const from=positions.get(link.from),to=positions.get(link.to);
         if(!from || !to)continue;
-        const path=routeFlow(from,to,project,occupied,accepted);
+        const path=routeFlow(from,to,project,occupied,accepted,{width:w,height:h});
         if(!path)continue;
         accepted.push({from,to,path});
-        ctx.beginPath();ctx.strokeStyle='#75e4ffac';ctx.lineWidth=1.6;
+        const tone=accepted.length%2?'#ffd47c':'#67dfff';
+        ctx.beginPath();ctx.strokeStyle=tone+'bc';ctx.lineWidth=1.45;
         for(const p of path)ctx.lineTo(p.x,p.y);
         ctx.stroke();
         const t=reduce.matches?.55:(time%2400)/2400;
         for(let i=0;i<10;i++){
           const index=Math.max(0,t-i*.009)*32,j=Math.floor(index),f=index-j;
           const p=path[j],q=path[j+1];
-          dot(p.x+(q.x-p.x)*f,p.y+(q.y-p.y)*f,3-i*.28,i?'#76efff':'white');
+          dot(p.x+(q.x-p.x)*f,p.y+(q.y-p.y)*f,3-i*.28,i?tone:'white');
         }
       }
       const points=stars.map(star=>{
         const p=project(star),node=star.node,selected=node.id===a || node.id===b;
         const lit=active?matches.has(star):!a || near.has(node.id);
-        const dim=star.far && !active && !near.has(node.id);
-        return {...p,node,selected,lit,dim,r:(dim?1.7:3.5)*p.k,color:palette[star.tint%palette.length]};
+        return {...p,node,selected,lit,band:star.band,r:Math.min(3.45,2220/stars.length)*p.k*scale};
       }).sort((p,q)=>p.z-q.z);
       projected.current=points;
       for(const p of points){
-        const {x,y,r,node,selected,lit,dim}=p;
-        const color=dim?'#849abc':colors[node.status ?? ''] || p.color;
-        ctx.globalAlpha=selected?1:!lit?.12:dim?.55:Math.min(1,.85+p.z/850);
-        if(!dim && lit)dot(x,y,r*2.1,color+'2b');
+        const {x,y,r,node,selected,lit}=p;
+        const color=colors[node.status ?? ''] || '#b4c5e2';
+        ctx.globalAlpha=selected?1:!lit?.14:Math.min(1,.98+p.z/3900-p.band*.03);
         dot(x,y,r,color);
         if(selected || (active && lit && hits.length<=5)){
           ctx.strokeStyle='white';ctx.beginPath();ctx.arc(x,y,r+4,0,Math.PI*2);ctx.stroke();
@@ -173,10 +176,6 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         }
       }
       ctx.globalAlpha=1;
-      for(const core of cores.current){
-        const color=core.key.startsWith('team:')?'#5cdfff':'#849abc';
-        dot(core.x,core.y,10,color+'47');dot(core.x,core.y,7,color);dot(core.x,core.y,4,'white');
-      }
       for(const target of targets){
         const {x,y,node}=target;
         ctx.font='bold 13px sans-serif';
@@ -188,7 +187,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       }
     }
     frame=requestAnimationFrame(draw);
-    return ()=>{cancelAnimationFrame(frame);resize.disconnect();measure.disconnect();toolbar.disconnect();window.removeEventListener('resize',fit);box.removeEventListener('wheel',wheel)};
+    return ()=>{cancelAnimationFrame(frame);resize.disconnect();toolbar.disconnect();window.removeEventListener('resize',fit);box.removeEventListener('wheel',wheel)};
   });
 
   return <div className={s.overview} data-picked={!!a}><div className={s.map} role="region" aria-label="全网星图">
@@ -201,8 +200,6 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       </select>
       <select aria-label="展开团队" value="" onChange={e=>open(e.target.value)}><option value="" disabled>展开团队</option>
         {teams.map(t=><option key={t.key} value={t.key}>{t.parent && `${t.parent} / `}{t.name} {t.count}</option>)}</select>
-      <button onClick={()=>{spin(false);flight.current=null;pose.current={...home}}}>复位视角</button>
-      <button onClick={()=>{flight.current=null;spin(!spinning)}}>{spinning?'暂停自旋':'恢复自旋'}</button>
       <output>{active?`匹配 ${hits.length} / ${stars.length}`:`${stars.length} 个节点`}</output>
     </header>
     <div className={s.space}>
@@ -217,7 +214,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         onPointerMove={e=>{
           const d=drag.current;
           if(!d){const {offsetX:x,offsetY:y}=e.nativeEvent,n=hit(projected.current,x,y)?.node;
-            e.currentTarget.title=hit(cores.current,x,y)?.name ?? (n?`${n.alias} · ${n.path || n.id}`:'');return;}
+            e.currentTarget.title=n?`${n.alias} · ${n.path || n.id}`:'';return;}
           pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
           if(pinch.current){
             const next=distance();
@@ -231,13 +228,25 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
           const d=drag.current;drag.current=null;pointers.current.delete(e.pointerId);
           if(!d || d.moved)return;
           const {offsetX:x,offsetY:y}=e.nativeEvent;
-          const core=hit(cores.current,x,y),p=hit(projected.current,x,y);
-          if(core && (!p || Math.hypot(x-core.x,y-core.y)<=10))open(core.key);
-          else if(p)pick(p.node.id);
+          const p=hit(projected.current,x,y);
+          if(p)pick(p.node.id);
         }}/>
-      {teams.map(t=><button key={t.key} data-team={t.key} style={{borderColor:t.rank===2?'#475e80':palette[t.tint%palette.length]}}
+      <svg className={s.badge} viewBox="0 0 120 120" role="img" aria-label={`ANet · ${stars.length} Agent`}>
+        <circle cx="60" cy="60" r="54" fill="#081634" stroke="#547fff" strokeWidth="2"/>
+        <circle cx="60" cy="60" r="48" fill="#0b1c40" stroke="#6fa9ff"/>
+        <path d="M10 40 A54 54 0 0 1 61 6" stroke="#ffcb68" strokeWidth="3" fill="none"/>
+        <path d="M109 37 A54 54 0 0 1 95 101" stroke="#a08aff" strokeWidth="3" fill="none"/>
+        <path d="M39 64 49 33 60 64 60 33 78 64 78 33" fill="none" stroke="#69dcff" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round"/>
+        <text x="60" y="84" textAnchor="middle" fill="#f3f8ff" fontSize="11" fontWeight="600">ANet · {stars.length} Agent</text>
+      </svg>
+      {teams.map(t=><button key={t.key} data-team={t.key} data-muted={t.rank===2} title={`${t.parent?`${t.parent} / `:''}${t.name} ${t.count}`}
+        style={{width:t.width,height:t.height,fontSize:t.width>130?15:13}}
         onMouseEnter={()=>highlight(t.key)} onMouseLeave={()=>highlight('')} onClick={()=>open(t.key)}>
-        {t.parent && <small>{t.parent} · {t.total}</small>}<span title={t.name}>{t.name}</span><b>{t.count}</b></button>)}
+        <span>{t.name} <b>{t.count}</b></span></button>)}
+      <div className={s.tools}>
+        <button aria-label={spinning?'暂停自旋':'恢复自旋'} onClick={()=>{flight.current=null;spin(!spinning)}}>{spinning?'Ⅱ':'▷'}</button>
+        <button aria-label="复位视角" title="复位视角" onClick={()=>{spin(false);flight.current=null;pose.current={...home}}}>⟳</button>
+      </div>
     </div>
     <footer>{warning || (!stars.length?'暂无可见节点':'拖动旋转 · 滚轮缩放 · 点击星点查看往来 · 光弧为近 15 分钟任务')}</footer>
     </div>
