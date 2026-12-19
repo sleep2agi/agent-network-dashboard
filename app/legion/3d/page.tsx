@@ -29,7 +29,7 @@ import { LEGION_HEAVY_NODES, LEGION_HUGE_NODES, LEGION_LABEL_AGENTS, LEGION_LABE
 import { legionFetcher, deptFetcher, legionReadError, scopedUrl, type PeopleResponse, type DepartmentsResponse, type StatusResponse } from '../../lib/legion-data';
 import { useNetworkId } from '../../lib/network-context';
 import { NetworkRequiredNotice } from '../../components/NetworkRequiredNotice';
-import { buildLegionCamera, departmentDisc, dropSag, fitProjectedBodies, hitTest, nodeToVec3, projectPoint, projectScene, ringPath, RING_HEIGHT, type SceneNode } from '../../lib/legion-3d';
+import { buildLegionCamera, departmentDisc, dropSag, fitProjectedBodies, hitTest, legion3DAgentShrink, nodeToVec3, projectPoint, projectScene, ringPath, RING_HEIGHT, type SceneNode } from '../../lib/legion-3d';
 import { legionCircleBudget, legionCircleName, legionLabelLeader, placeLegionLabel, wrapLegionLabel, type LabelEllipse, type LabelRect } from '../../lib/legion-labels';
 import { drawLegionCore } from '../../lib/legion-core';
 import { EXPORT_FPS, LOOP_DURATION_MS, containRect, exportDimensions, loopProgress, loopYaw, pickRecordingMime, recordingFileName } from '../../lib/legion-recording';
@@ -353,12 +353,7 @@ const WORLD_R: Record<LegionNode['kind'], number> = {
 
 function nodeBody({ item, projected: p }: SceneNode<LegionNode>, people: number, agents = 0) {
   const crowd = item.kind === 'person' && people > LEGION_LABEL_PEOPLE ? 0.78 : 1;
-  // Agent 头像随规模收缩：331 个时环上相邻点实测只有 ~9.5px 间距，而头像直径 12.4px，
-  // 必然对叠成一团（2026-11-07 实测 124 对）。用 sqrt(200/n) 收缩到 0.78，
-  // 让「每像素多少个点」保持稳定；200 个以下不缩，小规模时头像仍然够大。
-  const agentShrink = item.kind === 'agent' && agents > 200
-    ? Math.max(0.62, Math.sqrt(200 / agents))
-    : 1;
+  const agentShrink = item.kind === 'agent' ? legion3DAgentShrink(agents) : 1;
   const worldR = item.kind === 'group' ? deptWorldRadius(item.depth ?? 1) : WORLD_R[item.kind];
   const coreScale = item.kind === 'core' ? CORE_SCALE : 1;
   const radius = Math.max(1.4, worldR * p.scale * crowd * agentShrink * coreScale);

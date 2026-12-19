@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { buildLegionLayout, toPixel, type LegionNode } from '../lib/legion-layout';
+import { buildLegion2DGeometry, buildLegionLayout, type LegionNode } from '../lib/legion-layout';
 import { LEGION_LABEL_PEOPLE } from '../lib/legion-view-constants';
 import { getAvatarUrl, useAvatarsVersion } from '../lib/avatars';
 import { legionFetcher as fetcher, deptFetcher, legionReadError, scopedUrl, type PeopleResponse, type DepartmentsResponse, type StatusResponse } from '../lib/legion-data';
@@ -273,25 +273,8 @@ export default function LegionPage() {
   // `.549`：同 3D —— Agent 还没到时不把"未知"画成 0。
   const agentsKnown = useMemo(() => layout.nodes.some(n => n.kind === 'agent'), [layout.nodes]);
 
-  const points = useMemo(() => {
-    if (size.width === 0 || size.height === 0) return new Map<string, { x: number; y: number }>();
-    const map = new Map<string, { x: number; y: number }>();
-    for (const node of layout.nodes) map.set(node.id, toPixel(node, size, 0.84));
-    // In a sparse diagram, keep each satellite outside its owner's click target.
-    // Use the projected direction so edges and labels stay attached at every size.
-    if (layout.nodes.length <= 32) {
-      for (const node of layout.nodes) {
-        if (node.kind !== 'agent' || !node.parentId?.startsWith('person:')) continue;
-        const owner = map.get(node.parentId), point = map.get(node.id);
-        if (!owner || !point) continue;
-        const dx = point.x - owner.x, dy = point.y - owner.y;
-        if (Math.hypot(dx, dy) >= 36) continue;
-        const angle = dx || dy ? Math.atan2(dy, dx) : node.angle;
-        map.set(node.id, { x: owner.x + 36 * Math.cos(angle), y: owner.y + 36 * Math.sin(angle) });
-      }
-    }
-    return map;
-  }, [layout, size]);
+  const scene2d = useMemo(() => buildLegion2DGeometry(layout, size), [layout, size]);
+  const points = scene2d.points;
 
   const matched = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -915,10 +898,8 @@ export default function LegionPage() {
     return () => cancelAnimationFrame(raf);
   }, [selected, size.width]);
 
-  const baseRadius = (Math.min(size.width, size.height) / 2) * 0.84;
-  // 节点尺寸随画布缩放：1280 下取 1，375 下约 0.66。不缩的话部门圆直径
-  // 44px 会大于环差，父子部门在窄屏上叠成一坨（实测 375 下圆心只差 29px）。
-  const nodeScale = Math.max(0.62, Math.min(1, Math.min(size.width, size.height) / 520));
+  const baseRadius = scene2d.baseRadius;
+  const nodeScale = scene2d.nodeScale;
   // Offset only department text; keep the node coordinates and hit areas intact.
   useEffect(() => {
     const svg = svgRef.current;
@@ -1422,7 +1403,7 @@ export default function LegionPage() {
                       key={ring.ring}
                       cx={size.width / 2}
                       cy={size.height / 2}
-                      r={(Math.min(size.width, size.height) / 2) * 0.84 * ring.radius}
+                      r={baseRadius * ring.radius}
                       fill="none"
                       stroke="var(--border)"
                       strokeDasharray="2 6"
@@ -1512,11 +1493,13 @@ export default function LegionPage() {
                     const dim = activeSet ? !activeSet.has(node.id) : false;
                     const isSelected = selected === node.id;
                     const statusValue = node.kind === 'agent' ? statusByAlias.get(node.label) : undefined;
-                    // 人多时把成员点收小：100 个 16px 圆挤在同一圈会连成一条白带，
-                    // 看不出「一个个的人」；和 3D 的 crowd 缩放同一个思路。
-                    const crowd = node.kind === 'person' && layout.stats.people > LEGION_LABEL_PEOPLE ? 0.72 : 1;
-                    const deptR = node.kind === 'group' ? ((node.depth ?? 1) <= 1 ? 24 : 16) : 0;
-                    const r = (node.kind === 'core' ? 48 : node.kind === 'group' ? deptR : node.kind === 'person' ? 16 : 7) * nodeScale * crowd;
+                    const metric = scene2d.metrics.get(node.id);
+                    const r = metric?.r ?? 7 * nodeScale;
+                    const haloR = metric?.haloR ?? r + 5;
+                    const hitR = metric?.hitR ?? r + 5;
+                    const strokeRingR = metric?.strokeRingR ?? r + 3;
+                    const strokeRingWidth = metric?.strokeRingWidth ?? 2;
+                    const nodeAngle = scene2d.angles.get(node.id) ?? node.angle;
                     const labelScale = Math.max(nodeScale, 0.85);
                     // 大盘（r≥18 的一级部门）把名字与人数都写在盘内两行；小盘仍在盘下。
                     const insideCount = node.kind === 'group' && (node.depth ?? 1) <= 1 && r >= 18;
@@ -1552,11 +1535,7 @@ export default function LegionPage() {
                             // 只比圆心距离会让大圆盘总是赢，实测 390 下 2/24 就是这样选错。
                             // 规则：触点落在某节点可视圆内 → 取半径**最小**的那个（最具体）；
                             //       都不在圆内 → 取到边缘最近的。
-                            const radiusOf = (n: LegionNode) => {
-                              const deptR = n.kind === 'group' ? ((n.depth ?? 1) <= 1 ? 24 : 16) : 0;
-                              const crowd = n.kind === 'person' && layout.stats.people > LEGION_LABEL_PEOPLE ? 0.72 : 1;
-                              return (n.kind === 'core' ? 48 : n.kind === 'group' ? deptR : n.kind === 'person' ? 16 : 7) * nodeScale * crowd;
-                            };
+                            const radiusOf = (n: LegionNode) => scene2d.metrics.get(n.id)?.r ?? 7 * nodeScale;
                             // 比较顺序（缺一不可）：
                             //   1) 触点在圆内优于圆外（点在谁身上就选谁）
                             //   2) 都在圆内：半径小的更具体（agent 点优于部门盘）
@@ -1613,7 +1592,7 @@ export default function LegionPage() {
                             部门只放到 r+6：深度 2 时相邻部门圆心最近只有 ~29px，
                             r+14 会让「平台」的命中圆盖住「后端」，点谁都选后端。 */}
                         <circle
-                          r={node.kind === 'core' ? 50 : node.kind === 'group' ? r + 6 : node.kind === 'person' ? r + 6 : r + 5}
+                          r={hitR}
                           fill="transparent"
                           style={{ pointerEvents: 'all' }}
                         />
@@ -1633,7 +1612,7 @@ export default function LegionPage() {
 
                             {/* 部门外圈软光：和 3D 的编制带一个语言，纯 SVG 圆，
                                 导出时由 inline() 解析颜色，不依赖滤镜。 */}
-                            <circle r={r + 5} fill="var(--info)" opacity={0.07} />
+                            <circle r={haloR} fill="var(--info)" opacity={0.07} />
                             <circle
                               r={r}
                               fill="var(--bg-elevated)"
@@ -1696,7 +1675,7 @@ export default function LegionPage() {
                           </>
                         ) : node.kind === 'person' ? (
                           <>
-                            <circle r={r + 4} fill="var(--fg)" opacity={0.05} />
+                            <circle r={haloR} fill="var(--fg)" opacity={0.05} />
                             <circle r={r} fill="var(--bg)" stroke={isSelected ? 'var(--hl)' : 'var(--fg)'} strokeWidth={isSelected ? 2 : 1} />
                             {(() => {
                               const url = getAvatarUrl(node.sublabel?.replace(/^@/, '') || node.label);
@@ -1722,9 +1701,9 @@ export default function LegionPage() {
                             {((layout.stats.people <= LEGION_LABEL_PEOPLE && personLabelAllowed.has(node.id)) || detailZoom >= 1.15 || isSelected || hovered === node.id) && (
                               <text
                                 textAnchor="middle"
-                                 x={-Math.sin(node.angle) * (r + 22 * labelScale)}
+                                 x={-Math.sin(nodeAngle) * (r + 22 * labelScale)}
                                  id={`legion-member-text-${node.id}`}
-                                y={Math.cos(node.angle) * (r + 22 * labelScale) + 3}
+                                y={Math.cos(nodeAngle) * (r + 22 * labelScale) + 3}
                                 className="fill-[var(--fg)] [paint-order:stroke] [stroke:var(--bg-secondary)] [stroke-width:3px]"
                                 style={{ fontSize: 10 * labelScale }}
                               >
@@ -1735,9 +1714,9 @@ export default function LegionPage() {
                           </>
                         ) : (
                           <>
-                            <circle r={r + 3} fill="none" stroke="var(--bg-secondary)" strokeWidth={2} />
+                            <circle r={strokeRingR} fill="none" stroke="var(--bg-secondary)" strokeWidth={strokeRingWidth} />
                             {/* 状态色外圈：离线也保持低亮，不掉成灰点。 */}
-                            <circle r={r + 5} fill={statusTone(statusValue)} opacity={statusValue === 'offline' ? 0.08 : 0.16} />
+                            <circle r={haloR} fill={statusTone(statusValue)} opacity={statusValue === 'offline' ? 0.08 : 0.16} />
                             <circle r={r} fill={statusTone(statusValue)} stroke={isSelected ? 'var(--hl)' : 'none'} strokeWidth={isSelected ? 2 : 0} />
                             {(detailZoom >= 1.4 || isSelected) && (
                               <text

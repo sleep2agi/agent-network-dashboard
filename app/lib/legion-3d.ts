@@ -73,16 +73,27 @@ export function depthDrop(kind?: string, depth?: number): number {
  *  tierBoost 只作用于「层高」（环高度 + 部门下沉），默认 1 = 行为不变；
  *  `?look=tier` 用它把落差放大，抖动不缩放（否则同层会重新变糊）。 */
 export function nodeToVec3(
-  node: { x: number; y: number; ring: number; order: number; kind?: string; depth?: number },
+  node: { x: number; y: number; ring: number; order: number; kind?: string; depth?: number; jitterScale?: number },
   scale = 1,
   tierBoost = 1,
 ): Vec3 {
   const tier = (RING_HEIGHT[node.ring] ?? 0) + depthDrop(node.kind, node.depth);
+  const jScale = node.jitterScale ?? 1;
   return {
     x: node.x * scale,
-    y: tier * tierBoost + jitterHeight(node.order, node.ring),
+    y: tier * tierBoost + jitterHeight(node.order, node.ring) * jScale,
     z: node.y * scale,
   };
+}
+
+/**
+ * 3D 轨道塔大规模 Agent 球体半径收缩系数：
+ * `≤200` 保持原尺寸 `1`；`>200` 随外环档位扩容平滑收敛至 `[0.46..1)`，
+ * 消除斜投影两侧的球体切向/径向叠压。
+ */
+export function legion3DAgentShrink(agentCount: number): number {
+  if (agentCount <= 200) return 1;
+  return Math.max(0.46, Math.sqrt(160 / agentCount));
 }
 
 /** 父部门 → 子部门这条线在屏幕上下垂多少像素。

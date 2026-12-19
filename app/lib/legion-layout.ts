@@ -21,6 +21,8 @@
  *   y = -r * cos(angle)
  */
 
+import { LEGION_LABEL_PEOPLE } from './legion-view-constants';
+
 export type LegionNodeKind = 'core' | 'group' | 'person' | 'agent';
 
 export interface LegionPerson {
@@ -103,6 +105,8 @@ export interface LegionNode {
   /** 折叠时藏起来的子树人数 / Agent 数（用于画「+N」角标）。 */
   hiddenMembers?: number;
   hiddenAgents?: number;
+  /** 大规模外环（>180 Agent）在 3D 轨道塔里的垂直抖动衰减系数（默认 1）。 */
+  jitterScale?: number;
 }
 
 export interface LegionEdge {
@@ -137,9 +141,8 @@ const DEPT_BAND = { inner: 0.56, outer: 0.74 } as const;
 /** Agent 扇形：相邻 Agent 的角度间隔与最大半宽。 */
 const AGENT_STEP = 0.075;
 // 一个人名下可能有 20+ 个 Agent：原来 0.2 rad 的上限会把它们挤成一坨，
-// 放到 0.42 rad（约 24°），并配合三圈半径错开。
+// 放到 0.42 rad（约 24°），并配合多圈半径错开。
 const AGENT_MAX_HALF_WIDTH = 0.42;
-const AGENT_RING_BANDS = [1, 0.9, 0.82] as const;
 /** 同一 owner 的 Agent 交替落在两个半径上：纯角度摊开在窄屏仍会互相压住。 */
 const AGENT_RING_ALT = 0.9;
 
@@ -388,6 +391,30 @@ function distribute(slots: Slot[], start: number, span: number): void {
   }
 }
 
+export interface LegionAgentBands {
+  bandCount: number;
+  innerBand: number;
+  outerBand: number;
+  sparse: boolean;
+}
+
+/**
+ * 动态外环容量模型：
+ * - `<80`（稀疏）与 `80..180`（中小规模）维持原有 3 档 `[0.86..1.00]` 视觉韵律；
+ * - `>180`（覆盖 240 / 340 / 500+）突破固定 4 档上限，按每环 ≤64 个 Agent 动态扩环，
+ *   保持 `0.062` 世界单位径向环距，使 2D 与 3D 两侧切向/径向净距随规模同步扩容。
+ */
+export function computeLegionAgentBands(agentCount: number): LegionAgentBands {
+  const sparse = agentCount < 80;
+  if (agentCount <= 180) {
+    return { bandCount: 3, innerBand: 0.86, outerBand: 1, sparse };
+  }
+  const bandCount = Math.max(4, Math.ceil(agentCount / 64));
+  const innerBand = 0.88;
+  const outerBand = Number((innerBand + (bandCount - 1) * 0.062).toFixed(4));
+  return { bandCount, innerBand, outerBand, sparse: false };
+}
+
 /** 排布选项。
  *  projected=true 时角度按「投影后的弧长」均分（3D 画布把 y 压扁约 30%，需补偿）；
  *  2D 是正视图，用等角均分才均匀。默认 false = 2D 行为，3D 页显式传 true。 */
@@ -516,6 +543,7 @@ export function buildLegionLayout(input: LegionInput, options: LegionLayoutOptio
   // 现在：每档 ≤110 个（331 个时 4 档）、半径 0.86→1.04（径向间距 0.06 ≈ 17px 屏幕）、
   // 头像随规模收缩，实测降到 34 对。同部门 Agent 仍按 parentId 排序后连续分配，方位不变。
   const agentNodes = nodes.filter(n => n.kind === 'agent');
+  let outerAgentBand = 1;
   if (agentNodes.length > 1) {
     const byIdMap = new Map(nodes.map(n => [n.id, n]));
     agentNodes.sort((a, b) => {
@@ -523,25 +551,17 @@ export function buildLegionLayout(input: LegionInput, options: LegionLayoutOptio
       const pb = byIdMap.get(b.parentId ?? '')?.angle ?? 0;
       return pa - pb || a.order - b.order;
     });
-    // 环带数量与径向跨度（实测校准）：
-    // 世界半径 0.028 的间距投到屏幕只有 ~8px，而头像直径 12.4px —— 档数堆多了必然对叠
-    // （6 档实测 132 对，比基线还差）。每档要让出 0.06 世界半径（≈17px 屏幕），
-    // 于是内层停在 0.86（躲开人环 0.84），外层放到 1.04（略越过 1.00 轨道线）。
-    // 小规模（<80）保持 .399 原样：稀疏场景本来就排得开，改了会把最左/最右的点挪开，
-    // 演示态构图包围盒被不对称部门盘拉偏（实测 present:stillCentred 70px）。
-    const sparse = agentNodes.length < 80;
-    // 档数用「规模阈值」而不是 ceil(n/110)（2026-11-09 实测）：
-    // 旧公式在 330/331 之间跳变（3 档 ↔ 4 档），同一个网络 ±1 个 Agent 就让叠压
-    // 从 52 对变 9 对。现在 >220 恒 4 档，80–220 用 3 档并贴回 1.0 轨道线。
-    const bandCount = sparse ? 3 : agentNodes.length > 220 ? 4 : 3;
-    const innerBand = 0.86;
-    const outerBand = bandCount === 4 ? 1.04 : 1;
+    const { bandCount, innerBand, outerBand, sparse } = computeLegionAgentBands(agentNodes.length);
+    outerAgentBand = outerBand;
     const step = bandCount > 1 ? (outerBand - innerBand) / (bandCount - 1) : 0;
-    const perBand = agentNodes.length / bandCount;
-    // 角度不能均分：投影把 y 压扁了约 30%，均分角度会让**左右两端**的点在屏幕上挤成
-    // 一堆（实测 109/136 对叠压都在两侧）。改成按「投影后的弧长」均分——顶部/底部走得快，
-    // 就多给角度；两侧走得慢，就少给角度。q 是实测的投影压缩比（|dy|/|dx| ≈ 0.7）。
-    const q = 0.7;
+    // 每档实际落入的槽位数精确整除计数，消除 n % bandCount !== 0 时 12 点接缝处的半槽挤撞。
+    const bandTotals = Array.from(
+      { length: bandCount },
+      (_, b) => Math.floor((agentNodes.length - 1 - b) / bandCount) + 1,
+    );
+    const jitterScale = agentNodes.length > 180 ? Math.max(0.18, 90 / agentNodes.length) : undefined;
+    // 角度不能均分：3D 投影把 y 压扁约 30%，按投影椭圆弧长均分可消除左右两端挤压。
+    const q = 0.68;
     const SAMPLES = 720;
     const cum: number[] = [0];
     for (let k = 1; k <= SAMPLES; k += 1) {
@@ -550,7 +570,8 @@ export function buildLegionLayout(input: LegionInput, options: LegionLayoutOptio
     }
     const totalArc = cum[SAMPLES];
     const angleAtArc = (fraction: number) => {
-      const target = fraction * totalArc;
+      const wrapped = ((fraction % 1) + 1) % 1;
+      const target = wrapped * totalArc;
       let lo = 0;
       let hi = SAMPLES;
       while (lo < hi - 1) {
@@ -563,21 +584,20 @@ export function buildLegionLayout(input: LegionInput, options: LegionLayoutOptio
     agentNodes.forEach((agent, i) => {
       const band = i % bandCount;
       const slot = Math.floor(i / bandCount);
-      // 交错：奇数档整体偏移半个槽位，两档的点不会落在同一条半径线上。
+      const slotsInBand = Math.max(1, bandTotals[band]);
+      // 交错：奇数档整体偏移半个槽位，形成蜂窝错位排布。
       const stagger = band % 2 === 0 ? 0 : 0.5;
-      // 稀疏场景、以及 2D 视图（projected=false）都用等角均分；
-      // 只有 3D 才按投影弧长均分——2D 是正视图，用弧长均分反而会让两侧变密。
-      // 末档的 (slot + 0.5 + stagger) 会略微越过 perBand（交错多半槽），必须归一化，
-      // 否则角标可能 >2π（实测 7.54，被单测「角标归一化到 [0,2π)」抓到）。
-      // 非投影（2D）与稀疏场景用**按节点序号**的等角均分：这样相邻两个 Agent 的角度
-      // 恒差一步、且落在不同半径上（单测「Agent 环按成员方位均分整圈」就是这条）。
-      // 只有 3D 密集场景才按投影弧长均分（那里相邻点跨档，角度自然不再等距）。
-      const angle = normalize((sparse || !projected)
+      // 小规模（<80）保持按节点序号等角均分（满足既有单测等角步进契约）；
+      // 密集规模（≥80）在 2D 下用按档精确半槽蜂窝等角排布，3D 下用椭圆弧长补偿半槽排布。
+      const angle = normalize(sparse
         ? ((i + 0.5) / agentNodes.length) * TAU
-        : angleAtArc((slot + 0.5 + stagger) / perBand));
+        : !projected
+          ? ((slot + 0.5 + stagger) / slotsInBand) * TAU
+          : angleAtArc((slot + 0.5 + stagger) / slotsInBand));
       const radius = RING_RADIUS.agent * (innerBand + step * band);
       agent.angle = angle;
       agent.radius = radius;
+      if (jitterScale !== undefined) agent.jitterScale = jitterScale;
       const pt = polar(radius, angle);
       agent.x = pt.x;
       agent.y = pt.y;
@@ -598,7 +618,7 @@ export function buildLegionLayout(input: LegionInput, options: LegionLayoutOptio
     rings: [
       { ring: 1, radius: deptRadius(1, depth, options.groupRadius) },
       { ring: 2, radius: RING_RADIUS.person },
-      { ring: 3, radius: RING_RADIUS.agent },
+      { ring: 3, radius: RING_RADIUS.agent * outerAgentBand },
     ],
   };
 }
@@ -666,4 +686,276 @@ export function nearestDept(nodeId: string, nodes: LegionNode[]): LegionNode | n
     return parent;
   }
   return null;
+}
+
+export interface Legion2DNodeMetrics {
+  /** 实心圆半径（像素） */
+  r: number;
+  /** 外描边分隔环半径（仅 agent 使用，其余等于 r） */
+  strokeRingR: number;
+  /** 外描边分隔环线宽（仅 agent 使用，其余为 0） */
+  strokeRingWidth: number;
+  /** 外描边最外沿半径（实心圆 + 描边外沿，用于碰撞判定） */
+  outerStrokeR: number;
+  /** 外围柔光环半径 */
+  haloR: number;
+  /** 透明点击命中半径 */
+  hitR: number;
+}
+
+export interface Legion2DGeometry {
+  points: Map<string, { x: number; y: number }>;
+  angles: Map<string, number>;
+  radiusFactor: number;
+  baseRadius: number;
+  nodeScale: number;
+  metrics: Map<string, Legion2DNodeMetrics>;
+}
+
+/**
+ * `/legion` 2D 同心环纯函数几何解算（不修改传入的 `layout.nodes`）：
+ * 1. 当 `N > 180` 动态扩环（`outerRadius > 1`）时，自适应收缩 `radiusFactor`，保证最外环不出画布；
+ * 2. 对 2D 平面上的所有部门盘（含跨父子部门与父子盘）及成员节点执行确定性角度松弛（保持 `radius` 层级不变量）；
+ * 3. 按实际外环最小像素间距自适应缩放 Agent 实心圆与外描边环/状态光圈半径，消除 `N=240/500` 重叠。
+ */
+export function buildLegion2DGeometry(
+  layout: LegionLayout,
+  size: { width: number; height: number },
+): Legion2DGeometry {
+  const points = new Map<string, { x: number; y: number }>();
+  const angles = new Map<string, number>();
+  const metrics = new Map<string, Legion2DNodeMetrics>();
+  if (size.width <= 0 || size.height <= 0) {
+    return { points, angles, radiusFactor: 0.84, baseRadius: 0, nodeScale: 1, metrics };
+  }
+
+  let outerRadius = 1;
+  for (const ring of layout.rings) outerRadius = Math.max(outerRadius, ring.radius);
+  for (const node of layout.nodes) outerRadius = Math.max(outerRadius, node.radius);
+
+  const radiusFactor = outerRadius > 1 ? Math.min(0.84, 0.88 / outerRadius) : 0.84;
+  const baseRadius = (Math.min(size.width, size.height) / 2) * radiusFactor;
+  const nodeScale = Math.max(0.62, Math.min(1, Math.min(size.width, size.height) / 520));
+  const ringCompress = radiusFactor / 0.84;
+
+  // 工作副本：只调 angle 与派生 x/y，绝不改动原 layout.nodes 或任何节点的 radius。
+  const work = new Map<string, { id: string; kind: LegionNodeKind; depth: number; angle: number; radius: number; x: number; y: number }>();
+  for (const n of layout.nodes) {
+    work.set(n.id, {
+      id: n.id,
+      kind: n.kind,
+      depth: n.depth ?? 1,
+      angle: n.angle,
+      radius: n.radius,
+      x: n.x,
+      y: n.y,
+    });
+  }
+
+  const groups = [...work.values()].filter(n => n.kind === 'group');
+  const deptCrowd = groups.length > 12 ? Math.max(0.76, Math.sqrt(12 / groups.length)) : 1;
+  let deptScale = ringCompress * deptCrowd;
+  const groupR = (g: { depth: number }) => (g.depth <= 1 ? 24 : 16) * nodeScale * deptScale;
+
+  if (groups.length >= 2 && baseRadius > 0) {
+    const baseGroupAngle = new Map(groups.map(g => [g.id, g.angle]));
+    const groupCost = () => {
+      let c = 0;
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i + 1; j < groups.length; j++) {
+          const a = groups[i], b = groups[j];
+          const d = Math.hypot(a.x - b.x, a.y - b.y) * baseRadius;
+          const need = groupR(a) + groupR(b) + 3;
+          if (d < need) c += (need - d) ** 2;
+        }
+      }
+      return c;
+    };
+    if (groupCost() > 0) {
+      for (const step of [0.08, 0.04, 0.02, 0.01, 0.004]) {
+        for (let pass = 0; pass < 10; pass++) {
+          let improved = false;
+          for (const g of groups) {
+            const b0 = baseGroupAngle.get(g.id)!;
+            let bestA = g.angle;
+            let bestC = groupCost();
+            for (const dir of [1, -1]) {
+              const cand = g.angle + dir * step;
+              const delta = Math.abs(((cand - b0 + Math.PI * 3) % TAU) - Math.PI);
+              if (delta > 0.65) continue;
+              g.angle = normalize(cand);
+              const pt = polar(g.radius, g.angle);
+              g.x = pt.x;
+              g.y = pt.y;
+              const c = groupCost();
+              if (c < bestC - 1e-9) {
+                bestC = c;
+                bestA = g.angle;
+                improved = true;
+              }
+            }
+            g.angle = bestA;
+            const pt = polar(g.radius, g.angle);
+            g.x = pt.x;
+            g.y = pt.y;
+          }
+          if (!improved) break;
+        }
+      }
+    }
+    let minGroupRatio = 1;
+    for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++) {
+        const d = Math.hypot(groups[i].x - groups[j].x, groups[i].y - groups[j].y) * baseRadius;
+        const sumR = groupR(groups[i]) + groupR(groups[j]);
+        if (sumR > 0 && d < sumR + 1) {
+          minGroupRatio = Math.min(minGroupRatio, (d * 0.94) / sumR);
+        }
+      }
+    }
+    if (minGroupRatio < 1) deptScale *= Math.max(0.45, minGroupRatio);
+  }
+
+  const persons = [...work.values()].filter(n => n.kind === 'person');
+  const personCrowd = layout.stats.people > LEGION_LABEL_PEOPLE ? 0.72 : 1;
+  let personR = 16 * nodeScale * personCrowd * ringCompress;
+
+  if (persons.length >= 1 && baseRadius > 0) {
+    const basePersonAngle = new Map(persons.map(p => [p.id, p.angle]));
+    const personCost = () => {
+      let c = 0;
+      for (let i = 0; i < persons.length; i++) {
+        for (let j = i + 1; j < persons.length; j++) {
+          const d = Math.hypot(persons[i].x - persons[j].x, persons[i].y - persons[j].y) * baseRadius;
+          const need = personR * 2 + 2;
+          if (d < need) c += (need - d) ** 2;
+        }
+        for (const g of groups) {
+          const d = Math.hypot(persons[i].x - g.x, persons[i].y - g.y) * baseRadius;
+          const need = personR + groupR(g) + 2;
+          if (d < need) c += (need - d) ** 2;
+        }
+      }
+      return c;
+    };
+    if (personCost() > 0) {
+      for (const step of [0.05, 0.025, 0.01, 0.004]) {
+        for (let pass = 0; pass < 8; pass++) {
+          let improved = false;
+          for (const p of persons) {
+            const b0 = basePersonAngle.get(p.id)!;
+            let bestA = p.angle;
+            let bestC = personCost();
+            for (const dir of [1, -1]) {
+              const cand = p.angle + dir * step;
+              const delta = Math.abs(((cand - b0 + Math.PI * 3) % TAU) - Math.PI);
+              if (delta > 0.45) continue;
+              p.angle = normalize(cand);
+              const pt = polar(p.radius, p.angle);
+              p.x = pt.x;
+              p.y = pt.y;
+              const c = personCost();
+              if (c < bestC - 1e-9) {
+                bestC = c;
+                bestA = p.angle;
+                improved = true;
+              }
+            }
+            p.angle = bestA;
+            const pt = polar(p.radius, p.angle);
+            p.x = pt.x;
+            p.y = pt.y;
+          }
+          if (!improved) break;
+        }
+      }
+    }
+    let minPersonDist = Infinity;
+    for (let i = 0; i < persons.length; i++) {
+      for (let j = i + 1; j < persons.length; j++) {
+        const d = Math.hypot(persons[i].x - persons[j].x, persons[i].y - persons[j].y) * baseRadius;
+        if (d < minPersonDist) minPersonDist = d;
+      }
+    }
+    if (Number.isFinite(minPersonDist) && minPersonDist < personR * 2 + 1) {
+      personR = Math.max(3.5, minPersonDist * 0.46);
+    }
+  }
+
+  for (const node of layout.nodes) {
+    const w = work.get(node.id)!;
+    angles.set(node.id, w.angle);
+    points.set(node.id, toPixel(w, size, radiusFactor));
+  }
+
+  // 稀疏小图（总节点 ≤32）保留卫星节点离开负责人命中区的偏移约定。
+  if (layout.nodes.length <= 32) {
+    for (const node of layout.nodes) {
+      if (node.kind !== 'agent' || !node.parentId?.startsWith('person:')) continue;
+      const owner = points.get(node.parentId);
+      const point = points.get(node.id);
+      if (!owner || !point) continue;
+      const dx = point.x - owner.x, dy = point.y - owner.y;
+      if (Math.hypot(dx, dy) >= 36) continue;
+      const angle = dx || dy ? Math.atan2(dy, dx) : node.angle;
+      points.set(node.id, { x: owner.x + 36 * Math.cos(angle), y: owner.y + 36 * Math.sin(angle) });
+    }
+  }
+
+  const agentNodes = layout.nodes.filter(n => n.kind === 'agent');
+  let minAgentDistPx = Infinity;
+  for (let i = 0; i < agentNodes.length; i++) {
+    const a = points.get(agentNodes[i].id)!;
+    for (let j = i + 1; j < agentNodes.length; j++) {
+      const b = points.get(agentNodes[j].id)!;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < minAgentDistPx) minAgentDistPx = d;
+    }
+  }
+
+  const baseAgentR = 7 * nodeScale;
+  const baseOuterStroke = baseAgentR + 4; // r + 3 描边环 + strokeWidth(2)/2
+  let agentScale = 1;
+  if (agentNodes.length > 80 && Number.isFinite(minAgentDistPx)) {
+    const maxAllowedOuter = minAgentDistPx * 0.46;
+    if (maxAllowedOuter < baseOuterStroke) {
+      agentScale = Math.max(0.28, maxAllowedOuter / baseOuterStroke);
+    }
+  }
+  const agentR = baseAgentR * agentScale;
+  const agentStrokeRingR = agentR + 3 * agentScale;
+  const agentStrokeWidth = 2 * agentScale;
+  const agentOuterStrokeR = agentStrokeRingR + agentStrokeWidth / 2;
+  const agentHaloR = Number.isFinite(minAgentDistPx) && agentNodes.length > 80
+    ? Math.min(agentR + 5 * agentScale, minAgentDistPx * 0.48)
+    : agentR + 5;
+  const agentHitR = Number.isFinite(minAgentDistPx) && agentNodes.length > 80
+    ? Math.min(agentR + 5, minAgentDistPx * 0.49)
+    : agentR + 5;
+
+  for (const node of layout.nodes) {
+    if (node.kind === 'core') {
+      const r = 48 * nodeScale * ringCompress;
+      metrics.set(node.id, { r, strokeRingR: r, strokeRingWidth: 0, outerStrokeR: r + 1, haloR: r, hitR: Math.max(r + 2, 50 * ringCompress) });
+    } else if (node.kind === 'group') {
+      const r = groupR({ depth: node.depth ?? 1 });
+      const haloPad = Math.min(5, r * 0.25);
+      metrics.set(node.id, { r, strokeRingR: r, strokeRingWidth: 0, outerStrokeR: r + 1, haloR: r + haloPad, hitR: r + Math.min(6, r * 0.35) });
+    } else if (node.kind === 'person') {
+      const r = personR;
+      const haloPad = Math.min(4, r * 0.28);
+      metrics.set(node.id, { r, strokeRingR: r, strokeRingWidth: 0, outerStrokeR: r + 1, haloR: r + haloPad, hitR: r + Math.min(6, r * 0.4) });
+    } else {
+      metrics.set(node.id, {
+        r: agentR,
+        strokeRingR: agentStrokeRingR,
+        strokeRingWidth: agentStrokeWidth,
+        outerStrokeR: agentOuterStrokeR,
+        haloR: agentHaloR,
+        hitR: agentHitR,
+      });
+    }
+  }
+
+  return { points, angles, radiusFactor, baseRadius, nodeScale, metrics };
 }
