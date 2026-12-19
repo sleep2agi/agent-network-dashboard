@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FLEET_THRESHOLD, FLEET_WIDTH, layoutFleet } from '../lib/topology-fleet';
+import { FleetGuides, FleetInspector } from './TopologyFleet';
+import { useId, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useRouter } from 'next/navigation';
 import { Session } from './types';
@@ -672,6 +674,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   // truncated-flow footer is the one place where the user logically
   // wants to leave: "show me the rest of the flows" → /messages.
   const router = useRouter();
+  const clip = useId();
+  const [fleetSearch, setFleetSearch] = useState('');
   const [messages, setMessages] = useState<MessageFlow[]>([]);
   const [tasks, setTasks] = useState<TaskFlow[]>([]);
   // Issue #87: ring | grid layout toggle. Ring is the tiered-radial default;
@@ -805,6 +809,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   }, []);
 
   const {
+    fleet,
     onlineNodes,
     offlineNodes,
     nodePositions,
@@ -858,6 +863,20 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
     const offline = sessions.filter(s => !presenceIsOnline(s, sseSessions) && !isGhost(s)).sort(byAlias);
     const positions: Record<string, Point> = {};
 
+    if (layout !== 'tree' && online.length + offline.length > FLEET_THRESHOLD) {
+      const all = [...online, ...offline];
+      const groups = computeGroups(all);
+      const dense = layoutFleet(layout, all.map(s => s.alias), groups);
+      const links = buildFlowLinks(messages, tasks, dense.positions);
+      return {
+        fleet: dense, onlineNodes: online, offlineNodes: offline,
+        nodePositions: dense.positions,
+        flowLinks: links, activeAliases: new Set(links.flatMap(link => [link.from, link.to])),
+        groupKeys: groups, groupBoxes: [], gridContentBottom: 0,
+        treeConnectors: { lines: [], synthLabels: [], synthRoot: false } as TreeLayout,
+        treeContentBox: null,
+      };
+    }
     if (layout === 'grid') {
       // Issue #87 + #111: group-banded grid. Nodes are sorted by alias so
       // same-prefix aliases are adjacent; each multi-member prefix group then
@@ -1021,7 +1040,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
       // common (30-node fleets reach ~774 px, viewBox is 680).
       const gridContentBottom = gy0 + totalRows * cellH + 8;
       return {
-        onlineNodes: online,
+        fleet: null, onlineNodes: online,
         offlineNodes: offline,
         nodePositions: positions,
         flowLinks: links,
@@ -1278,7 +1297,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
       links.forEach(link => { active.add(link.from); active.add(link.to); });
 
       return {
-        onlineNodes: online,
+        fleet: null, onlineNodes: online,
         offlineNodes: offline,
         nodePositions: positions,
         flowLinks: links,
@@ -1361,7 +1380,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
     const groupKeys = computeGroups([...online, ...offline]);
 
     return {
-      onlineNodes: online,
+      fleet: null, onlineNodes: online,
       offlineNodes: offline,
       nodePositions: positions,
       flowLinks: links,
@@ -1388,6 +1407,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   // by the ghost count — the panel disagreed with its own breakdown. Count
   // the drawn nodes so header ≡ working + idle + offline.
   const drawnNodeCount = onlineNodes.length + offlineNodes.length;
+  const fleetNodes = useMemo(() => [...onlineNodes, ...offlineNodes], [onlineNodes, offlineNodes]);
+  const needle = fleetSearch.trim().toLowerCase();
   // Round 6 / Loop: vendor distribution for the header chip — at a glance
   // "what's in the fleet" (A:5 M:2 O:8 书:12 …) without opening a node.
   // Sorted by count desc; "unknown" vendors collapse into a "?" bucket.
@@ -1845,8 +1866,15 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
 
   // persist view
   useEffect(() => {
+    if (fleet) return;
     try { localStorage.setItem('anet-topo-view', JSON.stringify(view)); } catch {}
-  }, [view]);
+  }, [view, fleet]);
+
+  const inFleet = !!fleet;
+  useEffect(() => {
+    if (inFleet) setView({ zoom: 1, x: 0, y: 0 });
+    setFleetSearch('');
+  }, [inFleet, layout]);
 
   // track fullscreen state (button label + Esc-exit sync)
   useEffect(() => {
@@ -1862,6 +1890,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
     const svg = svgRef.current;
     if (!svg) return;
     const onWheel = (e: WheelEvent) => {
+      if ((e.target as Element)?.closest('[data-fleet-inspector]')) return;
       // Round 23 / Loop: only zoom on Ctrl/Meta+wheel when inline; plain
       // wheel over the canvas keeps scrolling the page (the topo sits at
       // the top of /; trapping page scroll mid-page is the classic
@@ -3412,7 +3441,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                   {/* R362 sibling — online-chip digit gains font-semibold. */}
                   {/* R539 sibling — online chip digit. Same idiom as
                       working chip above (group-hover:tracking-wide). */}
-                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-online-chip-digit>{onlineNodes.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-online-chip-unit> online</span>
+                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-online-chip-digit>{onlineNodes.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-online-chip-unit>{fleet ? " 在线" : " online"}</span>
                 </span>
               </>
             );
@@ -3629,7 +3658,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                     chip-row 'working / online / active links' unit
                     spans (chip-level font-medium R313). data-fleet-
                     pressure-kicker attr exposes the kicker for tests. */}
-                <span className="text-[11px] tracking-wide font-medium" data-fleet-pressure-kicker>pressure</span>
+                <span className="text-[11px] tracking-wide font-medium" data-fleet-pressure-kicker>{fleet ? "忙碌率" : "pressure"}</span>
                 {/* Round 374 / Loop: pressure-bar height h-1.5 → h-2
                     (6 → 8 px) — sibling visual-weight bump (8th anchor
                     in the family):
@@ -4891,7 +4920,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 {/* R362 sibling — active-links chip digit gains font-semibold. */}
                 {/* R539 sibling — active-links chip digit. Same idiom
                     as working + online above. */}
-                <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-active-links-chip-digit>{flowLinks.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-active-links-chip-unit> active link{flowLinks.length === 1 ? '' : 's'}</span>
+                <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-active-links-chip-digit>{flowLinks.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-active-links-chip-unit>{fleet ? " 活跃连接" : flowLinks.length === 1 ? " active link" : " active links"}</span>
                 {rel ? (() => {
                   // Round 161 / Loop: extend R160's recency-pip
                   // vocabulary up one scope — from per-flow row to
@@ -6096,6 +6125,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               a 300ms ease-out glide instead of a jolt. Respects prefers-
               reduced-motion via the R29 globals.css blanket override that
               neutralises transition-duration universally. */}
+          {fleet && <defs><clipPath id={clip}><rect width={FLEET_WIDTH} height={656} /></clipPath></defs>}
+          <g clipPath={fleet ? 'url(#' + clip + ')' : undefined}>
           <g
             transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}
             data-topo-viewport
@@ -6123,7 +6154,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
           {/* Issue #87: radar/ring ambiance renders only in ring layout —
               grid mode drops it so the concentric rings don't sit behind a
               rectangular grid. */}
-          {layout === 'ring' && (<>
+          {!fleet && layout === 'ring' && (<>
           {/* R52: radar bg is pure decoration — drop its pointer events so
               the hub <g> under it (and any future inner-disk affordances)
               can receive clicks. Previously the r=330 disc intercepted
@@ -6524,7 +6555,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               4 surfaces, 1 signal. Same cadence ladder 2.8/2.4/2.0/
               1.6s — 1.75× range from calm to busy, capped so the
               network never feels frantic. */}
-          {layout === 'ring' && (() => {
+          {!fleet && layout === 'ring' && (() => {
             const busy = workingCount === 0 ? 0
                        : workingCount <= 2 ? 1
                        : workingCount <= 5 ? 2
@@ -7980,10 +8011,34 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
           })}
 
           {/* directed message flows */}
+          {fleet && layout === 'grid' && <FleetGuides fleet={fleet} ink={pal} online={onlineNodes.length} count={drawnNodeCount}
+            activeGroup={activeGroup} onGroup={key => setPinnedGroup(prev => prev === key ? null : key)} onFit={fitView} />}
           {flowLinks.map((link, index) => {
             const from = nodePositions[link.from];
             const to = nodePositions[link.to];
             if (!from || !to) return null;
+            if (fleet) {
+              const path = curvePath(from, to, 20);
+              const focused = activeEdgeKey === link.key || hoveredAlias === link.from || hoveredAlias === link.to;
+              return (
+                <g key={link.key} onMouseEnter={() => setHoveredEdgeKey(link.key)} onMouseLeave={() => setHoveredEdgeKey(null)}
+                  role="button" tabIndex={0} aria-pressed={pinnedEdgeKey === link.key}
+                  onPointerDown={e => e.stopPropagation()}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setPinnedEdgeKey(prev => prev === link.key ? null : link.key);
+                    }
+                  }}
+                  onClick={() => setPinnedEdgeKey(prev => prev === link.key ? null : link.key)}>
+                  <title>{link.from} → {link.to} · {link.count}</title>
+                  <path d={path} fill="none" stroke={pal.flowEdge} strokeOpacity={focused ? 1 : .34} strokeWidth={focused ? 2 : 1} />
+                  {!reducedMotion && <circle r="2.5" fill={pal.flowParticle} pointerEvents="none">
+                    <animateMotion path={path} dur="3s" repeatCount="indefinite" />
+                  </circle>}
+                </g>
+              );
+            }
 
             // Round 7 / Loop: lift now scales with distance so short links
             // aren't over-bent (long links keep the ~36px hump), and the
@@ -9430,7 +9485,9 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               breath on the static halo (4s, ±15% from base), so the hub
               stays alive without throwing kinetic energy outward. The
               dual-circle "lit lamp" core is unchanged. */}
-          {layout === 'ring' && (<g
+          {fleet && layout === 'ring' && <FleetGuides fleet={fleet} ink={pal} online={onlineNodes.length} count={drawnNodeCount}
+            activeGroup={activeGroup} onGroup={key => setPinnedGroup(prev => prev === key ? null : key)} onFit={fitView} />}
+          {!fleet && layout === 'ring' && (<g
             data-topo-hub
             data-topo-hub-hovered={hoveredHub ? 'true' : 'false'}
             // Round 159 / Loop: the hub is the most visually
@@ -10513,7 +10570,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
           </g>)}
 
           {/* agent nodes */}
-          {[...onlineNodes, ...offlineNodes].map((session, nodeIdx) => {
+          {fleetNodes.map((session, nodeIdx) => {
             const pos = nodePositions[session.alias];
             if (!pos) return null;
 
@@ -10524,7 +10581,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
             const isActive = activeAliases.has(session.alias);
             // #113: node size scales with the S/M/L control; halos, labels,
             // badge and avatar all derive from `radius` so they follow.
-            const radius = Math.round((isOnline ? 26 : 18) * nodeScale);
+            const radius = fleet ? fleet.spacing * Math.min(layout === 'ring' ? .33 : .4, nodeScale * .36) : Math.round((isOnline ? 26 : 18) * nodeScale);
             // Round 109/110 (Vincent 4582 + 4583 P0): at high node counts
             // the 100px opaque label cards overlapped each other and
             // covered neighbouring avatars. But hiding text entirely went
@@ -10625,7 +10682,9 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                   // consistent. Vendor lookup uses the same vendorForModel
                   // helper the avatar render uses, keyed by initial so the
                   // chip and the avatar always agree on grouping.
-                  opacity: hoveredEdgeEndpoints && !hoveredEdgeEndpoints.has(session.alias) && chatAlias !== session.alias
+                  opacity: fleet && needle && !session.alias.toLowerCase().includes(needle)
+                    ? 0.13
+                    : hoveredEdgeEndpoints && !hoveredEdgeEndpoints.has(session.alias) && chatAlias !== session.alias
                     ? 0.28
                     : activeVendor && chatAlias !== session.alias && (() => {
                         const v = vendorForModel(session.model, session.runtime);
@@ -10670,7 +10729,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                   // <g> never affects the overlap-test geometry (the
                   // test never simulates hover). useReducedMotion drops
                   // the lift to 0 for prefers-reduced-motion users.
-                  transform: !reducedMotion && hoveredAlias === session.alias ? 'translateY(-2px)' : undefined,
+                  transform: !fleet && !reducedMotion && hoveredAlias === session.alias ? 'translateY(-2px)' : undefined,
                   transition: 'transform 180ms cubic-bezier(0.4,0,0.2,1)',
                 }}
                 // Stop the pointerdown from reaching the SVG pan handler: the
@@ -10682,6 +10741,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 onPointerDown={(e) => e.stopPropagation()}
                 // Track hover globally (not just under denseLayout) so the
                 // Round 8 group-focus fade works at any fleet size.
+                onFocus={fleet ? () => setHoveredAlias(session.alias) : undefined}
+                onBlur={fleet ? () => setHoveredAlias(null) : undefined}
                 onPointerEnter={() => setHoveredAlias(session.alias)}
                 onPointerLeave={() => setHoveredAlias(prev => (prev === session.alias ? null : prev))}
                 onClick={() => {
@@ -10698,6 +10759,15 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                     prev && Date.now() - prev.ts >= 590 ? null : prev), 600);
                 }}
               >
+                {fleet ? <>
+                  <title>{session.alias} · {status.label} · {identityLine(session.model, session.runtime)}</title>
+                  <circle cx={pos.x} cy={pos.y} r={fleet.spacing * (layout === 'ring' ? .345 : .47)} fill="transparent" />
+                  <circle cx={pos.x} cy={pos.y} r={radius} fill={status.primary}
+                    fillOpacity={isOnline ? .94 : .75} strokeWidth={1.5}
+                    stroke={hoveredAlias === session.alias || chatAlias === session.alias ? pal.legendHeadline : 'none'} />
+                  {(isActive || hasUnread(session.alias) || (isOnline && session.status === "working")) &&
+                    <circle cx={pos.x} cy={pos.y} r={radius * .38} fill={hasUnread(session.alias) ? pal.flowParticle : pal.containerBg} />}
+                </> : <>
                 {/* Issue #96: native hover tooltip — "Vendor · model · Runtime".
                     Falls back to just the alias when the node reports no
                     model/runtime.
@@ -13436,6 +13506,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                     </g>
                   );
                 })()}
+                </>}
               </g>
             );
           })}
@@ -13625,6 +13696,11 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
 
           </g>
 
+          </g>
+          {fleet && <FleetInspector ink={pal} nodes={fleetNodes} online={onlineNodes.length}
+            focus={hoveredAlias ?? chatAlias} query={fleetSearch} onQuery={setFleetSearch} onFocus={setHoveredAlias}
+            onOpen={setChatAlias} />}
+
           {/* #112: overlay panels (recent-signal + legend) render OUTSIDE the
               zoom/pan <g> so they stay fixed while the topology pans/zooms.
               They're sized + tucked into the top corners so every corner of
@@ -13803,7 +13879,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 same 11.96 ↔ 12.04 range, same opacity-axis siblings —
                 panels breathe both opacity AND font-size IN PHASE,
                 phase-locked across the pair via shared cadence. */}
-            <text x="13" y="21" fill={pal.legendHeadline} fontSize="12" fontFamily="monospace" fontWeight={pinnedStatus ? '800' : '700'} letterSpacing={hoveredPanel === 'legend' ? '0.4' : '0.3'} style={{ transition: 'fill 200ms ease-out, letter-spacing 200ms ease-out, font-weight 200ms ease-out, filter 200ms ease-out', filter: pinnedStatus ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined }} data-legend-panel-title data-legend-panel-title-fw={pinnedStatus ? '800' : '700'} data-legend-panel-title-active={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-glow={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-brightness={pinnedStatus ? '1.15' : '1'} data-legend-panel-title-breath={!reducedMotion && !pinnedStatus ? '8s' : 'off'} data-legend-panel-title-breath-axis-2={!reducedMotion && !pinnedStatus ? 'font-size' : 'off'} data-legend-panel-title-breath-axis-3={!reducedMotion && !pinnedStatus ? 'text-shadow' : 'off'} className={!reducedMotion && !pinnedStatus ? 'anet-topo-panel-title-glow-breath' : undefined}>{/* R730 — SVG <title> a11y child, screen readers read this as the panel's accessible name. */}<title>legend · status / vendor / runtime swatch panel</title>legend{!reducedMotion && !pinnedStatus && (
+            <text x="13" y="21" fill={pal.legendHeadline} fontSize="12" fontFamily="monospace" fontWeight={pinnedStatus ? '800' : '700'} letterSpacing={hoveredPanel === 'legend' ? '0.4' : '0.3'} style={{ transition: 'fill 200ms ease-out, letter-spacing 200ms ease-out, font-weight 200ms ease-out, filter 200ms ease-out', filter: pinnedStatus ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined }} data-legend-panel-title data-legend-panel-title-fw={pinnedStatus ? '800' : '700'} data-legend-panel-title-active={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-glow={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-brightness={pinnedStatus ? '1.15' : '1'} data-legend-panel-title-breath={!reducedMotion && !pinnedStatus ? '8s' : 'off'} data-legend-panel-title-breath-axis-2={!reducedMotion && !pinnedStatus ? 'font-size' : 'off'} data-legend-panel-title-breath-axis-3={!reducedMotion && !pinnedStatus ? 'text-shadow' : 'off'} className={!reducedMotion && !pinnedStatus ? 'anet-topo-panel-title-glow-breath' : undefined}>{/* R730 — SVG <title> a11y child, screen readers read this as the panel's accessible name. */}<title>legend · status / vendor / runtime swatch panel</title>{fleet ? "节点状态" : "legend"}{!reducedMotion && !pinnedStatus && (
               <animate attributeName="opacity" values="0.78;1;0.78" dur="8s" repeatCount="indefinite" />
             )}{!reducedMotion && !pinnedStatus && (
               <animate attributeName="font-size" values="11.96;12.04;11.96" dur="8s" repeatCount="indefinite" />
@@ -13931,7 +14007,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 transition: 'fill 200ms ease-out, font-weight 200ms ease-out, letter-spacing 200ms ease-out, filter 200ms ease-out',
                 fontVariantNumeric: 'tabular-nums',
               }}
-            >{drawnNodeCount}<tspan opacity="0.7" data-legend-panel-count-unit> node{drawnNodeCount === 1 ? '' : 's'}</tspan></text>
+            >{drawnNodeCount}<tspan opacity="0.7" data-legend-panel-count-unit>{fleet ? " 个节点" : drawnNodeCount === 1 ? " node" : " nodes"}</tspan></text>
             {(() => {
               const idleCount = onlineNodes.length - workingCount;
               // R106: rows shift +8 px (was y0=24, 48, 72 → 32, 56, 80)
@@ -14539,7 +14615,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                         ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)`
                         : undefined,
                     }}
-                  >{row.label}</text>
+                  >{fleet ? ({ working: '工作中', idle: '空闲', offline: '离线' }[row.key]) : row.label}</text>
                   {/* R95: live count anchored to the right edge of the
                       panel (x=215, after the flow-arrow swatch). Same
                       counts the chip-row shows ("3 working" etc.) but
@@ -14778,6 +14854,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 rows 2 and 3. */}
             <path
               d="M140,68 Q164,44 196,68"
+              visibility={fleet ? "hidden" : undefined}
               fill="none"
               stroke={pal.flowEdge}
               strokeWidth="3"
