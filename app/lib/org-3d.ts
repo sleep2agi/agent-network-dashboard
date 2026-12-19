@@ -489,28 +489,206 @@ export interface PlacedLabel extends LabelRequest {
   forced: boolean;
 }
 
-export function rectsOverlap(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }, pad = 0): boolean {
+export interface OrgRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface OrgHudMeasurements {
+  toolbar?: OrgRect | null;
+  legend?: OrgRect | null;
+}
+
+export const ORG_HUD_INSET = 12;
+
+export function rectsOverlap(a: OrgRect, b: OrgRect, pad = 0): boolean {
   return a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 }
 
-function rectHitsCircle(rect: { x: number; y: number; w: number; h: number }, cx: number, cy: number, r: number): boolean {
+function rectHitsCircle(rect: OrgRect, cx: number, cy: number, r: number): boolean {
   const nx = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
   const ny = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
   return Math.hypot(nx - cx, ny - cy) < r;
 }
 
 /**
- * 贪心标签避让：按优先级逐个放，候选位置为锚点上/下/右/左，再逐圈外扩。
- * 保证：非 forced 的标签两两不重叠、不出界、不盖住任何 required 标签的锚点。
+ * 计算 `/legion/org` 画布内顶栏工具条（右上 `自转` + `重置视角`）与底栏图例（底边状态筛选 + 快捷键提示）
+ * 的真实安全避障禁区，桌面端（`>=640px`）与窄屏（`<640px`）同源生效。
+ *
+ * - 若传入 DOM 实测几何（`w > 0 && h > 0`），直接采用实测位置与宽高；
+ *   底栏贴近 `bottom-3`（12px），将其顶边至画布底部的水平带整体纳入禁区；
+ * - 若首帧或无头单测未传入 DOM 实测盒，回退至与样式表一致的保守安全包围盒。
  */
-export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenSize, margin = 4, toolbar?: { x: number; y: number; w: number; h: number }): PlacedLabel[] {
+export function resolveOrgHudObstacles(
+  size: ScreenSize,
+  measured?: OrgHudMeasurements,
+): OrgRect[] {
+  if (size.width <= 0 || size.height <= 0) return [];
+  const obstacles: OrgRect[] = [];
+
+  const tb = measured?.toolbar;
+  if (tb && tb.w > 0 && tb.h > 0) {
+    obstacles.push({ x: tb.x, y: tb.y, w: tb.w, h: tb.h });
+  } else {
+    const fallbackW = Math.min(184, Math.max(0, size.width - ORG_HUD_INSET * 2));
+    if (fallbackW > 0 && size.height > ORG_HUD_INSET + 46) {
+      obstacles.push({
+        x: Math.max(ORG_HUD_INSET, size.width - ORG_HUD_INSET - fallbackW),
+        y: ORG_HUD_INSET,
+        w: fallbackW,
+        h: 46,
+      });
+    }
+  }
+
+  const lg = measured?.legend;
+  if (lg && lg.w > 0 && lg.h > 0) {
+    const top = Math.max(0, Math.min(size.height, lg.y));
+    obstacles.push({
+      x: 0,
+      y: top,
+      w: size.width,
+      h: Math.max(lg.h, size.height - top),
+    });
+  } else {
+    // <=375px 为 5 列紧凑单行网格；376..879px 五档按钮 + md 快捷键提示可能折成 2 行；>=880px 单行。
+    const fallbackLegendH = size.width <= 375 ? 52 : size.width < 880 ? 96 : 46;
+    if (size.height > ORG_HUD_INSET + fallbackLegendH) {
+      const top = size.height - ORG_HUD_INSET - fallbackLegendH;
+      obstacles.push({
+        x: 0,
+        y: top,
+        w: size.width,
+        h: size.height - top,
+      });
+    }
+  }
+
+  return obstacles;
+}
+
+export interface BuildOrgLabelRequestsOptions {
+  size: ScreenSize;
+  pitch: number;
+  pixelsPerUnit: number;
+  related?: ReadonlySet<string> | null;
+  statusFilter?: OrgStatus | null;
+  measureDeptWidth: (name: string, sub: string) => number;
+  measurePersonWidth: (text: string) => number;
+  measureAgentWidth: (name: string) => number;
+}
+
+/**
+ * 从投影后的场景构建标签请求（部门、成员、以及拉近后的可见 Agent）。
+ * 完全移出视口的圆盘与节点不生成屏外标签，避免聚焦放大时屏外标签堆积到画布边缘与 HUD 区。
+ */
+export function buildOrgLabelRequests(
+  projected: { depts: readonly ProjectedBody[]; nodes: readonly ProjectedBody[] },
+  opts: BuildOrgLabelRequestsOptions,
+): LabelRequest[] {
+  const { size, pitch, pixelsPerUnit, related, statusFilter, measureDeptWidth, measurePersonWidth, measureAgentWidth } = opts;
+  const { width, height } = size;
+  const sinPitch = Math.sin(pitch);
+  const squash = Math.max(0.2, sinPitch);
+  const requests: LabelRequest[] = [];
+
+  for (const pd of projected.depts) {
+    const d = pd.body;
+    if (d.kind !== 'dept') continue;
+    const ry = pd.r * squash;
+    if (pd.x + pd.r < 0 || pd.x - pd.r > width || pd.y + ry < 0 || pd.y - ry > height) continue;
+    // 锚点取盘的「远端」边缘：标签像立在盘后方的路牌，不压住盘里的节点。
+    const sub = `直属 ${d.people} 人 · ${d.agents} Agent`;
+    const w = measureDeptWidth(d.name, sub) + 16;
+    const ax = Math.max(8, Math.min(width - 8, pd.x));
+    const ay = Math.max(8, Math.min(height - 8, pd.y - pd.r * sinPitch));
+    requests.push({
+      id: d.id,
+      body: d,
+      x: ax,
+      y: ay,
+      r: 2,
+      w,
+      h: 34,
+      priority: 1000 + d.agents + d.people * 10,
+      required: true,
+    });
+  }
+
+  for (const n of projected.nodes) {
+    if (n.body.kind !== 'person') continue;
+    if (n.x + n.r < 0 || n.x - n.r > width || n.y + n.r < 0 || n.y - n.r > height) continue;
+    const p = n.body;
+    const text = `${p.name} · ${p.agents}`;
+    requests.push({
+      id: p.id,
+      body: p,
+      x: n.x,
+      y: n.y,
+      r: n.r,
+      w: measurePersonWidth(text) + 14,
+      h: 20,
+      priority: 900 + p.agents,
+      required: width >= 640 || !!related?.has(p.id),
+    });
+  }
+
+  if (pixelsPerUnit >= 22) {
+    let budget = 160;
+    for (let i = projected.nodes.length - 1; i >= 0 && budget > 0; i--) {
+      const n = projected.nodes[i];
+      if (n.body.kind !== 'agent' || n.x < 0 || n.y < 0 || n.x > width || n.y > height) continue;
+      if (related && !related.has(n.body.id)) continue;
+      if (statusFilter && n.body.status !== statusFilter) continue;
+      budget--;
+      requests.push({
+        id: n.body.id,
+        body: n.body,
+        x: n.x,
+        y: n.y,
+        r: n.r,
+        w: measureAgentWidth(n.body.name) + 10,
+        h: 16,
+        priority: 10 - n.depth,
+        required: false,
+      });
+    }
+  }
+
+  return requests;
+}
+
+/**
+ * 贪心标签避让：按优先级逐个放，候选位置为锚点上/下/右/左，再逐圈外扩；
+ * 若离散辐条在视口边缘或 HUD 附近落空，则在安全区内做网格近邻搜索。
+ * 保证：非 forced 标签两两不重叠、不出界、不碰撞任何顶/底 HUD 避障禁区。
+ */
+export function layoutOrgLabels(
+  requests: readonly LabelRequest[],
+  size: ScreenSize,
+  margin = 4,
+  blocked?: OrgRect | readonly OrgRect[],
+): PlacedLabel[] {
+  const obstacles: OrgRect[] = !blocked
+    ? []
+    : Array.isArray(blocked)
+      ? blocked.filter(b => b.w > 0 && b.h > 0)
+      : (blocked as OrgRect).w > 0 && (blocked as OrgRect).h > 0
+        ? [blocked as OrgRect]
+        : [];
+  const hitsObstacle = (rect: OrgRect, pad = 2) => obstacles.some(o => rectsOverlap(rect, o, pad));
+  const inBounds = (rect: OrgRect) =>
+    rect.x >= margin && rect.y >= margin && rect.x + rect.w <= size.width - margin && rect.y + rect.h <= size.height - margin;
+
   const placed: PlacedLabel[] = [];
   const anchors = requests.filter(r => r.required);
   const sorted = [...requests].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
   for (const req of sorted) {
     const gap = 4;
     const candidates: { x: number; y: number; far: boolean }[] = [];
-    for (let ring = 0; ring < (req.required ? 7 : 2); ring++) {
+    for (let ring = 0; ring < (req.required ? 9 : 2); ring++) {
       const d = req.r + gap + ring * (req.h + 2);
       candidates.push(
         { x: req.x - req.w / 2, y: req.y - d - req.h, far: ring > 1 },
@@ -530,28 +708,56 @@ export function layoutOrgLabels(requests: readonly LabelRequest[], size: ScreenS
     let chosen: (typeof candidates)[number] | null = null;
     for (const c of candidates) {
       const rect = { x: c.x, y: c.y, w: req.w, h: req.h };
-      if (rect.x < margin || rect.y < margin || rect.x + rect.w > size.width - margin || rect.y + rect.h > size.height - margin) continue;
-      if ((toolbar && rectsOverlap(rect, toolbar, 2)) || placed.some(p => rectsOverlap(rect, p, 2))) continue;
+      if (!inBounds(rect)) continue;
+      if (hitsObstacle(rect, 2) || placed.some(p => rectsOverlap(rect, p, 2))) continue;
       if (anchors.some(a => a.id !== req.id && rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)))) continue;
       chosen = c;
       break;
     }
-    // Near the phone's edges the regular rings can miss usable space between
-    // their spokes. Search the visible area only for an otherwise forced label.
-    if ((!chosen || chosen.far) && req.required && size.width < 640) {
+    // 视口边缘或顶/底 HUD 旁离散辐条容易错失空隙：窄屏缩短长引线、桌面端兜底零重叠落位共用网格搜索。
+    if ((!chosen || (chosen.far && size.width < 640)) && req.required) {
+      const step = size.width < 640 ? 12 : 10;
       let best = chosen ? (chosen.x + req.w / 2 - req.x) ** 2 + (chosen.y + req.h / 2 - req.y) ** 2 : Infinity;
-      for (let y = margin; y <= size.height - margin - req.h; y += 12) {
-        for (let x = margin; x <= size.width - margin - req.w; x += 12) {
+      for (let y = margin; y <= size.height - margin - req.h; y += step) {
+        for (let x = margin; x <= size.width - margin - req.w; x += step) {
           const distance = (x + req.w / 2 - req.x) ** 2 + (y + req.h / 2 - req.y) ** 2;
           if (distance >= best) continue;
           const rect = { x, y, w: req.w, h: req.h };
-          if ((toolbar && rectsOverlap(rect, toolbar, 2)) || placed.some(p => rectsOverlap(rect, p, 2)) || anchors.some(a => a.id !== req.id && rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)))) continue;
+          if (hitsObstacle(rect, 2) || placed.some(p => rectsOverlap(rect, p, 2)) || anchors.some(a => a.id !== req.id && rectHitsCircle(rect, a.x, a.y, Math.min(a.r, 24)))) continue;
+          best = distance; chosen = { x, y, far: true };
+        }
+      }
+    }
+    // 超高密度场景下放宽其他节点锚点圆避让，但依然严守标签两两 0 重叠且 HUD 禁区 0 碰撞。
+    if (!chosen && req.required) {
+      let best = Infinity;
+      for (let y = margin; y <= size.height - margin - req.h; y += 8) {
+        for (let x = margin; x <= size.width - margin - req.w; x += 8) {
+          const distance = (x + req.w / 2 - req.x) ** 2 + (y + req.h / 2 - req.y) ** 2;
+          if (distance >= best) continue;
+          const rect = { x, y, w: req.w, h: req.h };
+          if (hitsObstacle(rect, 2) || placed.some(p => rectsOverlap(rect, p, 2))) continue;
           best = distance; chosen = { x, y, far: true };
         }
       }
     }
     if (!chosen && !req.required) continue;
-    const c = chosen ?? candidates[0];
+    let fallback = candidates[0];
+    if (!chosen) {
+      let best = Infinity;
+      for (let y = margin; y <= size.height - margin - req.h; y += 8) {
+        for (let x = margin; x <= size.width - margin - req.w; x += 8) {
+          const rect = { x, y, w: req.w, h: req.h };
+          if (hitsObstacle(rect, 2)) continue;
+          const distance = (x + req.w / 2 - req.x) ** 2 + (y + req.h / 2 - req.y) ** 2;
+          if (distance < best) {
+            best = distance;
+            fallback = { x, y, far: true };
+          }
+        }
+      }
+    }
+    const c = chosen ?? fallback;
     placed.push({
       ...req, x: Math.max(margin, Math.min(size.width - margin - req.w, c.x)), y: Math.max(margin, Math.min(size.height - margin - req.h, c.y)),
       anchorX: req.x, anchorY: req.y, leader: !chosen || c.far, forced: !chosen,

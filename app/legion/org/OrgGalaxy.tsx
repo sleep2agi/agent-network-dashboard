@@ -3,9 +3,9 @@ import { leaderPath, untangleLeaders } from '../../lib/org-leader';
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
-  DEFAULT_ORG_VIEW, MAX_PITCH, MIN_PITCH, ORG_STATUSES, ORG_STATUS_LABEL, clampZoom, countsSummary, fitOrgView, focusView, hitOrg,
-  layoutOrgLabels, makeProjector, projectOrgScene, relatedIds, screenDeltaToGround, type LabelRequest, type OrgBody, type OrgScene,
-  type OrgStatus, type OrgView, type PlacedLabel,
+  DEFAULT_ORG_VIEW, MAX_PITCH, MIN_PITCH, ORG_STATUSES, ORG_STATUS_LABEL, buildOrgLabelRequests, clampZoom, countsSummary,
+  fitOrgView, focusView, hitOrg, layoutOrgLabels, makeProjector, projectOrgScene, relatedIds, resolveOrgHudObstacles,
+  screenDeltaToGround, type OrgBody, type OrgRect, type OrgScene, type OrgStatus, type OrgView, type PlacedLabel,
 } from '../../lib/org-3d';
 
 /**
@@ -28,6 +28,11 @@ const FONT = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-s
 const SAFE = { top: 36, right: 24, bottom: 64, left: 24 };
 const TRANSITION_MS = 520;
 const SPIN_RAD_PER_SEC = 0.05;
+
+function measureHudRect(el: HTMLElement | null): OrgRect | null {
+  if (!el || el.offsetWidth <= 0 || el.offsetHeight <= 0) return null;
+  return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+}
 
 function rgba(color: string, alpha: number): string {
   const m = color.match(/rgba?\(([^)]+)\)/);
@@ -291,38 +296,21 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     };
     const deptFont = `600 12px ${FONT}`;
     const subFont = `11px ${FONT}`;
-    const requests: LabelRequest[] = [];
-    for (const pd of projected.depts) {
-      const d = pd.body;
-      if (d.kind !== 'dept') continue;
-      // 锚点取盘的「远端」边缘：标签像立在盘后方的路牌，不压住盘里的节点。
-      const sub = `直属 ${d.people} 人 · ${d.agents} Agent`;
-      const w = Math.max(measure(d.name, deptFont), measure(sub, subFont)) + 16;
-      requests.push({ id: d.id, body: d, x: pd.x, y: pd.y - pd.r * Math.sin(view.pitch), r: 2, w, h: 34, priority: 1000 + d.agents + d.people * 10, required: true });
-    }
-    for (const n of projected.nodes) {
-      if (n.body.kind !== 'person') continue;
-      const p = n.body;
-      const text = `${p.name} · ${p.agents}`;
-      requests.push({ id: p.id, body: p, x: n.x, y: n.y, r: n.r, w: measure(text, deptFont) + 14, h: 20, priority: 900 + p.agents, required: width >= 640 || !!related?.has(p.id) });
-    }
-    const agentLabels = proj.pixelsPerUnit >= 22;
-    if (agentLabels) {
-      let budget = 160;
-      for (let i = projected.nodes.length - 1; i >= 0 && budget > 0; i--) {
-        const n = projected.nodes[i];
-        if (n.body.kind !== 'agent' || n.x < 0 || n.y < 0 || n.x > width || n.y > height) continue;
-        if (related && !related.has(n.body.id)) continue;
-        if (statusFilter && n.body.status !== statusFilter) continue;
-        budget--;
-        requests.push({ id: n.body.id, body: n.body, x: n.x, y: n.y, r: n.r, w: measure(n.body.name, subFont) + 10, h: 16, priority: 10 - n.depth, required: false });
-      }
-    }
-    const labelHeight = width < 640 && legendRef.current ? Math.min(height, legendRef.current.offsetTop) : height;
-    const bar = width < 640 ? toolbarRef.current : null;
-    const labels = layoutOrgLabels(requests, { width, height: labelHeight }, 4, bar ? {
-      x: bar.offsetLeft, y: bar.offsetTop, w: bar.offsetWidth, h: bar.offsetHeight,
-    } : undefined);
+    const requests = buildOrgLabelRequests(projected, {
+      size: { width, height },
+      pitch: view.pitch,
+      pixelsPerUnit: proj.pixelsPerUnit,
+      related,
+      statusFilter,
+      measureDeptWidth: (name, sub) => Math.max(measure(name, deptFont), measure(sub, subFont)),
+      measurePersonWidth: text => measure(text, deptFont),
+      measureAgentWidth: name => measure(name, subFont),
+    });
+    const hudObstacles = resolveOrgHudObstacles(
+      { width, height },
+      { toolbar: measureHudRect(toolbarRef.current), legend: measureHudRect(legendRef.current) },
+    );
+    const labels = layoutOrgLabels(requests, { width, height }, 4, hudObstacles);
     canvas.dataset.deptLabels = String(labels.filter(l => l.body.kind === 'dept').length);
     canvas.dataset.personLabels = String(labels.filter(l => l.body.kind === 'person').length);
     labelsRef.current = labels;
@@ -442,11 +430,15 @@ export function OrgGalaxy({ scene, selected, onSelect, statusFilter, onStatusFil
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
+    const hudRo = new ResizeObserver(() => requestDraw());
+    if (toolbarRef.current) hudRo.observe(toolbarRef.current);
+    if (legendRef.current) hudRo.observe(legendRef.current);
     const onVisibility = () => { if (document.hidden) { cancelAnimationFrame(frameRef.current); frameRef.current = 0; } else { lastTick.current = 0; requestDraw(); } };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       themeObs.disconnect();
       ro.disconnect();
+      hudRo.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;

@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
-  AGENT_RADIUS, DEFAULT_ORG_VIEW, buildOrgScene, enclosingCircle, fitOrgView, focusView, hitOrg, layoutOrgLabels, makeProjector, orgStatus,
-  packCircles, projectOrgScene, projectedBounds, relatedIds, searchOrg, orgSubtreeCounts, type LabelRequest, type OrgScene,
+  AGENT_RADIUS, DEFAULT_ORG_VIEW, buildOrgLabelRequests, buildOrgScene, enclosingCircle, fitOrgView, focusView, hitOrg,
+  layoutOrgLabels, makeProjector, orgStatus, orgSubtreeCounts, packCircles, projectOrgScene, projectedBounds, rectsOverlap,
+  relatedIds, resolveOrgHudObstacles, searchOrg, type LabelRequest, type OrgRect, type OrgScene, type OrgView, type ScreenSize,
 } from './org-3d.ts';
 import { buildPlazaDirectory } from './legion-directory.ts';
 import type { PeopleResponse, DepartmentsResponse } from './legion-data.ts';
@@ -232,4 +235,238 @@ test('enclosingCircle is tight and contains every circle', () => {
   let lower = 0;
   for (const a of placed) for (const b of placed) lower = Math.max(lower, (Math.hypot(a.x - b.x, a.z - b.z) + a.r + b.r) / 2);
   assert(c.r <= lower * 1.02, `radius ${c.r} vs lower bound ${lower}`);
+});
+
+function estimateTextWidth(text: string, px: number): number {
+  let w = 0;
+  for (const ch of text) w += ch.charCodeAt(0) > 255 ? px : px * 0.58;
+  return w;
+}
+
+function buildLargeScaleOrg(totalAgents: number): OrgScene {
+  const departments = Array.from({ length: 16 }, (_, i) => ({
+    id: `d${i}`,
+    name: `核心业务部门${i}组`,
+    parent_id: i < 3 ? null : `d${i % 3}`,
+    sort: i,
+  }));
+  const orphanCount = Math.round(totalAgents * 0.35);
+  const ownedCount = totalAgents - orphanCount;
+  const statuses = ['working', 'idle', 'blocked', 'error', 'offline'];
+  const statusMap = new Map<string, string>();
+  let seq = 0;
+
+  const people = Array.from({ length: 24 }, (_, i) => {
+    const count = Math.floor(ownedCount / 24) + (i < ownedCount % 24 ? 1 : 0);
+    const deptIdx = 3 + (i % 13);
+    return {
+      user_id: `u${i}`,
+      username: `user_${i}`,
+      display_name: `团队负责人${i}`,
+      role: 'member',
+      department: { id: `d${deptIdx}`, name: departments[deptIdx].name },
+      agents: Array.from({ length: count }, (_, j) => {
+        const nodeId = `node_${seq++}`;
+        statusMap.set(nodeId, statuses[seq % statuses.length]);
+        return { node_id: nodeId, alias: `专员节点_${i}_${j}`, department_id: `d${deptIdx}` };
+      }),
+    };
+  });
+
+  const orphans = Array.from({ length: orphanCount }, (_, i) => {
+    const nodeId = `orphan_${seq++}`;
+    statusMap.set(nodeId, statuses[seq % statuses.length]);
+    return { node_id: nodeId, alias: `游离Agent_${i}`, department_id: null };
+  });
+
+  const data: PeopleResponse = {
+    ok: true,
+    total: people.length,
+    people,
+    has_more: false,
+    agent_department_supported: true,
+    agents_without_owner: orphans,
+  };
+  const hierarchy: DepartmentsResponse = {
+    departments,
+    members: people.map(p => ({ user_id: p.user_id, department_id: p.department.id })),
+  };
+  return buildOrgScene(buildPlazaDirectory(data, hierarchy).platforms, id => statusMap.get(id));
+}
+
+function assertDesktopZeroOverlapAndHudSafe(
+  s: OrgScene,
+  size: ScreenSize,
+  view: OrgView,
+  hudObstacles: readonly OrgRect[],
+  expectAllRequiredInOverview: boolean,
+  tag: string,
+) {
+  const proj = makeProjector(s, view, size, SAFE);
+  const projected = projectOrgScene(s, proj);
+  const reqs = buildOrgLabelRequests(projected, {
+    size,
+    pitch: view.pitch,
+    pixelsPerUnit: proj.pixelsPerUnit,
+    measureDeptWidth: (name, sub) => Math.max(estimateTextWidth(name, 12), estimateTextWidth(sub, 11)),
+    measurePersonWidth: text => estimateTextWidth(text, 12),
+    measureAgentWidth: name => estimateTextWidth(name, 11),
+  });
+  const labels = layoutOrgLabels(reqs, size, 4, hudObstacles);
+
+  if (expectAllRequiredInOverview) {
+    assert.equal(
+      labels.length,
+      s.depts.length + s.people.length,
+      `${tag}: overview must place every department (${s.depts.length}) and person (${s.people.length}) label`,
+    );
+  }
+  assert.equal(labels.filter(l => l.forced).length, 0, `${tag}: expected 0 forced stacked labels`);
+
+  for (let i = 0; i < labels.length; i++) {
+    const a = labels[i];
+    assert(
+      a.x >= 4 && a.y >= 4 && a.x + a.w <= size.width - 4 && a.y + a.h <= size.height - 4,
+      `${tag}: label ${a.id} escaped viewport bounds`,
+    );
+    for (const hud of hudObstacles) {
+      assert.equal(
+        rectsOverlap(a, hud, 0),
+        false,
+        `${tag}: label ${a.id} (${a.x},${a.y},${a.w}×${a.h}) collided with HUD (${hud.x},${hud.y},${hud.w}×${hud.h})`,
+      );
+    }
+    for (let j = i + 1; j < labels.length; j++) {
+      const b = labels[j];
+      assert.equal(
+        rectsOverlap(a, b, 0),
+        false,
+        `${tag}: label ${a.id} overlapped label ${b.id}`,
+      );
+    }
+  }
+}
+
+test('resolveOrgHudObstacles covers top toolbar and bottom legend on desktop (>=640px) and mobile', () => {
+  for (const size of [
+    { width: 640, height: 640 },
+    { width: 740, height: 620 },
+    { width: 1280, height: 878 },
+    { width: 1440, height: 900 },
+  ]) {
+    const fallback = resolveOrgHudObstacles(size);
+    assert.equal(fallback.length, 2, `expected top + bottom HUD zones at ${size.width}×${size.height}`);
+    const [topHud, bottomHud] = fallback;
+    assert(topHud.y <= 16 && topHud.x + topHud.w <= size.width && topHud.w >= 160 && topHud.h >= 44);
+    assert(bottomHud.x === 0 && bottomHud.w === size.width && bottomHud.y + bottomHud.h === size.height && bottomHud.h >= 58);
+
+    const measuredToolbar = { x: size.width - 12 - 172, y: 12, w: 172, h: 46 };
+    const measuredLegendH = size.width < 800 ? 92 : 44;
+    const measuredLegend = { x: 12, y: size.height - 12 - measuredLegendH, w: size.width - 24, h: measuredLegendH };
+    const exact = resolveOrgHudObstacles(size, { toolbar: measuredToolbar, legend: measuredLegend });
+    assert.deepEqual(exact[0], measuredToolbar);
+    assert.deepEqual(exact[1], {
+      x: 0,
+      y: measuredLegend.y,
+      w: size.width,
+      h: size.height - measuredLegend.y,
+    });
+  }
+});
+
+test('desktop (>=640px) at N=240/340/500 keeps 0 pairwise label overlaps and 0 top/bottom HUD collisions across overview, spin and focus', () => {
+  const fleets: Array<{ n: number; org: OrgScene }> = [
+    { n: 240, org: buildLargeScaleOrg(240) },
+    { n: 340, org: buildLargeScaleOrg(340) },
+    { n: 340, org: scene() },
+    { n: 500, org: buildLargeScaleOrg(500) },
+  ];
+  const desktopViewports: ScreenSize[] = [
+    { width: 640, height: 640 },
+    { width: 740, height: 620 },
+    { width: 1280, height: 878 },
+    { width: 1440, height: 900 },
+  ];
+
+  for (const { n, org } of fleets) {
+    assert.equal(org.totals.agents, n);
+    for (const size of desktopViewports) {
+      const measuredLegendH = size.width < 800 ? 92 : 46;
+      const hudObstacles = resolveOrgHudObstacles(size, {
+        toolbar: { x: size.width - 12 - 176, y: 12, w: 176, h: 46 },
+        legend: { x: 12, y: size.height - 12 - measuredLegendH, w: size.width - 24, h: measuredLegendH },
+      });
+
+      const overview = fitOrgView(org, DEFAULT_ORG_VIEW, size, SAFE);
+      assertDesktopZeroOverlapAndHudSafe(
+        org,
+        size,
+        overview,
+        hudObstacles,
+        true,
+        `N=${n} ${size.width}×${size.height} overview`,
+      );
+
+      for (const yaw of [0, 1.05, 2.1, 3.15, 4.2, 5.25]) {
+        assertDesktopZeroOverlapAndHudSafe(
+          org,
+          size,
+          { ...overview, yaw },
+          hudObstacles,
+          false,
+          `N=${n} ${size.width}×${size.height} spin(yaw=${yaw})`,
+        );
+      }
+
+      assertDesktopZeroOverlapAndHudSafe(
+        org,
+        size,
+        focusView(org, org.depts[0], overview),
+        hudObstacles,
+        false,
+        `N=${n} ${size.width}×${size.height} focusDept`,
+      );
+      assertDesktopZeroOverlapAndHudSafe(
+        org,
+        size,
+        focusView(org, org.people[0], overview),
+        hudObstacles,
+        false,
+        `N=${n} ${size.width}×${size.height} focusPerson`,
+      );
+    }
+  }
+});
+
+test('desktop HUD corner anchors directly under top-right toolbar or bottom legend cleanly relocate without collision', () => {
+  const s = scene();
+  for (const size of [{ width: 1280, height: 878 }, { width: 1440, height: 900 }]) {
+    const hudObstacles = resolveOrgHudObstacles(size);
+    const reqs: LabelRequest[] = [
+      { id: 'top-right-1', body: s.depts[0], x: size.width - 54, y: 28, r: 4, w: 164, h: 34, priority: 1100, required: true },
+      { id: 'top-right-2', body: s.people[0], x: size.width - 110, y: 36, r: 10, w: 112, h: 20, priority: 950, required: true },
+      { id: 'bottom-mid-1', body: s.depts[1], x: size.width / 2, y: size.height - 42, r: 4, w: 168, h: 34, priority: 1080, required: true },
+      { id: 'bottom-left-1', body: s.people[1], x: 64, y: size.height - 36, r: 10, w: 108, h: 20, priority: 940, required: true },
+    ];
+    const placed = layoutOrgLabels(reqs, size, 4, hudObstacles);
+    assert.equal(placed.length, reqs.length);
+    assert.equal(placed.filter(l => l.forced).length, 0);
+    for (let i = 0; i < placed.length; i++) {
+      for (const hud of hudObstacles) {
+        assert.equal(rectsOverlap(placed[i], hud, 0), false);
+      }
+      for (let j = i + 1; j < placed.length; j++) {
+        assert.equal(rectsOverlap(placed[i], placed[j], 0), false);
+      }
+    }
+  }
+});
+
+test('OrgGalaxy.tsx unconditionally passes top toolbar and bottom legend HUD obstacles on desktop and mobile', () => {
+  const galaxyPath = fileURLToPath(new URL('../legion/org/OrgGalaxy.tsx', import.meta.url));
+  const src = readFileSync(galaxyPath, 'utf8');
+  assert(src.includes('resolveOrgHudObstacles('), 'OrgGalaxy must resolve HUD obstacles via lib/org-3d');
+  assert(src.includes('buildOrgLabelRequests('), 'OrgGalaxy must build label requests via lib/org-3d');
+  assert.equal(src.includes('width < 640 ? toolbarRef.current : null'), false, 'toolbar obstacle must not be gated to <640px');
+  assert.equal(src.includes('width < 640 && legendRef.current'), false, 'legend obstacle must not be gated to <640px');
 });
