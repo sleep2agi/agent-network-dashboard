@@ -1,7 +1,7 @@
 /**
  * Token Usage Inventory — types, proxy URL builder, normalization (with legacy Hub
- * fallback), strict accounting (total = input + output, cache_read kept strictly
- * separate), formatting, 24h smooth area spline geometry, and 30d GitHub-style
+ * fallback), unified accounting (total = input + output + cache_read_tokens),
+ * formatting, 24h smooth area spline geometry, and 30d GitHub-style
  * contribution heatmap grid math.
  */
 
@@ -25,9 +25,9 @@ export interface TokenUsageNodeRow {
   alias: string | null;
   input_tokens: number;
   output_tokens: number;
-  /** Strictly input + output (never includes cache_read_tokens). */
+  /** Unified total: input_tokens + output_tokens + cache_read_tokens (#6429). */
   total_tokens: number;
-  /** Kept strictly separate from total_tokens. */
+  /** Prompt cache reads (included in total_tokens). */
   cache_read_tokens: number;
   turns: number;
   cost_usd: number;
@@ -40,7 +40,7 @@ export interface TokenUsageTotals {
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
-  /** Strictly input_tokens + output_tokens. */
+  /** Unified total: input_tokens + output_tokens + cache_read_tokens (#6429). */
   total_tokens: number;
   cost_usd: number;
 }
@@ -216,11 +216,15 @@ function roundUsd(value: number): number {
 }
 
 /**
- * Strict total invariant: total_tokens is ALWAYS input_tokens + output_tokens.
- * cache_read_tokens is never folded into total_tokens.
+ * Unified total invariant (#6429): total_tokens is ALWAYS
+ * input_tokens + output_tokens + cache_read_tokens.
  */
-export function strictTotalTokens(inputTokens: unknown, outputTokens: unknown): number {
-  return nonNegInt(inputTokens) + nonNegInt(outputTokens);
+export function strictTotalTokens(
+  inputTokens: unknown,
+  outputTokens: unknown,
+  cacheReadTokens: unknown = 0,
+): number {
+  return nonNegInt(inputTokens) + nonNegInt(outputTokens) + nonNegInt(cacheReadTokens);
 }
 
 function normalizeNodeRow(raw: unknown): TokenUsageNodeRow | null {
@@ -230,13 +234,14 @@ function normalizeNodeRow(raw: unknown): TokenUsageNodeRow | null {
   if (!nodeId) return null;
   const input = nonNegInt(r.input_tokens);
   const output = nonNegInt(r.output_tokens);
+  const cacheRead = nonNegInt(r.cache_read_tokens);
   return {
     node_id: nodeId,
     alias: typeof r.alias === 'string' && r.alias.trim() ? r.alias.trim() : null,
     input_tokens: input,
     output_tokens: output,
-    total_tokens: input + output,
-    cache_read_tokens: nonNegInt(r.cache_read_tokens),
+    total_tokens: input + output + cacheRead,
+    cache_read_tokens: cacheRead,
     turns: nonNegInt(r.turns),
     cost_usd: roundUsd(nonNegNum(r.cost_usd)),
     models: nonNegInt(r.models),
@@ -252,12 +257,13 @@ function normalizeHourlyBucket(raw: unknown): TokenUsageHourlyBucket | null {
   if (!hour) return null;
   const input = nonNegInt(r.input_tokens);
   const output = nonNegInt(r.output_tokens);
+  const cacheRead = nonNegInt(r.cache_read_tokens);
   return {
     hour,
     input_tokens: input,
     output_tokens: output,
-    total_tokens: input + output,
-    cache_read_tokens: nonNegInt(r.cache_read_tokens),
+    total_tokens: input + output + cacheRead,
+    cache_read_tokens: cacheRead,
     cost_usd: roundUsd(nonNegNum(r.cost_usd)),
   };
 }
@@ -269,12 +275,13 @@ function normalizeDailyBucket(raw: unknown): TokenUsageDailyBucket | null {
   if (!date) return null;
   const input = nonNegInt(r.input_tokens);
   const output = nonNegInt(r.output_tokens);
+  const cacheRead = nonNegInt(r.cache_read_tokens);
   return {
     date,
     input_tokens: input,
     output_tokens: output,
-    total_tokens: input + output,
-    cache_read_tokens: nonNegInt(r.cache_read_tokens),
+    total_tokens: input + output + cacheRead,
+    cache_read_tokens: cacheRead,
     cost_usd: roundUsd(nonNegNum(r.cost_usd)),
     active_nodes: nonNegInt(r.active_nodes),
   };
@@ -286,13 +293,14 @@ function normalizeModelRow(raw: unknown): TokenUsageModelRow | null {
   const model = typeof r.model === 'string' && r.model.trim() ? r.model.trim() : '(unknown)';
   const input = nonNegInt(r.input_tokens);
   const output = nonNegInt(r.output_tokens);
+  const cacheRead = nonNegInt(r.cache_read_tokens);
   return {
     model,
     node_count: nonNegInt(r.node_count),
     input_tokens: input,
     output_tokens: output,
-    total_tokens: input + output,
-    cache_read_tokens: nonNegInt(r.cache_read_tokens),
+    total_tokens: input + output + cacheRead,
+    cache_read_tokens: cacheRead,
     cost_usd: roundUsd(nonNegNum(r.cost_usd)),
   };
 }
@@ -302,14 +310,15 @@ function normalizeDepartmentRow(raw: unknown): TokenUsageDepartmentRow | null {
   const r = raw as Record<string, unknown>;
   const input = nonNegInt(r.input_tokens);
   const output = nonNegInt(r.output_tokens);
+  const cacheRead = nonNegInt(r.cache_read_tokens);
   return {
     department_id: typeof r.department_id === 'string' && r.department_id.trim() ? r.department_id.trim() : null,
     department_name: typeof r.department_name === 'string' && r.department_name.trim() ? r.department_name.trim() : null,
     node_count: nonNegInt(r.node_count),
     input_tokens: input,
     output_tokens: output,
-    total_tokens: input + output,
-    cache_read_tokens: nonNegInt(r.cache_read_tokens),
+    total_tokens: input + output + cacheRead,
+    cache_read_tokens: cacheRead,
     cost_usd: roundUsd(nonNegNum(r.cost_usd)),
   };
 }
@@ -332,7 +341,7 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
       input_tokens: acc.input_tokens + n.input_tokens,
       output_tokens: acc.output_tokens + n.output_tokens,
       cache_read_tokens: acc.cache_read_tokens + n.cache_read_tokens,
-      total_tokens: acc.total_tokens + n.input_tokens + n.output_tokens,
+      total_tokens: acc.total_tokens + n.total_tokens,
       cost_usd: roundUsd(acc.cost_usd + n.cost_usd),
     }),
     { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, total_tokens: 0, cost_usd: 0 },
@@ -343,11 +352,12 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
     const t = safe.totals as Record<string, unknown>;
     const input = nonNegInt(t.input_tokens);
     const output = nonNegInt(t.output_tokens);
+    const cacheRead = nonNegInt(t.cache_read_tokens);
     totals = {
       input_tokens: input,
       output_tokens: output,
-      cache_read_tokens: nonNegInt(t.cache_read_tokens),
-      total_tokens: input + output,
+      cache_read_tokens: cacheRead,
+      total_tokens: input + output + cacheRead,
       cost_usd: roundUsd(nonNegNum(t.cost_usd)),
     };
   }
@@ -446,8 +456,10 @@ export function formatUsd(value: number): string {
 
 export function formatSharePct(part: number, whole: number): string {
   if (whole <= 0 || part <= 0) return '0%';
+  if (part >= whole) return '100%';
   const pct = (part / whole) * 100;
   if (pct < 0.1) return '<0.1%';
+  if (pct >= 99.95) return '99.9%';
   if (pct >= 10) return `${Math.round(pct)}%`;
   return `${pct.toFixed(1)}%`;
 }

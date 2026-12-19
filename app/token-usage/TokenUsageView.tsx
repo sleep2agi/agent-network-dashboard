@@ -7,6 +7,7 @@ import { NetworkRequiredNotice } from '@/app/components/NetworkRequiredNotice';
 import { useT } from '@/app/lib/ui-lang';
 import {
   buildDashboardTokenUsageUrl,
+  formatSharePct,
   formatTokensCompact,
   formatTokensExact,
   formatUsd,
@@ -123,8 +124,8 @@ export function TokenUsageView() {
           </div>
           <p className="mt-1 text-sm text-[var(--fg-muted)]">
             {t(
-              '全网 LLM Token 消耗与活跃趋势总览 · 总消耗仅含 Input + Output，缓存命中单列展示。',
-              'Network-wide LLM token overview · Total counts Input + Output only; cache reads are shown separately.',
+              '全网 LLM Token 消耗与活跃趋势总览 · 总消耗为输入、输出与缓存读取之和。',
+              'Network-wide LLM token overview · Totals include Input, Output, and Cache Read tokens.',
             )}
           </p>
         </div>
@@ -285,7 +286,7 @@ export function TokenUsageView() {
             data-testid="token-usage-kpis"
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
           >
-            {/* KPI 1: Network Total (Strict Input + Output) */}
+            {/* KPI 1: Network Total (Input + Output + Cache Read) */}
             <div className="tok-card rounded-2xl p-5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--fg-muted)]">
@@ -298,7 +299,7 @@ export function TokenUsageView() {
               <div
                 data-testid="kpi-total-tokens"
                 className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--fg)]"
-                title={`${formatTokensExact(usage.totals.total_tokens)} tokens (Input + Output)`}
+                title={`${formatTokensExact(usage.totals.total_tokens)} tokens (Input + Output + Cache Read)`}
               >
                 {formatTokensCompact(usage.totals.total_tokens)}
               </div>
@@ -309,33 +310,39 @@ export function TokenUsageView() {
                 <span>
                   {t('输出', 'Out')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.output_tokens)}</strong>
                 </span>
+                <span>
+                  {t('缓存', 'Cache')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.cache_read_tokens)}</strong>
+                </span>
               </div>
             </div>
 
-            {/* KPI 2: Cache Read (Strictly Separate) */}
+            {/* KPI 2: Cache Read (Included in Total, shows share of total) */}
             <div className="tok-card rounded-2xl p-5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--fg-muted)]">
-                  {t('缓存命中（单列）', 'Cache Read (Separate)')}
+                  {t('缓存命中', 'Cache Read')}
                 </span>
-                <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--fg-dim)]">
-                  {t('不计入总数', 'Excl. Total')}
+                <span
+                  data-testid="kpi-cache-share"
+                  className="rounded-full bg-[var(--tok-mint-soft)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--tok-mint-text)]"
+                >
+                  {t('占比', 'Share')} {formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)}
                 </span>
               </div>
               <div
                 data-testid="kpi-cache-tokens"
                 className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--tok-mint-text)]"
-                title={`${formatTokensExact(usage.totals.cache_read_tokens)} cache_read tokens`}
+                title={`${formatTokensExact(usage.totals.cache_read_tokens)} cache_read tokens (${formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)})`}
               >
                 {formatTokensCompact(usage.totals.cache_read_tokens)}
               </div>
               <div className="mt-2 text-xs text-[var(--fg-dim)]">
-                {usage.totals.input_tokens > 0 && usage.totals.cache_read_tokens > 0
+                {usage.totals.total_tokens > 0 && usage.totals.cache_read_tokens > 0
                   ? t(
-                    `约为净输入的 ${(usage.totals.cache_read_tokens / usage.totals.input_tokens).toFixed(1)}×`,
-                    `${(usage.totals.cache_read_tokens / usage.totals.input_tokens).toFixed(1)}× net input tokens`,
+                    `占全网总消耗 ${formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)}（已计入总消耗）`,
+                    `${formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)} of network total (included)`,
                   )
-                  : t('Prompt Cache 读取量独立口径', 'Prompt cache reads tracked independently')}
+                  : t('Prompt Cache 读取量已计入总消耗', 'Prompt cache reads are included in totals')}
               </div>
             </div>
 

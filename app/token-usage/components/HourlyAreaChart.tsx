@@ -104,7 +104,7 @@ export function HourlyAreaChart({ hourly24h, hasHourlySeries }: HourlyAreaChartP
             </span>
           </div>
           <p className="mt-0.5 text-xs text-[var(--fg-dim)]">
-            {t('每小时 Input + Output 消耗趋势（已转为本地时间）', 'Hourly Input + Output trend in local time')}
+            {t('每小时总消耗趋势（含缓存读取，已转为本地时间）', 'Hourly total usage trend incl. cache reads (local time)')}
           </p>
         </div>
 

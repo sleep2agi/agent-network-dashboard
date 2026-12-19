@@ -64,8 +64,8 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
           </div>
           <p className="mt-0.5 text-xs text-[var(--fg-dim)]">
             {t(
-              '点击节点进入详情；缓存命中单列展示，不混入总消耗。',
-              'Click a node to open details; cache reads are shown separately and excluded from totals.',
+              '点击节点进入详情；总消耗为输入、输出与缓存读取之和。',
+              'Click a node to open details; totals include input, output, and cache reads.',
             )}
           </p>
         </div>
@@ -136,7 +136,7 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                 <th className="w-10 py-2.5 pr-2 font-medium">#</th>
                 <th className="py-2.5 pr-4 font-medium">{t('节点', 'Node')}</th>
                 <th className="py-2.5 pr-4 text-right font-medium">
-                  {t('总消耗 (In+Out)', 'Total (In+Out)')}
+                  {t('总消耗', 'Total')}
                 </th>
                 <th className="hidden py-2.5 pr-4 text-right font-medium sm:table-cell">
                   {t('输入', 'Input')}
@@ -145,7 +145,7 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                   {t('输出', 'Output')}
                 </th>
                 <th className="py-2.5 pr-4 text-right font-medium">
-                  {t('缓存命中（单列）', 'Cache Read')}
+                  {t('缓存读取', 'Cache Read')}
                 </th>
                 <th className="hidden py-2.5 pr-4 text-right font-medium md:table-cell">
                   {t('轮次', 'Turns')}
