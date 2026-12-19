@@ -1,6 +1,19 @@
 import { test, expect } from 'bun:test';
 import { starMap, matchesStar, visibleFlows, camera,home,hit,arc,discPosition,horizon } from '../app/studio/star-map';
 import {roster} from '../app/studio/star-data';
+import {seats} from '../app/studio/star-lens';
+
+test('特写席位按椭圆分排，姓名有独立行宽，密集部门不丢节点',()=>{
+  for(const size of [1,21,36,55,285]){
+    const layout=seats(size,1000,490);
+    expect(layout.length).toBe(size);
+    for(const [i,p] of layout.entries()){
+      expect(Math.hypot(p.x/500,p.y/245)).toBeLessThan(1);
+      if(size<=55)expect(Math.min(p.dy,p.dx)).toBeGreaterThan(45);
+      for(const q of layout.slice(i+1))expect(Math.abs(p.x-q.x)>=p.dx-.01 || Math.abs(p.y-q.y)>=p.dy-.01).toBe(true);
+    }
+  }
+});
 import {placeLabel,routeFlow} from '../app/studio/star-screen';
 
 const nodes=Array.from({length:507},(_,i)=>({networkId:'local',id:String(i),alias:`Node${i}`,status:'offline',

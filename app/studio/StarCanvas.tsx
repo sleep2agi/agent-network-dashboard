@@ -6,10 +6,11 @@ import {StarDetails} from './StarDetails';
 import {camera,discPosition,horizon,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
 import {routeFlow,type Box,type DrawnFlow} from './star-screen';
 import s from './stars.module.css';
+import {drawLens,ease,mix} from './star-lens';
 
 const colors:Record<string,string>={idle:'#f1f6ff',working:'#32dfa3',blocked:'#ffcd73',error:'#ff587b'};
 const filters=[['all','全部'],['working','工作中'],['error','异常']] as const;
-export type StarView={query:string;filter:StarFilter;a:string;b:string;reverse:boolean;pose?:typeof home};
+export type StarView={query:string;filter:StarFilter;a:string;b:string;reverse:boolean;pose?:typeof home;lens?:string};
 export type Overview={initial?:StarView;onTeam:(key:string,view:StarView)=>void;networkId:string;nodes:readonly StarNode[];
   live?:{events:readonly LiveFlow[];now:number}};
 
@@ -25,16 +26,36 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   const clear=()=>setPair({a:'',b:'',reverse:false});
   if(pair.a!==a || pair.b!==b) clear();
   function pick(id:string){
-    if(id!==a)locate();
+    if(id!==a && (pose.current.zoom<=1 || positions.get(id)?.team!==lens.current))locate();
     if(id===a) clear();
     else setPair({a:a || id,b:a && id!==b?id:'',reverse:false});
   }
   const pose=useRef({...(initial?.pose ?? home)});
+  const lens=useRef(initial?.lens ?? '');
+  const goal=useRef(initial?.pose?.zoom ?? 1);
+  const pending=useRef<number|undefined>(undefined);
+  useEffect(()=>()=>window.clearTimeout(pending.current),[]);
+  function magnify(value:number,x:number,y:number,key?:string){
+    window.clearTimeout(pending.current);
+    spin(false);flight.current=null;
+    if(value>1 && (key || goal.current<=1 || !lens.current)){
+      const rect=canvas.current!.getBoundingClientRect();
+      let best=Infinity;
+      for(const t of teams){
+        const p=discPosition(t.slot,pose.current,rect.width,rect.height);
+        const d=Math.hypot(x-rect.left-p.x,y-rect.top-p.y);
+        if(d<best){best=d;lens.current=t.key}
+      }
+      if(key)lens.current=key;
+      highlight('');
+    }
+    goal.current=zoomLimit(value);
+  }
   const [spinning,spin]=useState(!initial);
   const flight=useRef<{start:number;from:typeof home;zoom:number}|null>(null);
-  function locate(){
-    spin(false);
-    flight.current={start:performance.now(),from:{...pose.current},zoom:.84};
+  function locate(zoom=.84){
+    spin(false);goal.current=zoom;
+    flight.current={start:performance.now(),from:{...pose.current},zoom};
   }
   const pointers=useRef(new Map<number,{x:number;y:number}>());
   const pinch=useRef(0);
@@ -44,8 +65,14 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   };
   const canvas=useRef<HTMLCanvasElement>(null);
   const drag=useRef<{x:number;y:number;yaw:number;pitch:number;moved:boolean}|null>(null);
+  function interrupt(rotate=false){
+    spin(rotate);flight.current=null;
+  }
+  function turn(yaw:number,pitch:number){
+    pose.current={...pose.current,yaw,pitch:pitchLimit(pitch)};
+  }
   const projected=useRef<Array<{x:number;y:number;z:number;r:number;node:StarNode}>>([]);
-  const open=(key:string)=>onTeam(key,{query,filter,a,b,reverse:pair.reverse,pose:{...pose.current}});
+  const open=(key:string)=>onTeam(key,{query,filter,a,b,reverse:pair.reverse,pose:{...pose.current},lens:lens.current});
   const {edges,records:history}=relations(records,a,b);
   const near=new Set([a,b,...edges.flatMap(e=>[e.from,e.to])]);
   const active=!!hover || !!query.trim() || filter!=='all';
@@ -59,6 +86,8 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
   useEffect(()=>{
     const el=canvas.current!,ctx=el.getContext('2d')!,box=el.parentElement!;
     const labels=Array.from(box.querySelectorAll<HTMLButtonElement>('[data-team]'));
+    const heading=box.querySelector<HTMLButtonElement>('[data-heading]')!;
+    const badge=box.querySelector('svg')!,level=box.querySelector('[data-level]')!;
     const fit=()=>{
       const top=box.getBoundingClientRect().top;
       box.style.setProperty('--available',`${window.innerHeight-top-108}px`);
@@ -77,8 +106,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
     resize.observe(el);
     function wheel(e:WheelEvent){
       e.preventDefault();
-      spin(false);flight.current=null;
-      pose.current.zoom=zoomLimit(pose.current.zoom*Math.exp(-e.deltaY*.001));
+      magnify(goal.current*Math.exp(-e.deltaY*(e.ctrlKey?.01:e.deltaMode?.016:.001)),e.clientX,e.clientY);
     }
     box.addEventListener('wheel',wheel,{passive:false});
     function dot(x:number,y:number,r:number,color:string){
@@ -99,10 +127,22 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         const next=phase+dt*.00022;
         pose.current.yaw+=.14*(Math.sin(next)-Math.sin(phase));phase=next;
       }
-      const project=camera(pose.current,w,h);
+      if(!moving){
+        const delta=goal.current-pose.current.zoom;
+        pose.current.zoom+=reduce.matches || Math.abs(delta)<.001?delta:delta*(1-Math.exp(-dt/88));
+      }
+      const depth=pose.current.zoom;
+      const team=depth>1?teams.find(t=>t.key===lens.current):undefined;
+      const fade=team?ease((depth-1)/.46):0;
+      const view={...pose.current,zoom:Math.min(1,depth)};
+      const project=camera(view,w,h);
+      const caption=`${team?'部门':'全景'} ${depth.toFixed(1)}×`;
+      if(level.textContent!==caption)level.textContent=caption;
+      badge.style.opacity=String(1-fade);
+      heading.hidden=!team || depth<1.42;
       ctx.clearRect(0,0,w,h);
       const occupied:Box[]=[];
-      const scale=Math.min(w/1200,h/650),zoom=pose.current.zoom;
+      const scale=Math.min(w/1200,h/650),zoom=view.zoom;
       ctx.save();
       ctx.translate(w/2,h*horizon);
       ctx.scale(w/1200*zoom,h/650*zoom);
@@ -113,7 +153,9 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       ctx.restore();
       const targets=[focus || undefined,positions.get(a),positions.get(b)].flatMap(t=>t?[{...project(t),node:t.node}]:[]);
       teams.forEach((t,i)=>{
-        const {x,y,k}=discPosition(t.slot,pose.current,w,h);
+        const {x,y,k}=discPosition(t.slot,view,w,h);
+        labels[i].style.opacity=String(1-fade);
+        labels[i].inert=fade>.1;
         const size=k*t.slot.scale*scale;
         occupied.push({x,y,halfW:t.width*size/2,halfH:t.height*size/2});
         labels[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) scale(${size})`;
@@ -159,11 +201,12 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
           dot(p.x+(q.x-p.x)*f,p.y+(q.y-p.y)*f,3-i*.28,i?tone:'white');
         }
       }
-      const points=stars.map(star=>{
+      const all=stars.map(star=>{
         const p=project(star),node=star.node,selected=node.id===a || node.id===b;
         const lit=active?matches.has(star):!a || near.has(node.id);
-        return {...p,node,selected,lit,band:star.band,r:Math.min(3.45,2220/stars.length)*p.k*scale};
-      }).sort((p,q)=>p.z-q.z);
+        return {...p,node,selected,lit,team:star.team,band:star.band,r:Math.min(3.45,2220/stars.length)*p.k*scale};
+      });
+      const points=all.filter(p=>p.team!==team?.key).sort((p,q)=>p.z-q.z);
       projected.current=points;
       for(const p of points){
         const {x,y,r,node,selected,lit}=p;
@@ -176,6 +219,21 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         }
       }
       ctx.globalAlpha=1;
+      if(team){
+        const members=all.filter(p=>p.team===team.key);
+        const online=members.filter(p=>['working','idle','blocked','online'].includes(p.node.status ?? '')).length;
+        const title=`${team.name} · 在线 ${online} / ${members.length}  ›`;
+        if(heading.textContent!==title)heading.textContent=title;
+        const origin=discPosition(team.slot,view,w,h),travel=ease((depth-1)/.76);
+        const growth=.68*travel+.32*ease((depth-1.7)/1.2);
+        const field={x:mix(origin.x,w/2,travel),y:mix(origin.y,h*.51,travel),
+          rx:mix(team.width*scale/2,w*.48,growth),ry:mix(team.height*scale/2,h*.47,growth)};
+        heading.style.left=`${field.x}px`;heading.style.top=`${field.y-field.ry+4}px`;
+        heading.style.opacity=String(ease((depth-1.42)/.22));
+        ctx.fillStyle=`rgba(3,12,32,${fade*(.62+.26*ease(depth-1.5))})`;ctx.fillRect(0,0,w,h);
+        projected.current=drawLens(ctx,field,members,depth,a?edges:records,colors,a);
+        return;
+      }
       for(const target of targets){
         const {x,y,node}=target;
         ctx.font='bold 13px sans-serif';
@@ -205,7 +263,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
     <div className={s.space}>
       <canvas ref={canvas} aria-label={`全网 ${stars.length} 个节点`}
         onPointerDown={e=>{
-          spin(false);flight.current=null;
+          interrupt();
           e.currentTarget.setPointerCapture(e.pointerId);
           pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
           pinch.current=distance();
@@ -218,12 +276,13 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
           pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
           if(pinch.current){
             const next=distance();
-            pose.current.zoom=zoomLimit(pose.current.zoom*next/pinch.current);
+            const [p,q]=pointers.current.values();
+            magnify(goal.current*next/pinch.current,(p.x+q.x)/2,(p.y+q.y)/2);
             pinch.current=next;return;
           }
           const dx=e.clientX-d.x,dy=e.clientY-d.y;
           if(Math.hypot(dx,dy)>3)d.moved=true;
-          if(d.moved){pose.current.yaw=d.yaw+dx*.006;pose.current.pitch=pitchLimit(d.pitch-dy*.006);}
+          if(d.moved)turn(d.yaw+dx*.006,d.pitch-dy*.006);
         }} onPointerCancel={()=>{pointers.current.clear();drag.current=null}} onPointerUp={e=>{
           const d=drag.current;drag.current=null;pointers.current.delete(e.pointerId);
           if(!d || d.moved)return;
@@ -241,14 +300,20 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       </svg>
       {teams.map(t=><button key={t.key} data-team={t.key} data-muted={t.rank===2} title={`${t.parent?`${t.parent} / `:''}${t.name} ${t.count}`}
         style={{width:t.width,height:t.height,fontSize:t.width>130?15:13}}
-        onMouseEnter={()=>highlight(t.key)} onMouseLeave={()=>highlight('')} onClick={()=>open(t.key)}>
+        onMouseEnter={()=>highlight(t.key)} onMouseLeave={()=>highlight('')} onClick={e=>{
+          window.clearTimeout(pending.current);
+          if(e.detail===0)open(t.key);
+          else if(e.detail===1)pending.current=window.setTimeout(()=>open(t.key),310);
+        }} onDoubleClick={e=>magnify(2.4,e.clientX,e.clientY,t.key)}>
         <span>{t.name} <b>{t.count}</b></span></button>)}
+      <button data-heading hidden className={s.heading} onClick={()=>open(lens.current)}/>
       <div className={s.tools}>
-        <button aria-label={spinning?'暂停自旋':'恢复自旋'} onClick={()=>{flight.current=null;spin(!spinning)}}>{spinning?'Ⅱ':'▷'}</button>
-        <button aria-label="复位视角" title="复位视角" onClick={()=>{spin(false);flight.current=null;pose.current={...home}}}>⟳</button>
+        <small data-level/>
+        <button aria-label={spinning?'暂停自旋':'恢复自旋'} onClick={()=>interrupt(!spinning)}>{spinning?'Ⅱ':'▷'}</button>
+        <button aria-label="复位视角" title="复位视角" onClick={()=>locate(1)}>⟳</button>
       </div>
     </div>
-    <footer>{warning || (!stars.length?'暂无可见节点':'拖动旋转 · 滚轮缩放 · 点击星点查看往来 · 光弧为近 15 分钟任务')}</footer>
+    <footer>{warning || (!stars.length?'暂无可见节点':'拖动旋转 · 滚轮缩放 / 双击部门特写 · 点击星点查看往来 · 光弧为近 15 分钟任务')}</footer>
     </div>
     {a && <StarDetails key={JSON.stringify([a,b])} a={positions.get(a)!.node} b={positions.get(b)?.node} nodes={nodes}
       records={history} reverse={pair.reverse} swap={()=>setPair({...pair,reverse:!pair.reverse})} pick={pick} clear={clear} />}

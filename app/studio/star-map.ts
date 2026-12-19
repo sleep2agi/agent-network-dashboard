@@ -14,7 +14,7 @@ const teamKey = (n: StarNode) => n.team ? `team:${n.team.id}` : n.team === null 
 export type Point={x:number;y:number;z:number};
 const deg=Math.PI/180, focal=6200;
 export const home={yaw:0,pitch:-27*deg,zoom:1};
-export const zoomLimit=(n:number)=>Math.max(.6,Math.min(2.5,n));
+export const zoomLimit=(n:number)=>Math.max(.75,Math.min(3,n));
 export const pitchLimit=(n:number)=>Math.max(-52*deg,Math.min(-20*deg,n));
 export const horizon=.555;
 export function camera({yaw,pitch,zoom}:typeof home,w:number,h:number) {

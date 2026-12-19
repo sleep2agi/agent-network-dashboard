@@ -14,6 +14,9 @@
 .space [data-team] span { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .map .space [data-team]:is(:hover,:focus-visible) { border-color:#a4efff; box-shadow:0 0 18px #448aff88; }
 .tools { position:absolute; bottom:10px; right:12px; display:flex; gap:6px; }
+.tools small { align-self:center; color:#afcbef; font-variant-numeric:tabular-nums; }
+.map .space .heading { position:absolute; transform:translateX(-50%); max-width:70%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(13px,1.2vw,19px); background:transparent; color:white; border:none; padding:6px; }
+.map .space .heading[hidden] { display:none; }
 .map .tools button { width:36px; height:36px; padding:0; border:1px solid #76aaff55; background:#12254f80; color:#b6d4ff; font-size:18px; }
 .details { background:#0c1d38; border:1px solid #264366; border-radius:14px; padding:18px; overflow:auto; overflow-wrap:anywhere; }
 .details .close { float:right; }
