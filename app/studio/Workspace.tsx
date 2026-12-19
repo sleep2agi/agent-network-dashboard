@@ -38,7 +38,8 @@ export function Workspace({ query, hub, people, mes, rows, warning, connection, 
   const nodes = [hub,...people];
   const names = new Map(nodes.map(p=>[p.id,p.alias]));
   const taskList = tasks.data?.tasks ?? [];
-  if (overview && !mes) return <StarCanvas {...overview} records={tasks.error?[]:recent(overview.nodes,taskList,now)}
+  if (overview && !mes) return <StarCanvas {...overview} cards={overview.cards ?? rows} rawTasks={tasks.error?[]:taskList}
+    records={tasks.error?[]:recent(overview.nodes,taskList,now)}
     warning={warning || (tasks.error || taskList.length>=100 ? '往来数据不全' : '')}/>;
   const resolve = endpoints(taskList,people,hub);
   const feed = (mes ? mes.events ?? [] : events.data?.events ?? []).filter(e=>{

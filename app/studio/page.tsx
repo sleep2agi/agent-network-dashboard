@@ -91,7 +91,12 @@ function Studio({ network }: { network: string }) {
   const panorama=!id && !drill && !classic;
   const members=(panorama || drill) && !requested && !tree.error && !people.error && !status.error && tree.data && people.data && status.data?.sessions
     ? roster(network,tree.data,people.data,status.data.sessions) : [];
-  const team=drill && !requested ? members.filter(n=>(n.team?`team:${n.team.id}`:n.team===null?'ungrouped':'unknown')===drill) : null;
+  const drillDept = drill.startsWith('team:') ? drill.slice(5) : '';
+  const drillSubtree = drillDept ? new Set(choices.filter(c => c.ids.has(drillDept)).map(c => c.id)) : null;
+  const team=drill && !requested ? members.filter(n=>
+    (n.team?`team:${n.team.id}`:n.team===null?'ungrouped':'unknown')===drill ||
+    Boolean(drillSubtree && n.group && drillSubtree.has(n.group))
+  ) : null;
   const rows = team && !id ? (cards.data ?? []).filter(c=>team.some(n=>n.id===c.agent_owner?.id)) : cards.data ?? [], pct = progress(rows);
   const stages = [rows.filter(c => c.column === 'pool').length, rows.filter(c => c.column === 'doing' && progress([c]) !== 100).length,
     rows.filter(c => c.column === 'doing' && progress([c]) === 100).length, rows.filter(c => c.column === 'done').length];
@@ -159,7 +164,7 @@ function Studio({ network }: { network: string }) {
     </div>
     {recovering && !mes ? <section className={s.canvas} role="status">正在重新核验 MES 访问权限…</section> :
     <Workspace key={key} query={query} hub={hub} people={staff.filter(p => p !== commander)} mes={mes} rows={rows}
-      expanded={!!team} overview={panorama ? {networkId:network,nodes:members,onTeam:openTeam,initial:view} : undefined}
+      expanded={!!team} overview={panorama ? {networkId:network,nodes:members,departments,cards:rows,onTeam:openTeam,initial:view} : undefined}
       search={search} stage={stage} connection={live ? stream || '连接中' : requested ? 'CommHub 轮询' : '自动同步'}
       warning={recovering ? (error?'连接恢复中 · 显示上次快照':'连接恢复中 · 正在重试 Hub 鉴权') : issue ? '数据更新失败，正在重试' : !nodes || !tree.data || !cards.data ? '正在同步…' : ''} />}
   </div>;

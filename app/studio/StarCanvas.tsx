@@ -1,334 +1,1613 @@
 'use client';
 
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {relations,type Exchange} from './star-data';
-import {StarDetails} from './StarDetails';
-import {satellitePosition,discPosition,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
-import {routeFlow,type Box,type DrawnFlow} from './star-screen';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Card, Task } from './model';
+import { relations, type Exchange } from './star-data';
+import { StarDetails } from './StarDetails';
+import {
+  PANORAMA_3D_HOME_CAMERA,
+  PANORAMA_GRADE_RADIUS,
+  buildPanorama3DScene,
+  buildPanoramaClusterSummary,
+  clampPanorama3DCamera,
+  computeFlyInCameraForCluster,
+  computePanorama3DFocus,
+  hitTestPanorama3D,
+  parseStudioGradeRank,
+  projectPanorama3DFrame,
+  visibleFlows,
+  type LiveFlow,
+  type Panorama3DCamera,
+  type Panorama3DFocusResult,
+  type PanoramaClusterSummary,
+  type PanoramaHomologousTint,
+  type PanoramaStarStatus,
+  type ProjectedPanorama3DFrame,
+  type StarFilter,
+  type StarNode,
+  type StudioDepartmentRow,
+} from './star-map';
 import s from './stars.module.css';
-import {drawLens,ease,mix} from './star-lens';
 
-const colors:Record<string,string>={idle:'#f1f6ff',working:'#32dfa3',blocked:'#ffcd73',error:'#ff587b'};
-const filters=[['all','全部'],['working','工作中'],['error','异常']] as const;
-export type StarView={query:string;filter:StarFilter;a:string;b:string;reverse:boolean;pose?:typeof home;lens?:string};
-export type Overview={initial?:StarView;onTeam:(key:string,view:StarView)=>void;networkId:string;nodes:readonly StarNode[];
-  live?:{events:readonly LiveFlow[];now:number}};
+const FLY_IN_DURATION_MS = 450;
 
-export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}:Overview & {records:Exchange[];warning:string}) {
-  const [query,search]=useState(initial?.query ?? '');
-  const [filter,select]=useState<StarFilter>(initial?.filter ?? 'all');
-  const [pair,setPair]=useState({a:initial?.a || '',b:initial?.b || '',reverse:initial?.reverse || false});
-  const [hover,highlight]=useState('');
-  const {stars,teams}=useMemo(()=>starMap(networkId,nodes),[networkId,nodes]);
-  const owners=[...new Set(nodes.flatMap(n=>n.networkId===networkId && n.ownerId?[n.ownerId]:[]))].slice(0,9);
-  const positions=new Map(stars.map(star=>[star.node.id,star]));
-  const a=positions.has(pair.a)?pair.a:'', b=a && positions.has(pair.b)?pair.b:'';
-  const clear=()=>setPair({a:'',b:'',reverse:false});
-  if(pair.a!==a || pair.b!==b) clear();
-  function pick(id:string){
-    if(id!==a && (pose.current.zoom<=1 || positions.get(id)?.team!==lens.current))locate();
-    if(id===a) clear();
-    else setPair({a:a || id,b:a && id!==b?id:'',reverse:false});
-  }
-  const pose=useRef({...(initial?.pose ?? home)});
-  const lens=useRef(initial?.lens ?? '');
-  const goal=useRef(initial?.pose?.zoom ?? 1);
-  const pending=useRef<number|undefined>(undefined);
-  useEffect(()=>()=>window.clearTimeout(pending.current),[]);
-  function magnify(value:number,x:number,y:number,key?:string){
-    window.clearTimeout(pending.current);
-    spin(false);flight.current=null;
-    if(value>1 && (key || goal.current<=1 || !lens.current)){
-      const rect=canvas.current!.getBoundingClientRect();
-      let best=Infinity;
-      for(const t of teams){
-        const p=discPosition(t.slot,pose.current,rect.width,rect.height);
-        const d=Math.hypot(x-rect.left-p.x,y-rect.top-p.y);
-        if(d<best){best=d;lens.current=t.key}
-      }
-      if(key)lens.current=key;
-      highlight('');
+export type StarView = {
+  query: string;
+  filter: StarFilter;
+  a: string;
+  b: string;
+  reverse: boolean;
+  camera?: Panorama3DCamera;
+  drawerTeamId?: string | null;
+};
+
+export type Overview = {
+  initial?: StarView;
+  onTeam: (key: string, view: StarView) => void;
+  networkId: string;
+  nodes: readonly StarNode[];
+  departments?: readonly StudioDepartmentRow[];
+  cards?: readonly Card[];
+  live?: { events: readonly LiveFlow[]; now: number };
+};
+
+type GlowSpriteKind = 'ice' | 'champagne' | 'periwinkle' | 'working' | 'idle' | 'fault';
+
+let cachedGlowSprites: Record<GlowSpriteKind, HTMLCanvasElement> | null = null;
+
+function getGlowSprites(): Record<GlowSpriteKind, HTMLCanvasElement> | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedGlowSprites) return cachedGlowSprites;
+
+  const makeSprite = (inner: string, mid: string, outer: string): HTMLCanvasElement => {
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const gctx = cv.getContext('2d');
+    if (gctx) {
+      const grad = gctx.createRadialGradient(32, 32, 0.8, 32, 32, 31);
+      grad.addColorStop(0, inner);
+      grad.addColorStop(0.28, mid);
+      grad.addColorStop(0.64, outer);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 64, 64);
     }
-    goal.current=zoomLimit(value);
-  }
-  const [spinning,spin]=useState(!initial);
-  const flight=useRef<{start:number;from:typeof home;zoom:number}|null>(null);
-  function locate(zoom=.84){
-    spin(false);goal.current=zoom;
-    flight.current={start:performance.now(),from:{...pose.current},zoom};
-  }
-  const pointers=useRef(new Map<number,{x:number;y:number}>());
-  const pinch=useRef(0);
-  const distance=()=>{
-    const [p,q]=pointers.current.values();
-    return p && q?Math.max(1,Math.hypot(p.x-q.x,p.y-q.y)):0;
+    return cv;
   };
-  const canvas=useRef<HTMLCanvasElement>(null);
-  const drag=useRef<{x:number;y:number;yaw:number;pitch:number;moved:boolean}|null>(null);
-  function interrupt(rotate=false){
-    spin(rotate);flight.current=null;
-  }
-  function turn(yaw:number,pitch:number){
-    pose.current={...pose.current,yaw,pitch:pitchLimit(pitch)};
-  }
-  const projected=useRef<Array<{x:number;y:number;z:number;r:number;node:StarNode}>>([]);
-  const open=(key:string)=>onTeam(key,{query,filter,a,b,reverse:pair.reverse,pose:{...pose.current},lens:lens.current});
-  const {edges,records:history}=relations(records,a,b);
-  const near=new Set([a,b,...edges.flatMap(e=>[e.from,e.to])]);
-  const active=!!hover || !!query.trim() || filter!=='all';
-  const hits=stars.filter(star=>(!hover || hover===star.team) && matchesStar(star.node,query,filter));
-  const matches=new Set(hits);
-  const exact=query.trim().toLowerCase();
-  const focus=exact && (hits.find(s=>s.node.id.toLowerCase()===exact || s.node.alias.toLowerCase()===exact) ?? (hits.length===1?hits[0]:undefined));
-  const links=a?edges:live?visibleFlows(networkId,new Set(positions.keys()),live.events,live.now):
-    records.filter(e=>positions.get(e.from)?.team!==positions.get(e.to)?.team).slice(0,3);
 
-  useEffect(()=>{
-    const el=canvas.current!,ctx=el.getContext('2d')!,box=el.parentElement!;
-    const labels=Array.from(box.querySelectorAll<HTMLButtonElement>('[data-team]'));
-    const heading=box.querySelector<HTMLButtonElement>('[data-heading]')!;
-    const badge=box.querySelector('svg')!,level=box.querySelector('[data-level]')!;
-    const fit=()=>{
-      const top=box.getBoundingClientRect().top;
-      box.style.setProperty('--available',`${window.innerHeight-top-108}px`);
-    };
-    const toolbar=new ResizeObserver(fit);
-    toolbar.observe(box.previousElementSibling!);
-    window.addEventListener('resize',fit);
-    fit();
-    const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-    let w=0,h=0,frame=0,last=0,phase=0;
-    const resize=new ResizeObserver(()=>{
-      w=el.clientWidth;h=el.clientHeight;
-      const ratio=Math.min(devicePixelRatio,2);
-      el.width=w*ratio;el.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);
+  cachedGlowSprites = {
+    ice: makeSprite('rgba(232, 242, 255, 0.92)', 'rgba(176, 208, 250, 0.34)', 'rgba(104, 152, 226, 0.07)'),
+    champagne: makeSprite('rgba(248, 241, 228, 0.90)', 'rgba(226, 210, 182, 0.30)', 'rgba(168, 152, 128, 0.06)'),
+    periwinkle: makeSprite('rgba(236, 239, 255, 0.90)', 'rgba(184, 196, 248, 0.32)', 'rgba(122, 138, 218, 0.07)'),
+    working: makeSprite('rgba(209, 250, 229, 0.96)', 'rgba(52, 211, 153, 0.46)', 'rgba(16, 185, 129, 0.10)'),
+    idle: makeSprite('rgba(254, 243, 199, 0.94)', 'rgba(251, 191, 36, 0.42)', 'rgba(245, 158, 11, 0.09)'),
+    fault: makeSprite('rgba(254, 226, 226, 0.96)', 'rgba(248, 113, 113, 0.45)', 'rgba(239, 68, 68, 0.10)'),
+  };
+  return cachedGlowSprites;
+}
+
+function starCoreColor(status: PanoramaStarStatus, tint: PanoramaHomologousTint): string {
+  if (status === 'working') return '#6EE7B7';
+  if (status === 'idle') return '#FCD34D';
+  if (status === 'fault') return '#FCA5A5';
+  if (status === 'offline') return '#475569';
+  if (tint === 'champagne') return '#EFE7D8';
+  if (tint === 'periwinkle') return '#E2E7FA';
+  return '#DCE8FA';
+}
+
+function gradePillPalette(gradeRank: number): { bg: string; border: string; text: string } {
+  if (gradeRank >= 4) {
+    return { bg: 'rgba(251, 191, 36, 0.18)', border: 'rgba(251, 191, 36, 0.48)', text: '#FDE68A' };
+  }
+  if (gradeRank === 3) {
+    return { bg: 'rgba(56, 189, 248, 0.18)', border: 'rgba(56, 189, 248, 0.45)', text: '#BAE6FD' };
+  }
+  if (gradeRank === 2) {
+    return { bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.40)', text: '#A7F3D0' };
+  }
+  return { bg: 'rgba(148, 163, 184, 0.14)', border: 'rgba(148, 163, 184, 0.28)', text: '#CBD5E1' };
+}
+
+function statusDotColor(status: PanoramaStarStatus): string {
+  if (status === 'working') return '#34D399';
+  if (status === 'idle') return '#FBBF24';
+  if (status === 'fault') return '#F87171';
+  if (status === 'offline') return '#64748B';
+  return '#93C5FD';
+}
+
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function renderObservatoryCanvas2D(
+  ctx: CanvasRenderingContext2D,
+  frame: ProjectedPanorama3DFrame,
+  opts: {
+    dpr: number;
+    hoveredTeamId: string | null;
+    activeDrawerTeamId: string | null;
+    focusedMemberId: string | null;
+    baseFocus: Panorama3DFocusResult;
+    selA: string;
+    selB: string;
+    selRelatedNodeIds: ReadonlySet<string>;
+    selActive: boolean;
+  },
+): void {
+  const { width, height } = frame;
+  const {
+    dpr,
+    hoveredTeamId,
+    activeDrawerTeamId,
+    focusedMemberId,
+    baseFocus,
+    selA,
+    selB,
+    selRelatedNodeIds,
+    selActive,
+  } = opts;
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  // 1. Velvet midnight deep-space background (continuous single cosmos — ZERO segmented islands)
+  const bgGrad = ctx.createRadialGradient(
+    width * 0.48,
+    height * 0.48,
+    18,
+    width * 0.50,
+    height * 0.50,
+    Math.max(width, height) * 0.78,
+  );
+  bgGrad.addColorStop(0, '#081226');
+  bgGrad.addColorStop(0.54, '#050A17');
+  bgGrad.addColorStop(1, '#03060E');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Ultra-subtle continuous Milky Way diagonal river wash (alpha <= 0.026, 0 heavy nebula blobs!)
+  const riverGrad = ctx.createLinearGradient(width * 0.06, height * 0.22, width * 0.94, height * 0.78);
+  riverGrad.addColorStop(0, 'rgba(148, 190, 248, 0.006)');
+  riverGrad.addColorStop(0.32, 'rgba(176, 208, 252, 0.026)');
+  riverGrad.addColorStop(0.66, 'rgba(210, 214, 246, 0.024)');
+  riverGrad.addColorStop(1, 'rgba(148, 190, 248, 0.006)');
+  ctx.fillStyle = riverGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Broad homologous temperature washes (ice / champagne / periwinkle, <= 0.030 alpha -> 0)
+  for (const d of frame.domains) {
+    const rgb =
+      d.domain.tint === 'champagne'
+        ? '224, 210, 184'
+        : d.domain.tint === 'periwinkle'
+          ? '184, 198, 246'
+          : '168, 204, 248';
+    const r = Math.max(180, d.atmoR * 1.42);
+    const g = ctx.createRadialGradient(d.atmoX, d.atmoY, 4, d.atmoX, d.atmoY, r);
+    g.addColorStop(0, `rgba(${rgb}, 0.030)`);
+    g.addColorStop(0.50, `rgba(${rgb}, 0.012)`);
+    g.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(d.atmoX, d.atmoY, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Far-field non-node cosmetic stardust specks
+  for (const ad of frame.ambientDust) {
+    if (ad.alpha <= 0.008) continue;
+    ctx.fillStyle = `rgba(206, 224, 250, ${ad.alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(ad.x, ad.y, ad.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Restrained focus: on hover ("其他不用highlight"), nonMatchDim = 1.0 (zero heavy background dimming!)
+  const isHoverHighlight = !selActive && baseFocus.isHoverOnly;
+  const isFilterHighlight = !selActive && baseFocus.active && !baseFocus.isHoverOnly;
+  const nonMatchDim = selActive ? 0.20 : isFilterHighlight ? 0.20 : baseFocus.nonMatchDim;
+
+  // Soft celestial spotlight halo ONLY behind the single hovered or flown-in star-system (ZERO ellipse borders!)
+  const spotlightTeamId = hoveredTeamId ?? activeDrawerTeamId;
+  if (spotlightTeamId) {
+    const spotTeam = frame.teams.find(t => t.team.id === spotlightTeamId);
+    if (spotTeam) {
+      const haloR = Math.max(44, spotTeam.r * 1.38);
+      const hg = ctx.createRadialGradient(spotTeam.x, spotTeam.y, 2, spotTeam.x, spotTeam.y, haloR);
+      const peak = hoveredTeamId === spotlightTeamId ? 0.105 : 0.085;
+      hg.addColorStop(0, `rgba(125, 211, 252, ${peak})`);
+      hg.addColorStop(0.52, `rgba(56, 189, 248, ${(peak * 0.34).toFixed(3)})`);
+      hg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(spotTeam.x, spotTeam.y, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 3. Downward commander hierarchy threads (D4 -> D3 -> D2; never cross-highlighted on hover!)
+  ctx.lineCap = 'round';
+  for (const he of frame.hierarchyEdges) {
+    const inFocusSubtree =
+      frame.focusedSubtreeTeamIds.size > 0
+      && (frame.focusedSubtreeTeamIds.has(he.toTeamId) || frame.focusedSubtreeTeamIds.has(he.fromTeamId));
+    let alpha = he.alpha;
+    if (selActive || isFilterHighlight) alpha *= 0.25;
+    else if (inFocusSubtree && frame.lodT > 0.2) alpha = Math.max(alpha, 0.30);
+
+    ctx.strokeStyle = `rgba(182, 206, 242, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = he.kind === 'cmd-l1-l2' ? 0.85 : 0.72;
+    ctx.beginPath();
+    ctx.moveTo(he.x1, he.y1);
+    ctx.quadraticCurveTo(he.cx, he.cy, he.x2, he.y2);
+    ctx.stroke();
+  }
+
+  // 4. Sun <-> Actively Interacting Planet filaments + flowing pulse photons (silent planets have 0 lines!)
+  for (const sp of frame.sunPlanetLinks) {
+    const inHoveredSingleTeam = isHoverHighlight && hoveredTeamId === sp.teamId;
+    const hot =
+      inHoveredSingleTeam
+      || (frame.focusedSubtreeTeamIds.has(sp.teamId) && frame.lodT > 0.15)
+      || (selActive && (selRelatedNodeIds.has(sp.sunNodeId) || selRelatedNodeIds.has(sp.planetNodeId)))
+      || (isFilterHighlight && baseFocus.highlightedNodeIds.has(sp.planetNodeId));
+    const dimMult =
+      !hot && (selActive || isFilterHighlight)
+        ? 0.16
+        : !hot && frame.focusedSubtreeTeamIds.size > 0 && frame.lodT > 0
+          ? 1 - 0.68 * frame.lodT
+          : 1.0;
+
+    const rgb = sp.kind === 'delivery' ? '251, 191, 36' : '56, 189, 248';
+    const baseLineAlpha = (inHoveredSingleTeam ? 0.48 : hot ? 0.60 : 0.36) * dimMult;
+    if (baseLineAlpha <= 0.02) continue;
+
+    ctx.strokeStyle = `rgba(${rgb}, ${(baseLineAlpha * 0.35).toFixed(3)})`;
+    ctx.lineWidth = hot ? 2.1 : 1.7;
+    ctx.beginPath();
+    ctx.moveTo(sp.x1, sp.y1);
+    ctx.quadraticCurveTo(sp.cx, sp.cy, sp.x2, sp.y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(${rgb}, ${baseLineAlpha.toFixed(3)})`;
+    ctx.lineWidth = hot ? 0.96 : 0.78;
+    ctx.beginPath();
+    ctx.moveTo(sp.x1, sp.y1);
+    ctx.quadraticCurveTo(sp.cx, sp.cy, sp.x2, sp.y2);
+    ctx.stroke();
+
+    const pulseAlpha = Math.min(1, (hot ? 0.90 : 0.74) * dimMult);
+    ctx.fillStyle = `rgba(${rgb}, ${(pulseAlpha * 0.30).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sp.pulseX, sp.pulseY, hot ? 2.8 : 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle =
+      sp.kind === 'delivery'
+        ? `rgba(254, 243, 199, ${pulseAlpha.toFixed(3)})`
+        : `rgba(224, 242, 254, ${pulseAlpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sp.pulseX, sp.pulseY, hot ? 1.25 : 1.05, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 5. Cross-department real collaboration light-arcs (never cross-highlighted on hover!)
+  for (const arc of frame.arcs) {
+    const involvesFocus =
+      frame.focusedSubtreeTeamIds.size > 0
+      && (frame.focusedSubtreeTeamIds.has(arc.fromTeamId) || frame.focusedSubtreeTeamIds.has(arc.toTeamId));
+    const involvesSel =
+      selActive && (selRelatedNodeIds.has(arc.fromNodeId) || selRelatedNodeIds.has(arc.toNodeId));
+
+    let mult = 1.0;
+    if (selActive && !involvesSel) mult = 0.15;
+    else if (
+      isFilterHighlight
+      && !baseFocus.highlightedNodeIds.has(arc.fromNodeId)
+      && !baseFocus.highlightedNodeIds.has(arc.toNodeId)
+    ) {
+      mult = 0.22;
+    } else if (frame.focusedSubtreeTeamIds.size > 0 && !involvesFocus) {
+      mult = 1 - 0.65 * frame.lodT;
+    }
+    if (mult <= 0.04 || arc.points.length < 2) continue;
+
+    const hot = involvesFocus || involvesSel;
+    const rgb = arc.kind === 'delivery' ? '251, 191, 36' : '56, 189, 248';
+
+    ctx.strokeStyle = `rgba(${rgb}, ${((hot ? 0.30 : 0.19) * mult).toFixed(3)})`;
+    ctx.lineWidth = hot ? 1.15 : 0.85;
+    ctx.beginPath();
+    ctx.moveTo(arc.points[0].x, arc.points[0].y);
+    for (let i = 1; i < arc.points.length; i++) {
+      ctx.lineTo(arc.points[i].x, arc.points[i].y);
+    }
+    ctx.stroke();
+
+    const tp = arc.tailPoints;
+    for (let i = 1; i < tp.length; i++) {
+      const frac = i / (tp.length - 1);
+      ctx.strokeStyle = `rgba(${rgb}, ${(frac * frac * (hot ? 0.94 : 0.78) * mult).toFixed(3)})`;
+      ctx.lineWidth = 0.65 + frac * (hot ? 1.75 : 1.35);
+      ctx.beginPath();
+      ctx.moveTo(tp[i - 1].x, tp[i - 1].y);
+      ctx.lineTo(tp[i].x, tp[i].y);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = `rgba(${rgb}, ${(0.32 * mult).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(arc.headX, arc.headY, hot ? 5.2 : 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle =
+      arc.kind === 'delivery'
+        ? `rgba(255, 248, 220, ${(0.96 * mult).toFixed(3)})`
+        : `rgba(232, 248, 255, ${(0.96 * mult).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(arc.headX, arc.headY, hot ? 1.9 : 1.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 6. All Stars — STRICT FIXED GRADE RADIUS (D4 > D3 > D2 > D1; every D1 100% uniform!)
+  const sprites = getGlowSprites();
+  for (const ps of frame.stars) {
+    const st = ps.star;
+    const isSelA = selA === st.nodeId;
+    const isSelB = selB === st.nodeId;
+    const isFocusedMember = focusedMemberId === st.nodeId;
+    const isHoveredClusterStar = isHoverHighlight && baseFocus.highlightedNodeIds.has(st.nodeId);
+    const isHot =
+      isSelA
+      || isSelB
+      || isFocusedMember
+      || (selActive && selRelatedNodeIds.has(st.nodeId))
+      || (isFilterHighlight && baseFocus.highlightedNodeIds.has(st.nodeId))
+      || isHoveredClusterStar;
+
+    const effAlpha = Math.max(
+      0.05,
+      Math.min(1, ps.alpha * (isHoveredClusterStar ? 1.10 : isHot ? 1.16 : nonMatchDim)),
+    );
+    const drawR = ps.r;
+
+    if (sprites && st.visualStatus !== 'offline') {
+      const spriteKey: GlowSpriteKind =
+        st.visualStatus === 'working'
+          ? 'working'
+          : st.visualStatus === 'idle'
+            ? 'idle'
+            : st.visualStatus === 'fault'
+              ? 'fault'
+              : st.domainTint;
+      const glowMult =
+        st.gradeRank >= 4
+          ? 4.7
+          : st.gradeRank === 3
+            ? 4.1
+            : st.visualStatus === 'working' || st.visualStatus === 'fault'
+              ? 3.7
+              : isHoveredClusterStar
+                ? 3.05
+                : isHot
+                  ? 3.4
+                  : 2.7;
+      const gr = drawR * glowMult;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = effAlpha * (isHoveredClusterStar ? 0.86 : isHot ? 0.94 : st.isUngrouped ? 0.56 : 0.76);
+      ctx.drawImage(sprites[spriteKey], ps.x - gr, ps.y - gr, gr * 2, gr * 2);
+      ctx.restore();
+    }
+
+    // Subtle astronomical 4-point cross-glint on D4 / D3 Commander Suns
+    if (st.gradeRank >= 3 && effAlpha > 0.32) {
+      const flare = drawR * (st.gradeRank === 4 ? 2.35 : 1.95);
+      ctx.strokeStyle = `rgba(232, 242, 255, ${(effAlpha * (isHot ? 0.44 : 0.30)).toFixed(3)})`;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(ps.x - flare, ps.y);
+      ctx.lineTo(ps.x + flare, ps.y);
+      ctx.moveTo(ps.x, ps.y - flare);
+      ctx.lineTo(ps.x, ps.y + flare);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.globalAlpha = effAlpha;
+    ctx.fillStyle = starCoreColor(st.visualStatus, st.domainTint);
+    ctx.beginPath();
+    ctx.arc(ps.x, ps.y, drawR, 0, Math.PI * 2);
+    ctx.fill();
+    if (st.visualStatus === 'offline') {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.58)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (isSelA || isSelB || isFocusedMember) {
+      ctx.strokeStyle = isSelB ? '#FBBF24' : '#7DD3FC';
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.arc(ps.x, ps.y, drawR + 3.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // 7. Frameless Zero-Overlap Typography: L1 Domain Headers, L2/L3 Department Titles, Ungrouped Caption
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(3, 6, 15, 0.94)';
+  ctx.shadowBlur = 6;
+
+  for (const d of frame.domains) {
+    const domHot =
+      (isHoverHighlight && (hoveredTeamId === d.domain.coreTeamId || hoveredTeamId === d.domain.id))
+      || (frame.focusedSubtreeTeamIds.size > 0 && d.domain.teamIds.some(tid => frame.focusedSubtreeTeamIds.has(tid)));
+    let alpha = 0.94;
+    if ((selActive || isFilterHighlight) && !domHot) alpha = 0.34;
+    else if (frame.focusedSubtreeTeamIds.size > 0 && !domHot) alpha = 1 - 0.66 * frame.lodT;
+
+    const nameStr = d.domain.name;
+    const countStr = ` ${d.domain.count}`;
+    ctx.font = '600 14.5px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const wName = ctx.measureText(nameStr).width;
+    ctx.font = '500 12.5px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const wCount = ctx.measureText(countStr).width;
+    const startX = d.labelX - (wName + wCount) * 0.5;
+
+    ctx.globalAlpha = Math.max(0.08, alpha);
+    ctx.font = '600 14.5px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = domHot ? '#FFFFFF' : '#EBF2FC';
+    ctx.textAlign = 'left';
+    ctx.fillText(nameStr, startX, d.labelY);
+
+    ctx.font = '500 12.5px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = domHot ? '#BAE6FD' : '#96AECB';
+    ctx.fillText(countStr, startX + wName, d.labelY + 0.5);
+  }
+
+  for (const td of frame.teams) {
+    if (!td.showLabel) continue;
+    const tm = td.team;
+    // Restrained hover: ONLY the single hovered star-system lights up its title!
+    const hot =
+      hoveredTeamId === tm.id
+      || activeDrawerTeamId === tm.id
+      || frame.focusedSubtreeTeamIds.has(tm.id);
+    let alpha = tm.orgLevel === 3 ? 0.84 : 0.90;
+    if (hot) alpha = 1.0;
+    else if (selActive || isFilterHighlight) alpha *= 0.28;
+    else if (frame.focusedSubtreeTeamIds.size > 0) alpha *= 1 - 0.72 * frame.lodT;
+    if (alpha <= 0.08) continue;
+
+    const fs = tm.orgLevel === 3 ? 10.2 : 11.4;
+    const weight = hot ? '600' : '500';
+    const namePart = tm.cleanName;
+    const countPart = ` ${tm.displayCount}`;
+
+    ctx.globalAlpha = alpha;
+    ctx.font = `${weight} ${fs}px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    const wN = ctx.measureText(namePart).width;
+    const wC = ctx.measureText(countPart).width;
+    const sx = td.labelX - (wN + wC) * 0.5;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hot ? '#FFFFFF' : tm.orgLevel === 3 ? '#AFC2DC' : '#CEDBF0';
+    ctx.fillText(namePart, sx, td.labelY);
+    ctx.fillStyle = hot ? '#7DD3FC' : '#7D95B6';
+    ctx.fillText(countPart, sx + wN, td.labelY);
+  }
+
+  if (frame.ungroupedCaption) {
+    const uc = frame.ungroupedCaption;
+    const ucAlpha = (selActive || isFilterHighlight ? 0.22 : 0.66) * (1 - frame.lodT);
+    if (ucAlpha > 0.06) {
+      ctx.globalAlpha = ucAlpha;
+      ctx.font = '500 10.8px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7E95B8';
+      ctx.fillText(`${uc.nameText} ${uc.countText}`, uc.x, uc.y);
+    }
+  }
+
+  // 8. Semantic Zoom Stage 'mid' & 'in': Collision-Free Member Names + Grade Badges + Active Task Chips
+  for (const ml of frame.memberLabels) {
+    if (ml.alpha <= 0.04) continue;
+    const rowY = ml.taskChip ? ml.y - 5.5 : ml.y;
+    ctx.globalAlpha = ml.alpha;
+    ctx.font = '600 10.4px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const nameW = ctx.measureText(ml.nameText).width;
+    ctx.font = '600 8.8px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const badgeW = ctx.measureText(ml.badgeText).width + 8;
+    const totalW = nameW + 4 + badgeW;
+    const leftX = ml.x - totalW * 0.5;
+
+    ctx.textAlign = 'left';
+    ctx.font = '600 10.4px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#F1F6FF';
+    ctx.fillText(ml.nameText, leftX, rowY);
+
+    const gp = gradePillPalette(ml.gradeRank);
+    ctx.save();
+    ctx.shadowBlur = 0;
+    drawRoundedRect(ctx, leftX + nameW + 4, rowY - 6, badgeW, 12, 4);
+    ctx.fillStyle = gp.bg;
+    ctx.fill();
+    ctx.strokeStyle = gp.border;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.font = '600 8.6px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = gp.text;
+    ctx.textAlign = 'center';
+    ctx.fillText(ml.badgeText, leftX + nameW + 4 + badgeW * 0.5, rowY + 0.3);
+    ctx.restore();
+
+    if (ml.taskChip) {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.font = '500 9.0px "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const cw = ctx.measureText(ml.taskChip).width + 10;
+      const cy = ml.y + 6.5;
+      drawRoundedRect(ctx, ml.x - cw * 0.5, cy - 5.8, cw, 11.6, 5.5);
+      ctx.fillStyle = 'rgba(10, 22, 44, 0.86)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.fillStyle = '#BAE6FD';
+      ctx.textAlign = 'center';
+      ctx.fillText(ml.taskChip, ml.x, cy + 0.2);
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+const FILTER_OPTIONS: ReadonlyArray<{ id: StarFilter; label: string; dot?: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'working', label: '工作中', dot: '#34D399' },
+  { id: 'error', label: '异常', dot: '#F87171' },
+];
+
+export function StarCanvas({
+  networkId,
+  nodes,
+  departments,
+  cards = [],
+  live,
+  initial,
+  onTeam,
+  records,
+  rawTasks = [],
+  warning,
+}: Overview & { records: Exchange[]; rawTasks?: readonly Task[]; warning: string }) {
+  const [query, setQuery] = useState(initial?.query ?? '');
+  const [filter, setFilter] = useState<StarFilter>(initial?.filter ?? 'all');
+  const [pair, setPair] = useState({ a: initial?.a || '', b: initial?.b || '', reverse: initial?.reverse || false });
+  const [hoveredTeamId, setHoveredTeamId] = useState<string | null>(null);
+  const [activeDrawerTeamId, setActiveDrawerTeamId] = useState<string | null>(initial?.drawerTeamId ?? null);
+  const [focusedMemberId, setFocusedMemberId] = useState<string | null>(null);
+  const [camera, setCamera] = useState<Panorama3DCamera>(initial?.camera ?? PANORAMA_3D_HOME_CAMERA);
+  const [pulsePhase, setPulsePhase] = useState(0.58);
+  const [size, setSize] = useState({ width: 1200, height: 680 });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const width = Math.max(320, Math.round(size.width));
+  const height = Math.max(260, Math.round(size.height));
+  const wideDrawer = width >= 680;
+
+  const nodeIds = useMemo(() => new Set(nodes.filter(n => n.networkId === networkId && n.id).map(n => n.id)), [nodes, networkId]);
+  const activeLiveFlows = useMemo(
+    () => (live ? visibleFlows(networkId, nodeIds, live.events, live.now) : []),
+    [live, networkId, nodeIds],
+  );
+
+  const scene = useMemo(
+    () =>
+      buildPanorama3DScene({
+        networkId,
+        nodes,
+        departments,
+        records,
+        liveFlows: activeLiveFlows,
+      }),
+    [networkId, nodes, departments, records, activeLiveFlows],
+  );
+
+  const starById = useMemo(() => new Map(scene.stars.map(st => [st.nodeId, st])), [scene.stars]);
+  const selA = starById.has(pair.a) ? pair.a : '';
+  const selB = selA && starById.has(pair.b) ? pair.b : '';
+  const clearPair = useCallback(() => setPair({ a: '', b: '', reverse: false }), []);
+
+  const { edges: pairEdges, records: pairHistory } = useMemo(
+    () => relations(records, selA, selB),
+    [records, selA, selB],
+  );
+  const selRelatedNodeIds = useMemo(() => {
+    if (!selA) return new Set<string>();
+    return new Set<string>([selA, ...(selB ? [selB] : []), ...pairEdges.flatMap(e => [e.from, e.to])]);
+  }, [selA, selB, pairEdges]);
+  const selActive = Boolean(selA);
+
+  const frame = useMemo(
+    () =>
+      projectPanorama3DFrame({
+        scene,
+        camera,
+        width,
+        height,
+        pulsePhase,
+        cards,
+      }),
+    [scene, camera, width, height, pulsePhase, cards],
+  );
+
+  const baseFocus = useMemo(
+    () => computePanorama3DFocus(scene, { hoveredTeamId, statusFilter: filter, searchQuery: query }),
+    [scene, hoveredTeamId, filter, query],
+  );
+
+  const hoverSummary: PanoramaClusterSummary | null = useMemo(() => {
+    if (!hoveredTeamId || hoveredTeamId === activeDrawerTeamId) return null;
+    return buildPanoramaClusterSummary({
+      scene,
+      frame,
+      teamId: hoveredTeamId,
+      cards,
+      records,
+      rawTasks,
     });
-    resize.observe(el);
-    function wheel(e:WheelEvent){
-      e.preventDefault();
-      magnify(goal.current*Math.exp(-e.deltaY*(e.ctrlKey?.01:e.deltaMode?.016:.001)),e.clientX,e.clientY);
-    }
-    box.addEventListener('wheel',wheel,{passive:false});
-    function dot(x:number,y:number,r:number,color:string){
-      ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
-    }
-    function draw(time:number){
-      frame=requestAnimationFrame(draw);
-      const dt=Math.min(50,time-last);last=time;
-      if(!w || !h || document.hidden)return;
-      const moving=flight.current;
-      if(moving){
-        const t=reduce.matches?1:Math.min(1,Math.max(0,(time-moving.start)/320));
-        const f=(1-t)**3,from=moving.from;
-        pose.current={yaw:home.yaw+f*Math.atan2(Math.sin(from.yaw-home.yaw),Math.cos(from.yaw-home.yaw)),
-          pitch:home.pitch+f*(from.pitch-home.pitch),zoom:moving.zoom+f*(from.zoom-moving.zoom)};
-        if(t===1)flight.current=null;
-      }else if(spinning && !reduce.matches && !drag.current && !box.matches(':hover, :focus-within') && !hover){
-        const next=phase+dt*.00022;
-        pose.current.yaw+=.14*(Math.sin(next)-Math.sin(phase));phase=next;
+  }, [hoveredTeamId, activeDrawerTeamId, scene, frame, cards, records, rawTasks]);
+
+  const drawerSummary: PanoramaClusterSummary | null = useMemo(() => {
+    if (!activeDrawerTeamId) return null;
+    return buildPanoramaClusterSummary({
+      scene,
+      frame,
+      teamId: activeDrawerTeamId,
+      cards,
+      records,
+      rawTasks,
+    });
+  }, [activeDrawerTeamId, scene, frame, cards, records, rawTasks]);
+
+  // Measure stage dimensions reliably on mount and resize
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        setSize(prev => (Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1 ? { width: w, height: h } : prev));
       }
-      if(!moving){
-        const delta=goal.current-pose.current.zoom;
-        pose.current.zoom+=reduce.matches || Math.abs(delta)<.001?delta:delta*(1-Math.exp(-dt/88));
-      }
-      const depth=pose.current.zoom;
-      const team=depth>1?teams.find(t=>t.key===lens.current):undefined;
-      const fade=team?ease((depth-1)/.46):0;
-      const view={...pose.current,zoom:Math.min(1,depth)};
-      const project=(star:typeof stars[number])=>satellitePosition(star,view,w,h);
-      const caption=`${team?'部门':'全景'} ${depth.toFixed(1)}×`;
-      if(level.textContent!==caption)level.textContent=caption;
-      badge.style.opacity=String(1-fade);
-      heading.hidden=!team || depth<1.42;
-      ctx.clearRect(0,0,w,h);
-      const occupied:Box[]=[];
-      const scale=Math.min(w/1200,h/650),zoom=view.zoom;
-      const targets=[focus || undefined,positions.get(a),positions.get(b)].flatMap(t=>t?[{...project(t),node:t.node}]:[]);
-      teams.forEach((t,i)=>{
-        const {x,y,k}=discPosition(t.slot,view,w,h);
-        labels[i].style.opacity=String(1-fade);
-        labels[i].inert=fade>.1;
-        const size=k*t.slot.scale*scale;
-        if(!t.dust){
-          ctx.save();ctx.translate(x,y);ctx.transform(1,.085*Math.sin(i*2.38+.5),0,.59+.12*(home.pitch-view.pitch),0,0);
-          for(let b=0;b<t.rings;b++){
-            ctx.beginPath();ctx.arc(0,0,(t.radius-14*b)*size,0,Math.PI*2);
-            ctx.strokeStyle='#76baff35';ctx.lineWidth=1;ctx.stroke();
-          }
-          ctx.restore();
-        }
-        occupied.push({x,y,halfW:t.width*size/2,halfH:t.height*size/2});
-        labels[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) scale(${size})`;
-      });
-      // Structural rays connect the network emblem to the canopy; only observed tasks get moving tails.
-      for(const core of teams.filter(t=>!t.dust).sort((a,b)=>a.slot.y-b.slot.y).slice(0,4)){
-        const {x,y}=discPosition(core.slot,view,w,h),offset=x/w-.5;
-        const cx=w*(.5+offset*.62),cy=h*.10;
-        ctx.beginPath();ctx.moveTo(w/2,h*.085);ctx.quadraticCurveTo(cx,cy,x,y);
-        ctx.strokeStyle=offset<0?'#ffce7c8a':'#6dabfc88';ctx.lineWidth=1;ctx.stroke();
-        if(Math.abs(offset)>.2){
-          const t=reduce.matches?.66:.52+.19*Math.sin(time/1200+offset),u=1-t;
-          const px=u*u*w/2+2*u*t*cx+t*t*x,py=u*u*h*.085+2*u*t*cy+t*t*y;
-          dot(px,py,7*scale,offset<0?'#ffcc6640':'#67dbff40');
-          dot(px,py,3*scale,offset<0?'#ffcf75':'#84e5ff');
-        }
-      }
-      owners.forEach((_,i)=>{
-        const theta=((i+.5)/owners.length-.5)*1.26;
-        const x=w*(.5+zoom*.33*Math.sin(theta)),y=h*(.916+.036*Math.cos(theta));
-        const r=14*scale*zoom;
-        dot(x,y,r,'#102752');ctx.strokeStyle='#88aeebad';ctx.stroke();
-        dot(x,y-r*.24,r*.26,'#c0d5f3');
-        ctx.beginPath();ctx.ellipse(x,y+r*.44,r*.52,r*.35,0,Math.PI,2*Math.PI);ctx.fill();
-        occupied.push({x,y,halfW:r,halfH:r});
-      });
-      const accepted:DrawnFlow[]=[];
-      const endpoints=new Map<string,ReturnType<typeof project>>();
-      for(const star of stars)endpoints.set(star.node.id,project(star));
-      // At network scale a task behind a disc can leave from the facing rim of its own system.
-      const systems=new Map(teams.map(t=>[t.key,t]));
-      function port(id:string,towards:string){
-        const t=systems.get(positions.get(id)!.team)!,other=systems.get(positions.get(towards)!.team)!;
-        const p=discPosition(t.slot,view,w,h),q=discPosition(other.slot,view,w,h);
-        const angle=Math.atan2((q.y-p.y)/.59,q.x-p.x),r=t.radius*p.k*t.slot.scale*scale+10;
-        return {...p,x:p.x+r*Math.cos(angle),y:p.y+.59*r*Math.sin(angle)};
-      }
-      for(const link of links){
-        let from=endpoints.get(link.from),to=endpoints.get(link.to);
-        if(!from || !to)continue;
-        let path=routeFlow(from,to,p=>p,occupied,accepted,{width:w,height:h});
-        if(!path && !a && positions.get(link.from)?.team!==positions.get(link.to)?.team){
-          from=port(link.from,link.to);to=port(link.to,link.from);
-          path=routeFlow(from,to,p=>p,occupied,accepted,{width:w,height:h});
-        }
-        if(!path)continue;
-        accepted.push({from,to,path});
-        const tone=accepted.length%2?'#ffd47c':'#67dfff';
-        ctx.beginPath();ctx.strokeStyle=tone+'bc';ctx.lineWidth=1.45;
-        for(const p of path)ctx.lineTo(p.x,p.y);
-        ctx.stroke();
-        const t=reduce.matches?.55:(time%2400)/2400;
-        for(let i=0;i<10;i++){
-          const index=Math.max(0,t-i*.009)*32,j=Math.floor(index),f=index-j;
-          const p=path[j],q=path[j+1];
-          dot(p.x+(q.x-p.x)*f,p.y+(q.y-p.y)*f,3-i*.28,i?tone:'white');
-        }
-      }
-      const all=stars.map(star=>{
-        const p=endpoints.get(star.node.id)!,node=star.node,selected=node.id===a || node.id===b;
-        const lit=active?matches.has(star):!a || near.has(node.id);
-        return {...p,node,selected,lit,team:star.team,band:star.band,dust:star.dust,r:star.dust?1.65*scale:3.35*p.k};
-      });
-      const points=all.filter(p=>p.team!==team?.key).sort((p,q)=>p.z-q.z);
-      projected.current=points;
-      for(const p of points){
-        const {x,y,r,node,selected,lit}=p;
-        const color=colors[node.status ?? ''] || '#b4c5e2';
-        ctx.globalAlpha=selected?1:!lit?.14:p.dust && !active && !near.has(node.id)?.18+p.band*.025:Math.min(1,.98+p.z/5200-p.band*.03);
-        dot(x,y,r,color);
-        if(selected || (active && lit && hits.length<=5)){
-          ctx.strokeStyle='white';ctx.beginPath();ctx.arc(x,y,r+4,0,Math.PI*2);ctx.stroke();
-          if(selected){ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.fillText(node.id===a?'A':'B',x+9,y-7);}
-        }
-      }
-      ctx.globalAlpha=1;
-      if(team){
-        const members=all.filter(p=>p.team===team.key);
-        const online=members.filter(p=>['working','idle','blocked','online'].includes(p.node.status ?? '')).length;
-        const title=`${team.name} · 在线 ${online} / ${members.length}  ›`;
-        if(heading.textContent!==title)heading.textContent=title;
-        const origin=discPosition(team.slot,view,w,h),travel=ease((depth-1)/.76);
-        const growth=.68*travel+.32*ease((depth-1.7)/1.2);
-        const field={x:mix(origin.x,w/2,travel),y:mix(origin.y,h*.51,travel),
-          rx:mix(team.width*scale/2,w*.48,growth),ry:mix(team.height*scale/2,h*.47,growth)};
-        heading.style.left=`${field.x}px`;heading.style.top=`${field.y-field.ry+4}px`;
-        heading.style.opacity=String(ease((depth-1.42)/.22));
-        ctx.fillStyle=`rgba(3,12,32,${fade*(.62+.26*ease(depth-1.5))})`;ctx.fillRect(0,0,w,h);
-        projected.current=drawLens(ctx,field,members,depth,a?edges:records,colors,a);
-        return;
-      }
-      for(const target of targets){
-        const {x,y,node}=target;
-        ctx.font='bold 13px sans-serif';
-        const width=Math.min(w-16,ctx.measureText(node.alias).width+16);
-        const left=Math.max(8,Math.min(w-width-8,x-width/2));
-        const top=y<54?y+14:y-38;
-        ctx.fillStyle='#061733';ctx.fillRect(left,top,width,23);
-        ctx.fillStyle='#acf8ff';ctx.fillText(node.alias,left+8,top+16,width-16);
-      }
-    }
-    frame=requestAnimationFrame(draw);
-    return ()=>{cancelAnimationFrame(frame);resize.disconnect();toolbar.disconnect();window.removeEventListener('resize',fit);box.removeEventListener('wheel',wheel)};
+    };
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    const raf = requestAnimationFrame(updateSize);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, []);
+
+  // Sync latest state to refs inside effects (React 19 strict-mode safe)
+  const cameraRef = useRef(camera);
+  const frameRef = useRef(frame);
+  const sceneRef = useRef(scene);
+  const drawerActiveRef = useRef(activeDrawerTeamId);
+  useEffect(() => {
+    cameraRef.current = camera;
+    frameRef.current = frame;
+    sceneRef.current = scene;
+    drawerActiveRef.current = activeDrawerTeamId;
+  }, [camera, frame, scene, activeDrawerTeamId]);
+
+  const animRef = useRef<{
+    from: Panorama3DCamera;
+    to: Panorama3DCamera;
+    startMs: number;
+    durationMs: number;
+    rafId: number | null;
+  }>({
+    from: PANORAMA_3D_HOME_CAMERA,
+    to: PANORAMA_3D_HOME_CAMERA,
+    startMs: 0,
+    durationMs: FLY_IN_DURATION_MS,
+    rafId: null,
   });
 
-  return <div className={s.overview} data-picked={!!a}><div className={s.map} role="region" aria-label="全网星图">
-    <header><strong>全网总览</strong>
-      <input type="search" aria-label="搜索节点" placeholder="搜索节点 / 团队" value={query} onChange={e=>{search(e.target.value);if(e.target.value.trim())locate()}} />
-      <div role="group" aria-label="节点状态">{filters.map(([key,label])=><button key={key} aria-pressed={filter===key} onClick={()=>{spin(false);select(key)}}>{label}</button>)}</div>
-      <select aria-label="选择节点" value="" onChange={e=>pick(e.target.value)}>
-        <option value="" disabled>{a?'选择对照节点':'选择节点'}</option>
-        {hits.map(({node})=><option key={node.id} value={node.id}>{node.alias} · {node.id}</option>)}
-      </select>
-      <select aria-label="展开团队" value="" onChange={e=>open(e.target.value)}><option value="" disabled>展开团队</option>
-        {teams.map(t=><option key={t.key} value={t.key}>{t.parent && `${t.parent} / `}{t.name} {t.count}</option>)}</select>
-      <output>{active?`匹配 ${hits.length} / ${stars.length}`:`${stars.length} 个节点`}</output>
-    </header>
-    <div className={s.space}>
-      <canvas ref={canvas} aria-label={`全网 ${stars.length} 个节点`}
-        onPointerDown={e=>{
-          interrupt();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-          pinch.current=distance();
-          drag.current={x:e.clientX,y:e.clientY,...pose.current,moved:pointers.current.size>1};
-        }}
-        onPointerMove={e=>{
-          const d=drag.current;
-          if(!d){const {offsetX:x,offsetY:y}=e.nativeEvent,n=hit(projected.current,x,y)?.node;
-            e.currentTarget.title=n?`${n.alias} · ${n.path || n.id}`:'';return;}
-          pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-          if(pinch.current){
-            const next=distance();
-            const [p,q]=pointers.current.values();
-            magnify(goal.current*next/pinch.current,(p.x+q.x)/2,(p.y+q.y)/2);
-            pinch.current=next;return;
-          }
-          const dx=e.clientX-d.x,dy=e.clientY-d.y;
-          if(Math.hypot(dx,dy)>3)d.moved=true;
-          if(d.moved)turn(d.yaw+dx*.006,d.pitch-dy*.006);
-        }} onPointerCancel={()=>{pointers.current.clear();drag.current=null}} onPointerUp={e=>{
-          const d=drag.current;drag.current=null;pointers.current.delete(e.pointerId);
-          if(!d || d.moved)return;
-          const {offsetX:x,offsetY:y}=e.nativeEvent;
-          const p=hit(projected.current,x,y);
-          if(p)pick(p.node.id);
-        }}/>
-      <svg className={s.badge} viewBox="0 0 120 120" role="img" aria-label={`ANet · ${stars.length} Agent`}>
-        <circle cx="60" cy="60" r="54" fill="#081634" stroke="#547fff" strokeWidth="2"/>
-        <circle cx="60" cy="60" r="48" fill="#0b1c40" stroke="#6fa9ff"/>
-        <path d="M10 40 A54 54 0 0 1 61 6" stroke="#ffcb68" strokeWidth="3" fill="none"/>
-        <path d="M109 37 A54 54 0 0 1 95 101" stroke="#a08aff" strokeWidth="3" fill="none"/>
-        <path d="M39 64 49 33 60 64 60 33 78 64 78 33" fill="none" stroke="#69dcff" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round"/>
-        <text x="60" y="84" textAnchor="middle" fill="#f3f8ff" fontSize="11" fontWeight="600">ANet · {stars.length} Agent</text>
-      </svg>
-      {teams.map(t=><button key={t.key} data-team={t.key} data-muted={t.rank===2} title={`${t.parent?`${t.parent} / `:''}${t.name} ${t.count}`}
-        style={{width:t.width,height:t.height,fontSize:t.width>130?15:13}}
-        onMouseEnter={()=>highlight(t.key)} onMouseLeave={()=>highlight('')} onClick={e=>{
-          window.clearTimeout(pending.current);
-          if(e.detail===0)open(t.key);
-          else if(e.detail===1)pending.current=window.setTimeout(()=>open(t.key),310);
-        }} onDoubleClick={e=>magnify(2.4,e.clientX,e.clientY,t.key)}>
-        <span>{t.name} <b>{t.count}</b></span></button>)}
-      <button data-heading hidden className={s.heading} onClick={()=>open(lens.current)}/>
-      <div className={s.tools}>
-        <small data-level/>
-        <button aria-label={spinning?'暂停自旋':'恢复自旋'} onClick={()=>interrupt(!spinning)}>{spinning?'Ⅱ':'▷'}</button>
-        <button aria-label="复位视角" title="复位视角" onClick={()=>locate(1)}>⟳</button>
+  const stopCameraAnim = useCallback(() => {
+    if (animRef.current.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(animRef.current.rafId);
+      animRef.current.rafId = null;
+    }
+  }, []);
+
+  useEffect(() => stopCameraAnim, [stopCameraAnim]);
+
+  // Low-overhead ~24fps live photon flow pulse when active links/arcs exist
+  const hasLivePulses = scene.sunPlanetLinks.length > 0 || scene.flows.length > 0;
+  useEffect(() => {
+    if (!hasLivePulses || typeof window === 'undefined') return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (reduce?.matches) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && animRef.current.rafId === null) {
+        setPulsePhase(p => (p + 0.016) % 1);
+      }
+    }, 45);
+    return () => window.clearInterval(timer);
+  }, [hasLivePulses]);
+
+  const flyToCamera = useCallback(
+    (target: Panorama3DCamera, durationMs = FLY_IN_DURATION_MS) => {
+      stopCameraAnim();
+      const clampedTo = clampPanorama3DCamera(target);
+      const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+        cameraRef.current = clampedTo;
+        setCamera(clampedTo);
+        return;
+      }
+      const startCam = cameraRef.current;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      animRef.current = {
+        from: startCam,
+        to: clampedTo,
+        startMs: now,
+        durationMs,
+        rafId: null,
+      };
+
+      const step = (ts: number) => {
+        const cur = animRef.current;
+        const elapsed = Math.max(0, ts - cur.startMs);
+        const rawT = Math.min(1, elapsed / Math.max(1, cur.durationMs));
+        const k = easeOutCubic(rawT);
+        const nextCam = clampPanorama3DCamera({
+          yaw: cur.from.yaw + (cur.to.yaw - cur.from.yaw) * k,
+          pitch: cur.from.pitch + (cur.to.pitch - cur.from.pitch) * k,
+          zoom: cur.from.zoom + (cur.to.zoom - cur.from.zoom) * k,
+          panX: cur.from.panX + (cur.to.panX - cur.from.panX) * k,
+          panY: cur.from.panY + (cur.to.panY - cur.from.panY) * k,
+          focusTeamId: cur.to.focusTeamId ?? (rawT < 0.85 ? cur.from.focusTeamId : null),
+        });
+        cameraRef.current = nextCam;
+        setCamera(nextCam);
+        setPulsePhase(p => (p + 0.014) % 1);
+        if (rawT < 1) {
+          cur.rafId = requestAnimationFrame(step);
+        } else {
+          cur.rafId = null;
+        }
+      };
+      animRef.current.rafId = requestAnimationFrame(step);
+    },
+    [stopCameraAnim],
+  );
+
+  const pickNode = useCallback(
+    (id: string) => {
+      setFocusedMemberId(id);
+      setPair(prev => {
+        const curA = starById.has(prev.a) ? prev.a : '';
+        const curB = curA && starById.has(prev.b) ? prev.b : '';
+        if (id === curA) return { a: '', b: '', reverse: false };
+        if (!curA) return { a: id, b: '', reverse: false };
+        return { a: curA, b: id === curB ? '' : id, reverse: false };
+      });
+    },
+    [starById],
+  );
+
+  const flyIntoDepartment = useCallback(
+    (teamId: string) => {
+      setActiveDrawerTeamId(teamId);
+      setHoveredTeamId(null);
+      setFocusedMemberId(null);
+      clearPair();
+      const targetCam = computeFlyInCameraForCluster(sceneRef.current, teamId, width, height, {
+        drawerRightPx: wideDrawer ? 314 : 0,
+        drawerBottomPx: wideDrawer ? 0 : Math.round(height * 0.46),
+        currentYaw: cameraRef.current.yaw,
+        currentPitch: cameraRef.current.pitch,
+      });
+      flyToCamera(targetCam, FLY_IN_DURATION_MS);
+    },
+    [width, height, wideDrawer, clearPair, flyToCamera],
+  );
+
+  const resetToFullPanorama = useCallback(() => {
+    setActiveDrawerTeamId(null);
+    setFocusedMemberId(null);
+    setHoveredTeamId(null);
+    clearPair();
+    flyToCamera(PANORAMA_3D_HOME_CAMERA, FLY_IN_DURATION_MS);
+  }, [clearPair, flyToCamera]);
+
+  const handleStageTapAt = useCallback(
+    (x: number, y: number) => {
+      const hit = hitTestPanorama3D(frameRef.current, x, y);
+      if (hit?.kind === 'team') {
+        flyIntoDepartment(hit.team.team.id);
+        return;
+      }
+      if (hit?.kind === 'star') {
+        const star = hit.star.star;
+        if (!star.isUngrouped && frameRef.current.zoomStage === 'out') {
+          flyIntoDepartment(star.teamId);
+          return;
+        }
+        pickNode(star.nodeId);
+        return;
+      }
+      if (
+        drawerActiveRef.current
+        || cameraRef.current.zoom > 1.06
+        || Math.hypot(cameraRef.current.panX, cameraRef.current.panY) > 12
+      ) {
+        resetToFullPanorama();
+      } else if (selA) {
+        clearPair();
+      }
+    },
+    [flyIntoDepartment, pickNode, resetToFullPanorama, selA, clearPair],
+  );
+
+  const updateHoverAt = useCallback((x: number, y: number) => {
+    const hit = hitTestPanorama3D(frameRef.current, x, y);
+    if (hit?.kind === 'team') {
+      setHoveredTeamId(prev => (prev === hit.team.team.id ? prev : hit.team.team.id));
+    } else if (hit?.kind === 'star' && !hit.star.star.isUngrouped) {
+      setHoveredTeamId(prev => (prev === hit.star.star.teamId ? prev : hit.star.star.teamId));
+    } else {
+      setHoveredTeamId(prev => (prev === null ? prev : null));
+    }
+  }, []);
+
+  const handleStageTapRef = useRef(handleStageTapAt);
+  const updateHoverRef = useRef(updateHoverAt);
+  const resetViewRef = useRef(resetToFullPanorama);
+  useEffect(() => {
+    handleStageTapRef.current = handleStageTapAt;
+    updateHoverRef.current = updateHoverAt;
+    resetViewRef.current = resetToFullPanorama;
+  }, [handleStageTapAt, updateHoverAt, resetToFullPanorama]);
+
+  // 2x Retina Canvas2D Render Effect
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const dpr = Math.min(2.5, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (cv.width !== targetW || cv.height !== targetH) {
+      cv.width = targetW;
+      cv.height = targetH;
+    }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    renderObservatoryCanvas2D(ctx, frame, {
+      dpr,
+      hoveredTeamId,
+      activeDrawerTeamId,
+      focusedMemberId,
+      baseFocus,
+      selA,
+      selB,
+      selRelatedNodeIds,
+      selActive,
+    });
+  }, [frame, width, height, hoveredTeamId, activeDrawerTeamId, focusedMemberId, baseFocus, selA, selB, selRelatedNodeIds, selActive]);
+
+  // Pointer, Touch-Glide, Pinch, Wheel Semantic Zoom, and Escape Key Listeners
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+
+    const pointers = new Map<number, { x: number; y: number; startX: number; startY: number; pointerType: string }>();
+    let dragged = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+
+    const getLocalPos = (ev: PointerEvent | WheelEvent) => {
+      const rect = cv.getBoundingClientRect();
+      return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+      const pt = getLocalPos(ev);
+      pointers.set(ev.pointerId, { x: pt.x, y: pt.y, startX: pt.x, startY: pt.y, pointerType: ev.pointerType });
+      if (pointers.size === 1) {
+        dragged = false;
+        if (ev.pointerType === 'touch') {
+          updateHoverRef.current(pt.x, pt.y);
+        }
+      } else if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        pinchStartDist = Math.max(20, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        pinchStartZoom = cameraRef.current.zoom;
+        dragged = true;
+      }
+      try {
+        cv.setPointerCapture(ev.pointerId);
+      } catch {
+        // Synthetic events may omit active pointer capture
+      }
+    };
+
+    const onPointerMove = (ev: PointerEvent) => {
+      const pt = getLocalPos(ev);
+      const tracked = pointers.get(ev.pointerId);
+      if (!tracked) {
+        updateHoverRef.current(pt.x, pt.y);
+        return;
+      }
+
+      const dx = pt.x - tracked.x;
+      const dy = pt.y - tracked.y;
+      tracked.x = pt.x;
+      tracked.y = pt.y;
+
+      if (pointers.size >= 2) {
+        stopCameraAnim();
+        const pts = [...pointers.values()];
+        const dist = Math.max(20, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const ratio = dist / Math.max(20, pinchStartDist);
+        setCamera(prev => {
+          const next = clampPanorama3DCamera({
+            ...prev,
+            zoom: pinchStartZoom * ratio,
+            panX: prev.panX + dx * 0.5,
+            panY: prev.panY + dy * 0.5,
+          });
+          cameraRef.current = next;
+          return next;
+        });
+        return;
+      }
+
+      const travel = Math.hypot(pt.x - tracked.startX, pt.y - tracked.startY);
+      if (tracked.pointerType === 'touch' && cameraRef.current.zoom < 1.32) {
+        if (travel > 8) dragged = true;
+        updateHoverRef.current(pt.x, pt.y);
+        return;
+      }
+
+      if (travel > 6) {
+        dragged = true;
+        stopCameraAnim();
+        setHoveredTeamId(null);
+        setCamera(prev => {
+          const next = ev.shiftKey
+            ? clampPanorama3DCamera({
+                ...prev,
+                yaw: prev.yaw + dx * 0.0045,
+                pitch: prev.pitch + dy * 0.0038,
+              })
+            : clampPanorama3DCamera({
+                ...prev,
+                panX: prev.panX + dx,
+                panY: prev.panY + dy,
+              });
+          cameraRef.current = next;
+          return next;
+        });
+      }
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      const tracked = pointers.get(ev.pointerId);
+      const pt = getLocalPos(ev);
+      pointers.delete(ev.pointerId);
+      try {
+        if (cv.hasPointerCapture(ev.pointerId)) cv.releasePointerCapture(ev.pointerId);
+      } catch {
+        // Ignore synthetic capture release errors
+      }
+      if (tracked && !dragged && pointers.size === 0) {
+        handleStageTapRef.current(pt.x, pt.y);
+      }
+    };
+
+    const onPointerLeave = () => {
+      if (pointers.size === 0) {
+        setHoveredTeamId(null);
+      }
+    };
+
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      stopCameraAnim();
+      const pt = getLocalPos(ev);
+      const factor = Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.008 : ev.deltaMode ? 0.016 : 0.0014));
+      setPulsePhase(p => (p + 0.02) % 1);
+      setCamera(prev => {
+        const nextZoom = Math.max(0.72, Math.min(3.2, prev.zoom * factor));
+        const scaleRatio = nextZoom / Math.max(0.2, prev.zoom);
+        const cx = width * 0.5 + prev.panX;
+        const cy = height * 0.505 + prev.panY;
+        const nextCx = pt.x - (pt.x - cx) * scaleRatio;
+        const nextCy = pt.y - (pt.y - cy) * scaleRatio;
+        const nextCam = clampPanorama3DCamera({
+          ...prev,
+          zoom: nextZoom,
+          panX: nextCx - width * 0.5,
+          panY: nextCy - height * 0.505,
+          focusTeamId: nextZoom <= 1.16 ? null : prev.focusTeamId,
+        });
+        cameraRef.current = nextCam;
+        if (nextCam.zoom <= 1.16 && drawerActiveRef.current) {
+          setActiveDrawerTeamId(null);
+        }
+        return nextCam;
+      });
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        const cam = cameraRef.current;
+        if (drawerActiveRef.current || cam.zoom > 1.06 || Math.hypot(cam.panX, cam.panY) > 10) {
+          resetViewRef.current();
+        }
+      }
+    };
+
+    cv.addEventListener('pointerdown', onPointerDown);
+    cv.addEventListener('pointermove', onPointerMove);
+    cv.addEventListener('pointerup', onPointerUp);
+    cv.addEventListener('pointercancel', onPointerUp);
+    cv.addEventListener('pointerleave', onPointerLeave);
+    cv.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      cv.removeEventListener('pointerdown', onPointerDown);
+      cv.removeEventListener('pointermove', onPointerMove);
+      cv.removeEventListener('pointerup', onPointerUp);
+      cv.removeEventListener('pointercancel', onPointerUp);
+      cv.removeEventListener('pointerleave', onPointerLeave);
+      cv.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [width, height, stopCameraAnim]);
+
+  const stepZoom = useCallback(
+    (factor: number) => {
+      const cur = cameraRef.current;
+      const nextZoom = Math.max(0.72, Math.min(3.2, cur.zoom * factor));
+      if (nextZoom <= 1.14 && activeDrawerTeamId) setActiveDrawerTeamId(null);
+      flyToCamera(
+        clampPanorama3DCamera({
+          ...cur,
+          zoom: nextZoom,
+          focusTeamId: nextZoom <= 1.14 ? null : cur.focusTeamId,
+        }),
+        240,
+      );
+    },
+    [activeDrawerTeamId, flyToCamera],
+  );
+
+  const openDepartmentTopology = useCallback(
+    (teamId: string) => {
+      const tm = scene.teams.find(t => t.id === teamId);
+      const drillKey = tm?.drillDeptId ? `team:${tm.drillDeptId}` : `team:${teamId}`;
+      onTeam(drillKey, {
+        query,
+        filter,
+        a: selA,
+        b: selB,
+        reverse: pair.reverse,
+        camera,
+        drawerTeamId: activeDrawerTeamId,
+      });
+    },
+    [scene.teams, onTeam, query, filter, selA, selB, pair.reverse, camera, activeDrawerTeamId],
+  );
+
+  const hasSearchOrFilter = query.trim().length > 0 || filter !== 'all';
+  const isModifiedView =
+    Boolean(activeDrawerTeamId)
+    || Math.abs(camera.zoom - PANORAMA_3D_HOME_CAMERA.zoom) > 0.06
+    || Math.hypot(camera.panX, camera.panY) > 12;
+
+  const zoomText = camera.zoom.toFixed(1);
+  const zoomStageLabel =
+    frame.zoomStage === 'out'
+      ? `全景星海 · ${zoomText}×`
+      : frame.zoomStage === 'mid'
+        ? `星系聚焦 · ${zoomText}×`
+        : `成员特写 · ${zoomText}×`;
+
+  const tierLabelOf = (lvl: 1 | 2 | 3) =>
+    lvl === 1 ? '一级星系' : lvl === 2 ? '二级星系' : '三级小组';
+
+  const memberStatusLabel = (st: PanoramaStarStatus) =>
+    st === 'working'
+      ? '工作中'
+      : st === 'idle'
+        ? '等待中'
+        : st === 'fault'
+          ? '异常'
+          : st === 'offline'
+            ? '离线'
+            : '在线';
+
+  const hoverCardPos = useMemo(() => {
+    if (!hoverSummary) return null;
+    const cardW = 252;
+    const cardH = 156;
+    const rightLimit = width - (activeDrawerTeamId && wideDrawer ? 320 : 16);
+    const offset = Math.min(56, Math.max(22, hoverSummary.clusterR * 0.86)) + 14;
+    let left = hoverSummary.anchorX + offset;
+    if (left + cardW > rightLimit) {
+      left = hoverSummary.anchorX - offset - cardW;
+    }
+    left = Math.max(14, Math.min(rightLimit - cardW, left));
+    const top = Math.max(54, Math.min(height - cardH - 48, hoverSummary.anchorY - cardH * 0.48));
+    return { left, top, width: cardW };
+  }, [hoverSummary, width, height, activeDrawerTeamId, wideDrawer]);
+
+  const selectedStarA = selA ? starById.get(selA) ?? null : null;
+
+  return (
+    <div className={s.overview} data-picked={Boolean(selA && !activeDrawerTeamId)}>
+      <div className={s.map} role="region" aria-label="全网星图" data-testid="studio-panorama-canvas">
+        <div ref={stageRef} className={s.stage} data-testid="panorama-stage-hit">
+          <canvas
+            ref={canvasRef}
+            aria-label={`全网 ${scene.stars.length} 个节点`}
+            style={{ cursor: hoveredTeamId ? 'pointer' : frame.zoomStage !== 'out' ? 'grab' : 'default' }}
+          />
+        </div>
+
+        {/* Non-interactive zero-footprint team coordinate anchors for E2E & accessibility probing */}
+        <div className={s.anchors} aria-hidden="true">
+          {frame.teams.map(td => (
+            <span
+              key={td.team.id}
+              data-testid={`panorama-team-anchor-${td.team.id}`}
+              className={s.anchorPoint}
+              style={{ left: td.x - 2, top: td.y - 2 }}
+            />
+          ))}
+        </div>
+
+        {/* Minimalist Floating Top Observatory Bar */}
+        <div className={s.topBar} data-testid="panorama-topbar">
+          <div className={s.searchBox} data-active={Boolean(query.trim())}>
+            <span className={s.searchIcon} aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              className={s.searchInput}
+              data-testid="panorama-search-input"
+              aria-label="搜索节点"
+              placeholder="搜索节点名 / 星系…"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Escape' && query) {
+                  e.stopPropagation();
+                  setQuery('');
+                }
+              }}
+            />
+            {query.length > 0 && (
+              <button
+                type="button"
+                className={s.searchClear}
+                data-testid="panorama-search-clear"
+                aria-label="清空搜索"
+                onClick={() => setQuery('')}
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <div className={s.filterGroup} role="group" aria-label="节点状态" data-testid="panorama-status-filters">
+            {FILTER_OPTIONS.map(f => {
+              const active = filter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={s.filterBtn}
+                  data-testid={`panorama-filter-${f.id}`}
+                  aria-pressed={active}
+                  onClick={() => setFilter(f.id)}
+                >
+                  {f.dot && <span className={s.dot} style={{ backgroundColor: f.dot }} />}
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={s.scopePill} data-testid="panorama-scope-pill">
+            <span className={s.dot} style={{ backgroundColor: '#7DD3FC' }} />
+            <span className={s.scopeTitle}>全网总览</span>
+            <span className={s.scopeDivider}>|</span>
+            <span>近 15 分钟 · {scene.stars.length} 节点</span>
+            {warning && (
+              <>
+                <span className={s.scopeDivider}>·</span>
+                <span className={s.scopeWarning}>{warning}</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Restrained Single-Galaxy Hover Summary Float-Card */}
+        {hoverSummary && hoverCardPos && (
+          <div
+            className={s.hoverCard}
+            data-testid="panorama-hover-card"
+            style={{ left: hoverCardPos.left, top: hoverCardPos.top, width: hoverCardPos.width }}
+          >
+            <div className={s.cardTopRow}>
+              <div className={s.tierRow}>
+                <span className={s.tierBadge}>{tierLabelOf(hoverSummary.orgLevel)}</span>
+                {hoverSummary.parentDisplayName && (
+                  <span className={s.parentSub}>隶属 {hoverSummary.parentDisplayName}</span>
+                )}
+              </div>
+              <span className={s.totalBadge}>{hoverSummary.totalCount}</span>
+            </div>
+
+            <div className={s.hoverTitle}>{hoverSummary.displayName}</div>
+
+            <div className={s.commanderRow}>
+              <span className={s.mutedLabel}>负责人</span>
+              <span className={s.commanderName}>{hoverSummary.commanderName}</span>
+              {(() => {
+                const gp = gradePillPalette(parseStudioGradeRank(hoverSummary.commanderGrade));
+                return (
+                  <span
+                    className={s.gradeBadge}
+                    style={{ backgroundColor: gp.bg, borderColor: gp.border, color: gp.text }}
+                  >
+                    {hoverSummary.commanderGrade}
+                  </span>
+                );
+              })()}
+            </div>
+
+            <div className={s.telemetryStack}>
+              <div className={s.telemetryRow}>
+                <span className={s.dot} style={{ backgroundColor: '#34D399' }} />
+                <span>{hoverSummary.onlineCount} 在线 · {hoverSummary.workingCount} 忙碌</span>
+                {hoverSummary.subTeams.length > 0 && (
+                  <>
+                    <span className={s.scopeDivider}>·</span>
+                    <span className={s.subCountText}>
+                      {hoverSummary.orgLevel === 2
+                        ? `${hoverSummary.l3SubGroupCount} 个三级小组`
+                        : `${hoverSummary.subTeams.length} 个下辖星系`}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className={s.telemetryRow}>
+                <span className={s.dot} style={{ backgroundColor: '#38BDF8' }} />
+                <span>{hoverSummary.activeTasks.length} 项在办 · {hoverSummary.liveFlows.length} 条交互</span>
+              </div>
+            </div>
+
+            <div className={s.hoverHint}>点击飞入查看部门详情 ›</div>
+          </div>
+        )}
+
+        {/* Click 450ms Smooth Fly-In Department Detail Drawer */}
+        {drawerSummary && (
+          <div
+            className={s.drawer}
+            data-mobile={!wideDrawer}
+            data-testid="panorama-dept-drawer"
+            role="dialog"
+            aria-label={`${drawerSummary.displayName} 部门详情`}
+          >
+            <div className={s.drawerHeader}>
+              <div className={s.cardTopRow}>
+                <div className={s.tierRow}>
+                  <span className={s.tierBadge}>{tierLabelOf(drawerSummary.orgLevel)}</span>
+                  {drawerSummary.parentDisplayName && (
+                    <span className={s.parentSub}>隶属 {drawerSummary.parentDisplayName}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={s.drawerClose}
+                  data-testid="panorama-drawer-close"
+                  aria-label="关闭详情"
+                  onClick={resetToFullPanorama}
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className={s.drawerTitleRow}>
+                <div className={s.drawerTitle}>{drawerSummary.displayName}</div>
+                <div className={s.drawerOnline}>
+                  {drawerSummary.onlineCount} 在线 · {drawerSummary.workingCount} 忙碌
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className={s.commanderCard}
+                data-testid="panorama-drawer-commander"
+                onClick={() => {
+                  if (drawerSummary.commanderStar) {
+                    setFocusedMemberId(drawerSummary.commanderStar.nodeId);
+                  }
+                }}
+              >
+                <div className={s.tierRow}>
+                  <span
+                    className={s.dot}
+                    style={{
+                      width: 8,
+                      height: 8,
+                      backgroundColor: drawerSummary.commanderStar
+                        ? statusDotColor(drawerSummary.commanderStar.visualStatus)
+                        : '#93C5FD',
+                    }}
+                  />
+                  <span className={s.mutedLabel}>负责人</span>
+                  <span className={s.commanderName}>{drawerSummary.commanderName}</span>
+                </div>
+                {(() => {
+                  const gp = gradePillPalette(parseStudioGradeRank(drawerSummary.commanderGrade));
+                  return (
+                    <span
+                      className={s.gradeBadge}
+                      style={{ backgroundColor: gp.bg, borderColor: gp.border, color: gp.text }}
+                    >
+                      {drawerSummary.commanderGrade}
+                    </span>
+                  );
+                })()}
+              </button>
+            </div>
+
+            <div className={s.drawerBody}>
+              {drawerSummary.subTeams.length > 0 && (
+                <div className={s.drawerSection}>
+                  <div className={s.sectionHeading}>下辖星系 / 小组 ({drawerSummary.subTeams.length})</div>
+                  <div className={s.subTeamList}>
+                    {drawerSummary.subTeams.map(st => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={s.subTeamPill}
+                        data-testid={`panorama-subteam-${st.id}`}
+                        onClick={() => flyIntoDepartment(st.id)}
+                      >
+                        <span
+                          className={s.dot}
+                          style={{ backgroundColor: st.workingCount > 0 ? '#34D399' : '#93C5FD' }}
+                        />
+                        <span>{st.cleanName}</span>
+                        <span className={s.subTeamCount}>{st.subtreeCount}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className={s.drawerSection}>
+                <div className={s.sectionHeading}>当前在办任务 ({drawerSummary.activeTasks.length})</div>
+                {drawerSummary.activeTasks.length === 0 ? (
+                  <div className={s.emptyHint}>当前暂无在办需求卡</div>
+                ) : (
+                  drawerSummary.activeTasks.slice(0, 3).map(req => (
+                    <div key={req.id} className={s.taskCard}>
+                      <div className={s.taskTop}>
+                        <span className={s.taskTitle}>{`${req.code} · ${req.title}`}</span>
+                        <span className={s.taskPct}>{req.progressPct}%</span>
+                      </div>
+                      {req.ownerLabel && <div className={s.taskOwner}>{req.ownerLabel}</div>}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className={s.drawerSection}>
+                <div className={s.sectionHeading}>活跃交互流 ({drawerSummary.liveFlows.length})</div>
+                {drawerSummary.liveFlows.length === 0 ? (
+                  <div className={s.emptyHint}>当前窗口暂无实时交互流</div>
+                ) : (
+                  drawerSummary.liveFlows.slice(0, 3).map(ev => (
+                    <div key={ev.id} className={s.flowCard} data-delivery={ev.isDelivery}>
+                      <div className={s.flowRoute}>
+                        <span
+                          className={s.dot}
+                          style={{ backgroundColor: ev.isDelivery ? '#FBBF24' : '#38BDF8' }}
+                        />
+                        <span className={s.flowRouteText}>{`${ev.fromName} → ${ev.toName}`}</span>
+                      </div>
+                      {ev.preview && <span className={s.flowPreview}>{ev.preview}</span>}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className={s.drawerSection}>
+                <div className={s.sectionHeading}>成员列表 ({drawerSummary.members.length})</div>
+                <div className={s.memberList}>
+                  {drawerSummary.members.slice(0, 24).map(m => {
+                    const gp = gradePillPalette(m.gradeRank);
+                    const activeRow = focusedMemberId === m.nodeId;
+                    return (
+                      <button
+                        key={m.nodeId}
+                        type="button"
+                        className={s.memberRow}
+                        data-active={activeRow}
+                        data-testid={`panorama-drawer-member-${m.nodeId}`}
+                        onClick={() => setFocusedMemberId(prev => (prev === m.nodeId ? null : m.nodeId))}
+                      >
+                        <div className={s.memberLeft}>
+                          <span className={s.dot} style={{ backgroundColor: statusDotColor(m.visualStatus) }} />
+                          <span className={s.memberName}>{m.displayName}</span>
+                          <span
+                            className={s.gradeBadge}
+                            style={{ backgroundColor: gp.bg, borderColor: gp.border, color: gp.text }}
+                          >
+                            {m.gradeLabel}
+                          </span>
+                        </div>
+                        <span className={s.memberStatus} data-working={m.visualStatus === 'working'}>
+                          {memberStatusLabel(m.visualStatus)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={s.topologyBtn}
+              data-testid="panorama-enter-topology"
+              onClick={() => openDepartmentTopology(drawerSummary.team.id)}
+            >
+              进入部门拓扑图 ›
+            </button>
+          </div>
+        )}
+
+        {/* Bottom-Left Restrained Grade & Live Status Legend (or Search/Pair Hint Pill) */}
+        {(selectedStarA && !selB) || hasSearchOrFilter ? (
+          <div className={s.focusPill} data-testid="panorama-focus-pill">
+            <span className={s.dot} style={{ backgroundColor: '#7DD3FC' }} />
+            <span>
+              {selectedStarA && !selB
+                ? `已选 ${selectedStarA.displayName} · 再点另一颗星看双向与权限`
+                : baseFocus.matchedCount > 0
+                  ? `${baseFocus.matchedCount} 命中`
+                  : '未找到匹配节点'}
+            </span>
+          </div>
+        ) : (
+          <div className={s.legendPill} data-testid="panorama-grade-legend">
+            {([4, 3, 2, 1] as const).map(g => {
+              const dotSize = Math.round(PANORAMA_GRADE_RADIUS[g] * 1.45);
+              return (
+                <span key={g} className={s.legendItem}>
+                  <span
+                    className={s.dot}
+                    style={{ width: dotSize, height: dotSize, backgroundColor: '#DCE8FA' }}
+                  />
+                  <span>{`D${g}`}</span>
+                </span>
+              );
+            })}
+            <span className={s.scopeDivider}>|</span>
+            <span className={s.legendItem}>
+              <span className={s.dot} style={{ backgroundColor: '#34D399' }} />
+              <span>工作中</span>
+            </span>
+            <span className={s.legendItem}>
+              <span className={s.legendLine} />
+              <span>实时交互</span>
+            </span>
+          </div>
+        )}
+
+        {/* Bottom-Right Continuous Semantic Zoom HUD + Smooth "Back to Cosmos" Button */}
+        <div className={s.zoomControls} data-testid="panorama-zoom-controls">
+          {isModifiedView && (
+            <button
+              type="button"
+              className={s.resetBtn}
+              data-testid="panorama-reset-view"
+              onClick={resetToFullPanorama}
+            >
+              <span>⟲</span>
+              <span>返回全景</span>
+            </button>
+          )}
+
+          <div className={s.zoomBar}>
+            <button
+              type="button"
+              className={s.zoomStepBtn}
+              data-testid="panorama-zoom-out"
+              aria-label="缩小星图"
+              onClick={() => stepZoom(1 / 1.28)}
+            >
+              −
+            </button>
+            <span className={s.zoomLabel} data-testid="panorama-zoom-stage">
+              {zoomStageLabel}
+            </span>
+            <button
+              type="button"
+              className={s.zoomStepBtn}
+              data-testid="panorama-zoom-in"
+              aria-label="放大星图"
+              onClick={() => stepZoom(1.28)}
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        {scene.stars.length === 0 && (
+          <div className={s.emptyOverlay} data-testid="panorama-empty">
+            {warning || '当前网络暂无可见节点'}
+          </div>
+        )}
       </div>
+
+      {selA && !activeDrawerTeamId && (
+        <StarDetails
+          key={JSON.stringify([selA, selB])}
+          a={starById.get(selA)!.node}
+          b={selB ? starById.get(selB)?.node : undefined}
+          nodes={nodes}
+          records={pairHistory}
+          reverse={pair.reverse}
+          swap={() => setPair(prev => ({ ...prev, reverse: !prev.reverse }))}
+          pick={pickNode}
+          clear={clearPair}
+        />
+      )}
     </div>
-    <footer>{warning || (!stars.length?'暂无可见节点':'拖动旋转 · 滚轮缩放 / 双击部门特写 · 点击星点查看往来 · 光弧为近 15 分钟任务')}</footer>
-    </div>
-    {a && <StarDetails key={JSON.stringify([a,b])} a={positions.get(a)!.node} b={positions.get(b)?.node} nodes={nodes}
-      records={history} reverse={pair.reverse} swap={()=>setPair({...pair,reverse:!pair.reverse})} pick={pick} clear={clear} />}
-  </div>;
+  );
 }
