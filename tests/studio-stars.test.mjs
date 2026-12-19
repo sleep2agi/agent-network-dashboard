@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { starMap, matchesStar, visibleFlows, camera,home,hit,arc,discPosition,horizon } from '../app/studio/star-map';
+import { starMap, matchesStar, visibleFlows, camera,home,hit,arc,discPosition,horizon,satellitePosition } from '../app/studio/star-map';
 import {roster} from '../app/studio/star-data';
 import {seats} from '../app/studio/star-lens';
 
@@ -21,11 +21,20 @@ const nodes=Array.from({length:507},(_,i)=>({networkId:'local',id:String(i),alia
 
 const sample=[52,42,21,18,14,12,12,9,9,8,6,4,24,22,36,26,285].flatMap((count,j)=>
   Array.from({length:count},(_,i)=>({networkId:'local',id:`${j}:${i}`,alias:`N${i}`,team:j===16?null:{id:String(j),name:`group${j}`}})));
-test('全员环抱舞台，首帧和旋转 25° 不裁切，子团队浮盘不相交',()=>{
+test('首帧和旋转 25° 员工围绕所属部门，远景星尘不裁切，部门核互不相交',()=>{
   const {stars,teams}=starMap('local',sample);
   expect(stars.filter(s=>s.team==='ungrouped')).toHaveLength(285);
   for(const [w,h] of [[1204,660],[1684,840]])for(const yaw of [0,25*Math.PI/180]){
-    const pose={...home,yaw},points=stars.map(camera(pose,w,h));
+    const pose={...home,yaw},points=stars.map(s=>satellitePosition(s,pose,w,h));
+    for(const team of teams.filter(t=>!t.dust)){
+      const core=discPosition(team.slot,pose,w,h),members=stars.filter(s=>s.node.team?.id===team.key.slice(5));
+      expect(members).toHaveLength(team.count);
+      for(const m of members){
+        const p=satellitePosition(m,pose,w,h),dx=p.x-core.x,dy=p.y-core.y;
+        expect(Math.hypot(dx,dy)/p.k).toBeLessThanOrEqual(team.radius+1);
+        expect(Math.hypot(dx/team.width,dy/team.height)/p.k).toBeGreaterThan(.53);
+      }
+    }
     expect(points.filter(p=>p.x>6 && p.x<w-6 && p.y>6 && p.y<h-6)).toHaveLength(600);
     const discs=teams.map(t=>{const p=discPosition(t.slot,pose,w,h),scale=p.k*t.slot.scale*Math.min(w/1200,h/650);
       return {...p,rx:t.width*scale/2,ry:t.height*scale/2}});

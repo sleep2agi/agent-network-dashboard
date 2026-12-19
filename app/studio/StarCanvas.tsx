@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {relations,type Exchange} from './star-data';
 import {StarDetails} from './StarDetails';
-import {camera,discPosition,horizon,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
+import {satellitePosition,discPosition,hit,home,matchesStar,pitchLimit,starMap,visibleFlows,zoomLimit,type LiveFlow,type StarFilter,type StarNode} from './star-map';
 import {routeFlow,type Box,type DrawnFlow} from './star-screen';
 import s from './stars.module.css';
 import {drawLens,ease,mix} from './star-lens';
@@ -135,7 +135,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       const team=depth>1?teams.find(t=>t.key===lens.current):undefined;
       const fade=team?ease((depth-1)/.46):0;
       const view={...pose.current,zoom:Math.min(1,depth)};
-      const project=camera(view,w,h);
+      const project=(star:typeof stars[number])=>satellitePosition(star,view,w,h);
       const caption=`${team?'部门':'全景'} ${depth.toFixed(1)}×`;
       if(level.textContent!==caption)level.textContent=caption;
       badge.style.opacity=String(1-fade);
@@ -143,32 +143,31 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       ctx.clearRect(0,0,w,h);
       const occupied:Box[]=[];
       const scale=Math.min(w/1200,h/650),zoom=view.zoom;
-      ctx.save();
-      ctx.translate(w/2,h*horizon);
-      ctx.scale(w/1200*zoom,h/650*zoom);
-      for(const [rx,ry] of [[416,181],[395,171]]){
-        ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2);
-        ctx.fillStyle='#18326b30';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle='#5990ea40';ctx.stroke();
-      }
-      ctx.restore();
       const targets=[focus || undefined,positions.get(a),positions.get(b)].flatMap(t=>t?[{...project(t),node:t.node}]:[]);
       teams.forEach((t,i)=>{
         const {x,y,k}=discPosition(t.slot,view,w,h);
         labels[i].style.opacity=String(1-fade);
         labels[i].inert=fade>.1;
         const size=k*t.slot.scale*scale;
+        if(!t.dust){
+          ctx.save();ctx.translate(x,y);ctx.transform(1,.085*Math.sin(i*2.38+.5),0,.59+.12*(home.pitch-view.pitch),0,0);
+          for(let b=0;b<t.rings;b++){
+            ctx.beginPath();ctx.arc(0,0,(t.radius-14*b)*size,0,Math.PI*2);
+            ctx.strokeStyle='#76baff35';ctx.lineWidth=1;ctx.stroke();
+          }
+          ctx.restore();
+        }
         occupied.push({x,y,halfW:t.width*size/2,halfH:t.height*size/2});
         labels[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) scale(${size})`;
       });
       // Structural rays connect the network emblem to the canopy; only observed tasks get moving tails.
-      for(const offset of [-.32,-.18,0,.18,.32]){
-        const angle=pose.current.yaw-Math.PI/2+offset*2.8;
-        const {x,y}=project({x:493*Math.cos(angle),y:0,z:493*Math.sin(angle)});
+      for(const core of teams.filter(t=>!t.dust).sort((a,b)=>a.slot.y-b.slot.y).slice(0,4)){
+        const {x,y}=discPosition(core.slot,view,w,h),offset=x/w-.5;
         const cx=w*(.5+offset*.62),cy=h*.10;
         ctx.beginPath();ctx.moveTo(w/2,h*.085);ctx.quadraticCurveTo(cx,cy,x,y);
-        ctx.strokeStyle=offset===-.32?'#ffce7ca6':'#6dabfc73';ctx.lineWidth=1;ctx.stroke();
+        ctx.strokeStyle=offset<0?'#ffce7c8a':'#6dabfc88';ctx.lineWidth=1;ctx.stroke();
         if(Math.abs(offset)>.2){
-          const t=offset<0?.66:.76,u=1-t;
+          const t=reduce.matches?.66:.52+.19*Math.sin(time/1200+offset),u=1-t;
           const px=u*u*w/2+2*u*t*cx+t*t*x,py=u*u*h*.085+2*u*t*cy+t*t*y;
           dot(px,py,7*scale,offset<0?'#ffcc6640':'#67dbff40');
           dot(px,py,3*scale,offset<0?'#ffcf75':'#84e5ff');
@@ -176,7 +175,7 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
       }
       owners.forEach((_,i)=>{
         const theta=((i+.5)/owners.length-.5)*1.26;
-        const x=w*(.5+zoom*.33*Math.sin(theta)),y=h*(horizon+zoom*(.18+.094*Math.cos(theta)));
+        const x=w*(.5+zoom*.33*Math.sin(theta)),y=h*(.916+.036*Math.cos(theta));
         const r=14*scale*zoom;
         dot(x,y,r,'#102752');ctx.strokeStyle='#88aeebad';ctx.stroke();
         dot(x,y-r*.24,r*.26,'#c0d5f3');
@@ -184,10 +183,24 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         occupied.push({x,y,halfW:r,halfH:r});
       });
       const accepted:DrawnFlow[]=[];
+      const endpoints=new Map<string,ReturnType<typeof project>>();
+      for(const star of stars)endpoints.set(star.node.id,project(star));
+      // At network scale a task behind a disc can leave from the facing rim of its own system.
+      const systems=new Map(teams.map(t=>[t.key,t]));
+      function port(id:string,towards:string){
+        const t=systems.get(positions.get(id)!.team)!,other=systems.get(positions.get(towards)!.team)!;
+        const p=discPosition(t.slot,view,w,h),q=discPosition(other.slot,view,w,h);
+        const angle=Math.atan2((q.y-p.y)/.59,q.x-p.x),r=t.radius*p.k*t.slot.scale*scale+10;
+        return {...p,x:p.x+r*Math.cos(angle),y:p.y+.59*r*Math.sin(angle)};
+      }
       for(const link of links){
-        const from=positions.get(link.from),to=positions.get(link.to);
+        let from=endpoints.get(link.from),to=endpoints.get(link.to);
         if(!from || !to)continue;
-        const path=routeFlow(from,to,project,occupied,accepted,{width:w,height:h});
+        let path=routeFlow(from,to,p=>p,occupied,accepted,{width:w,height:h});
+        if(!path && !a && positions.get(link.from)?.team!==positions.get(link.to)?.team){
+          from=port(link.from,link.to);to=port(link.to,link.from);
+          path=routeFlow(from,to,p=>p,occupied,accepted,{width:w,height:h});
+        }
         if(!path)continue;
         accepted.push({from,to,path});
         const tone=accepted.length%2?'#ffd47c':'#67dfff';
@@ -202,16 +215,16 @@ export function StarCanvas({networkId,nodes,live,initial,onTeam,records,warning}
         }
       }
       const all=stars.map(star=>{
-        const p=project(star),node=star.node,selected=node.id===a || node.id===b;
+        const p=endpoints.get(star.node.id)!,node=star.node,selected=node.id===a || node.id===b;
         const lit=active?matches.has(star):!a || near.has(node.id);
-        return {...p,node,selected,lit,team:star.team,band:star.band,r:Math.min(3.45,2220/stars.length)*p.k*scale};
+        return {...p,node,selected,lit,team:star.team,band:star.band,dust:star.dust,r:star.dust?1.65*scale:3.35*p.k};
       });
       const points=all.filter(p=>p.team!==team?.key).sort((p,q)=>p.z-q.z);
       projected.current=points;
       for(const p of points){
         const {x,y,r,node,selected,lit}=p;
         const color=colors[node.status ?? ''] || '#b4c5e2';
-        ctx.globalAlpha=selected?1:!lit?.14:Math.min(1,.98+p.z/3900-p.band*.03);
+        ctx.globalAlpha=selected?1:!lit?.14:p.dust && !active && !near.has(node.id)?.18+p.band*.025:Math.min(1,.98+p.z/5200-p.band*.03);
         dot(x,y,r,color);
         if(selected || (active && lit && hits.length<=5)){
           ctx.strokeStyle='white';ctx.beginPath();ctx.arc(x,y,r+4,0,Math.PI*2);ctx.stroke();

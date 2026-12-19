@@ -36,44 +36,37 @@ export function arc(a:Point,b:Point,t:number){
   return {x:a.x+(b.x-a.x)*t-(b.y-a.y)*bend*.55,
     y:a.y+(b.y-a.y)*t+(b.x-a.x)*bend*.55,z:a.z+(b.z-a.z)*t+480*bend};
 }
-// The five bands share a tide, with independent local spacing and altitude.
-// Allocate seats before applying live state so status changes never move a node.
-function orbit(count:number){
-  const weights=[88,95,101,108,115];
-  let used=0,sum=0;
-  return weights.flatMap((weight,band)=>{
-    sum+=weight;
-    const end=Math.round(count*sum/507),n=end-used;
-    used=end;
-    return Array.from({length:n},(_,i)=>{
-      const fraction=(i+.5+band*.13)/n,phase=fraction*2*Math.PI;
-      const angle=phase+.023*Math.sin(phase*4+band*.35)+.0025*Math.sin(17*i+band);
-      const r=440+band*25+10*Math.sin(3*angle+.45)+6*Math.cos(7*angle)+2*Math.sin(i*2.17+band);
-      return {fraction,band,x:r*Math.cos(angle),z:r*Math.sin(angle),y:1.5*Math.sin(5*angle+band)+.55*Math.cos(i*4.7)};
-    });
-  }).sort((a,b)=>a.fraction-b.fraction);
-}
-
-// Stagger rows inside the stage; larger departments get the central seats.
+// Keep a clear notch for the network emblem and reserve the apron for people.
 function seats(count:number){
-  const cols=Math.max(1,Math.ceil(Math.sqrt(count*1.45))),rows=Math.ceil(count/cols);
-  const lengths=Array.from({length:rows},()=>cols);
-  for(let i=0;i<rows*cols-count;i++)lengths[i%2?rows-1:0]--;
-  const scale=Math.min(1,5/cols,4/Math.max(1,rows));
-  return lengths.flatMap((n,row)=>Array.from({length:n},(_,i)=>{
-    const x=((i-(n-1)/2)*146+Math.sin(row*3.8)*17)*scale;
-    const y=((row-(rows-1)/2)*69-9+Math.sin(i*2.3+row)*6)*scale;
-    return {x,y,scale,priority:x*x+4*y*y};
-  })).sort((a,b)=>a.priority-b.priority);
+  const cols=Math.max(1,Math.ceil(Math.sqrt(count))),rows=Math.ceil(count/cols);
+  const scale=Math.min(1,4/cols,4/Math.max(1,rows));
+  return Array.from({length:count},(_,index)=>{
+    const row=Math.floor(index/cols),i=index%cols,n=Math.min(cols,count-row*cols);
+    const dx=Math.min(272,1080/n),dy=Math.min(175,552/rows);
+    const x=(i-(n-1)/2)*dx+(row===0 && rows>=4?Math.sign(i-(n-1)/2)*36:(row%2?1:-1)*51)*scale;
+    const y=(row-(rows-1)/2)*dy-46+scale*(13*Math.sin(2*i+row*1.72)+(row===0 && n%2 && i===(n-1)/2?64:0));
+    return {x,y,scale,priority:x*x+3*y*y};
+  }).sort((a,b)=>a.priority-b.priority);
 }
 
 // Keep the type upright on a shallow, camera-facing shelf while the outer field rotates freely.
 export function discPosition(slot:{x:number;y:number},pose:typeof home,w:number,h:number){
-  const angle=.22*Math.sin(pose.yaw),s=Math.sin(angle),c=Math.cos(angle);
+  const angle=.054*Math.sin(pose.yaw),s=Math.sin(angle),c=Math.cos(angle);
   const depth=slot.y*2*c-slot.x*s;
   const k=pose.zoom*focal/(focal-depth);
   return {x:w*(.5+(slot.x*c+slot.y*2*s)*k/1200),
-    y:h*(horizon+depth*.5*k*(1+(home.pitch-pose.pitch)*.38)/650),z:depth,k};
+    y:h*(horizon+depth*.5*k*(1+(home.pitch-pose.pitch)*.11)/650),z:depth,k};
+}
+
+type Slot={x:number;y:number;scale:number};
+type Satellite=Point & {slot:Slot;dust:boolean;tilt:number};
+export function satellitePosition(p:Satellite,pose:typeof home,w:number,h:number){
+  if(p.dust)return {x:w*(.5+p.x/1200),y:h*(.5+p.y/650),z:p.z,k:1};
+  const core=discPosition(p.slot,pose,w,h),s=Math.sin(pose.yaw),c=Math.cos(pose.yaw);
+  const dx=p.x*c+p.z*s,dz=p.z*c-p.x*s;
+  const dy=dz*(.59+.12*(home.pitch-pose.pitch))+dx*p.tilt;
+  const k=core.k*p.slot.scale*Math.min(w/1200,h/650)/(1-dz/focal);
+  return {x:core.x+dx*k,y:core.y+dy*k,z:core.z+dz,k};
 }
 
 export function starMap(networkId: string, nodes: readonly StarNode[]) {
@@ -91,14 +84,38 @@ export function starMap(networkId: string, nodes: readonly StarNode[]) {
     return {key,parent:team?.parent,family:team?.parentId ?? team?.id, name:team?.name ?? (team===null?'未分组':'归属未知'), count:members.length,
       rank:muted ? 2 : team.aggregate ? 1 : 0, order:team?.order ?? 0};
   }).sort((a,b)=>a.rank-b.rank || a.order-b.order || b.count-a.count || compare(a.key,b.key));
-  const slots=seats(list.length);
+  const slots=seats(list.filter(t=>t.rank!==2).length);
   const teams=list.map((t,i)=>{
-    const tier=t.rank===2?1:t.count>=30?3:t.count>=12?2:0;
-    const wide=Array.from(t.name).length>6;
-    return {...t,slot:slots[i],width:wide?138:108+tier*10,height:wide?56:43+tier*5};
+    const dust=t.rank===2,slot=slots[i] ?? {x:t.key==='ungrouped'?-500:500,y:-321,scale:.88};
+    const width=dust?124:Math.max(Array.from(t.name).length>5?126:96,96+Math.min(26,t.count));
+    const rings=Math.min(3,Math.ceil(t.count/38));
+    const radius=width/2+20+14*(rings-1);
+    return {...t,slot,width,height:dust?38:Math.round(width*.455),radius,dust,rings};
   });
-  const sorted=teams.flatMap(t=>groups.get(t.key)!.sort((a,b)=>compare(a.path,b.path)||compare(a.ownerId,b.ownerId)||compare(a.id,b.id)));
-  const stars=orbit(sorted.length).map((p,i)=>({...p,node:sorted[i],team:teamKey(sorted[i])}));
+  let seed=0;
+  const stars=teams.flatMap((t,j)=>{
+    const members=groups.get(t.key)!.sort((a,b)=>compare(a.path,b.path)||compare(a.ownerId,b.ownerId)||compare(a.id,b.id));
+    return members.map((node,i)=>{
+      const base={node,team:t.key,slot:t.slot,dust:t.dust,tilt:.085*Math.sin(j*2.38+.5)};
+      if(t.dust){
+        // Low-discrepancy deep field. Reject the luminous cores and their orbits.
+        let x=0,y=0;
+        for(let trial=0;trial<128;trial++){
+          seed++;
+          x=((seed*.754877666)%1-.5)*1170;y=((seed*.569840291)%1-.5)*620;
+          if(Math.hypot(x/570,y/310)>.69 && !(Math.abs(x)<68 && y< -208) &&
+            teams.every(g=>{
+              const c=discPosition(g.slot,home,1200,650),r=(g.dust?72:g.radius)*g.slot.scale*c.k;
+              return Math.hypot((x+600-c.x)/(r+32),(y+325-c.y)/(.63*r+25))>1;
+            }))break;
+        }
+        return {...base,x,y,z:-900,band:i%5};
+      }
+      const band=i%t.rings,n=Math.ceil((t.count-band)/t.rings),r=t.radius-14*band;
+      const angle=2*Math.PI*(Math.floor(i/t.rings)+band*.48)/n+j*2.4;
+      return {...base,x:r*Math.cos(angle),y:0,z:r*Math.sin(angle),band};
+    });
+  });
   return {stars,teams};
 }
 
