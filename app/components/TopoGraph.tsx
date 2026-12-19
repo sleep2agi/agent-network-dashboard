@@ -14,6 +14,16 @@ import { parseHubTime, relativeAgo, NODE_STALE_MS } from '../lib/time';
 import { DASHBOARD_VERSION } from '../lib/version';
 import { useChatUnread, badgeLabel } from '../lib/chat-unread';
 import { isOnline as presenceIsOnline, sseCountFor as presenceSseCountFor } from '../lib/presence';
+import {
+  TOPO_HUB_CX,
+  TOPO_HUB_CY,
+  TOPO_VIEWBOX_H,
+  TOPO_VIEWBOX_W,
+  computeTopoFitView,
+  computeTopoLayout,
+  computeTopoMinimapWorldBox,
+  computeTopoZoomMin,
+} from '../lib/topo-layout';
 
 /** v0.10.0 Hero 1+2 / §3.F server-health hook — fetches the normalized
  *  /api/hub/servers payload (preview.370 unblocked real-data via the
@@ -103,23 +113,6 @@ interface Point {
   y: number;
 }
 
-/** #170 tree-view MVP — payload for the org-chart layout. `lines` are the
- *  parent→child elbow connectors (raw endpoints; the render branch draws
- *  the right-angle path). `synthLabels` are placeholder chips for the
- *  synthetic nodes (指挥中心 root / 未分组 bucket) that have no backing
- *  session. Empty in ring/grid layouts. */
-interface TreeConnectorLine {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-}
-interface TreeLayout {
-  lines: TreeConnectorLine[];
-  synthLabels: { x: number; y: number; label: string }[];
-  synthRoot: boolean;
-}
-
 interface FlowLink {
   key: string;
   from: string;
@@ -131,36 +124,8 @@ interface FlowLink {
   last_at: string;
 }
 
-const cx = 500;
-const cy = 330;
-const onlineRadius = 220;
-// Round 97 (issue #50): tier into two rings when N > 8; round 98
-// (issue #61): tier into three rings when N > 14. At N=22 (Vincent's
-// network) two rings still leave 11 nodes per ring → inner chord of
-// 88px can't fit a 100px label; three rings give ~⌈N/3⌉ per ring so
-// every tier has enough arc room.
-const onlineTierThreshold = 8;
-const onlineTripleThreshold = 14;
-const onlineInnerRadius = 175;
-const onlineOuterRadius = 260;
-const onlineTripleInnerR = 145;
-const onlineTripleMidR = 215;
-const onlineTripleOuterR = 285;
-const offlineRadius = 325;
-
-/** Polar coordinate for a node on a ring. `rotateBy` lets the caller offset
- *  the whole ring so two stacked rings don't align radially (round 25: the
- *  offline ring gets a half-step rotation so its nodes sit in the gaps
- *  between online ones). */
-function polarPoint(index: number, total: number, radius: number, rotateBy = 0) {
-  const spread = total <= 2 ? Math.PI : Math.PI * 1.78;
-  const start = -Math.PI / 2 - spread / 2;
-  const angle = total <= 1 ? -Math.PI / 2 : start + (spread * index) / (total - 1) + rotateBy;
-  return {
-    x: cx + radius * Math.cos(angle),
-    y: cy + radius * Math.sin(angle),
-  };
-}
+const cx = TOPO_HUB_CX;
+const cy = TOPO_HUB_CY;
 
 function curvePath(from: Point, to: Point, lift = 0) {
   const mx = (from.x + to.x) / 2;
@@ -539,62 +504,6 @@ function useBrand(): string | null {
  *  to every member. Singletons map to their own alias (no hue shift). The
  *  group key feeds aliasAvatarColors() so e.g. all 通信* nodes get one hue,
  *  all 研究员* another — the "同色相 tint" clustering option from #83. */
-function commonPrefix(a: string, b: string): string {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  return a.slice(0, i);
-}
-
-/** #83 + #111: group nodes by shared ≥2-char alias prefix. Union-find over
- *  the sessions; the component label is the common alias prefix. Returns
- *  alias → groupKey.
- *
- *  #172/#174 short-term fix: grouping is alias-prefix ONLY. The earlier
- *  project_dir co-union (Vincent 4724) was dropped — live /api/status
- *  data showed it actively wrong: a node reported an unrelated standalone
- *  checkout shared with nodes from another team, so union-find transitively
- *  bridged unrelated groups. project_dir data quality is also poor
- *  (corrupted nested paths like `VideoNode/~/code/VideoNode/~/…`).
- *  alias prefix is the reliable signal; prefix-less nodes correctly
- *  fall out as singletons → the 未分组 bucket. The real fix is a
- *  first-class node.team field — tracked as #175. */
-function computeGroups(sessions: { alias: string }[]): Record<string, string> {
-  const n = sessions.length;
-  const parent = sessions.map((_, i) => i);
-  const find = (i: number): number => {
-    while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
-    return i;
-  };
-  const union = (a: number, b: number) => {
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  };
-
-  // union by shared ≥2-char alias prefix — sort, link adjacent pairs
-  const order = sessions.map((_, i) => i).sort((a, b) => sessions[a].alias.localeCompare(sessions[b].alias));
-  for (let k = 0; k + 1 < order.length; k++) {
-    if (commonPrefix(sessions[order[k]].alias, sessions[order[k + 1]].alias).length >= 2) {
-      union(order[k], order[k + 1]);
-    }
-  }
-
-  // label each connected component with the common alias prefix
-  const comps: Record<number, number[]> = {};
-  for (let i = 0; i < n; i++) (comps[find(i)] ||= []).push(i);
-  const keys: Record<string, string> = {};
-  for (const members of Object.values(comps)) {
-    let label: string;
-    if (members.length === 1) {
-      label = sessions[members[0]].alias;
-    } else {
-      label = members.map(i => sessions[i].alias).reduce((a, b) => commonPrefix(a, b));
-      if (label.length < 2) label = sessions[members[0]].alias;
-    }
-    for (const i of members) keys[sessions[i].alias] = label;
-  }
-  return keys;
-}
-
 function buildFlowLinks(messages: MessageFlow[], tasks: TaskFlow[], positions: Record<string, Point>) {
   const links = new Map<string, FlowLink>();
 
@@ -676,6 +585,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   const router = useRouter();
   const clip = useId();
   const [fleetSearch, setFleetSearch] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [messages, setMessages] = useState<MessageFlow[]>([]);
   const [tasks, setTasks] = useState<TaskFlow[]>([]);
   // Issue #87: ring | grid layout toggle. Ring is the tiered-radial default;
@@ -813,588 +723,58 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
     onlineNodes,
     offlineNodes,
     nodePositions,
-    flowLinks,
-    activeAliases,
     groupKeys,
     groupBoxes,
     gridContentBottom,
     treeConnectors,
-    treeContentBox,
+    contentBox,
+    tierRadii,
+    nodeGeometries,
   } = useMemo(() => {
     // #515: unified with page.tsx / Sidebar.tsx via app/lib/presence.ts.
     const sseCount = (s: { alias: string; network_id?: string }) => presenceSseCountFor(s, sseSessions);
-    // Round 106 (issue #83): sort by alias so same-prefix agents
-    // (通信龙 / 通信牛 / 通信工程马 …, or 研究员1号 / 研究员2号 …) end up
-    // adjacent in the array — the tier layout below assigns angles by
-    // index, so contiguous-in-array becomes contiguous-in-ring, i.e.
-    // each team visually clusters. localeCompare keeps CJK ordering sane.
     const byAlias = (a: Session, b: Session) => a.alias.localeCompare(b.alias);
-    // #112 umbrella: ghost age-out — an offline node not seen recently is
-    // almost certainly a deleted node the server `/api/status` still
-    // returns (#74 root cause is server-side; this is the dashboard-side
-    // fallback so stale ghosts stop cluttering the topology). A missing
-    // last_seen_at is kept (conservative — could be a legitimately new node).
-    // Round 27 / P0: the 24h threshold was too lenient — Vincent's preview.29
-    // screenshot showed B站马 nodes deleted ~4 h earlier still visible. A
-    // healthy agent heartbeats every few seconds; if it's been silent for
-    // an hour it's effectively gone. 1 h gives a fresh disconnect time to
-    // come back while removing dead nodes well within an operator session.
-    // 阈值提到 app/lib/time.ts 共享,避免这里和节点选择器各飘各的(#751)。
     const GHOST_MS = NODE_STALE_MS;
     const now = Date.now();
-    // #515 note: isGhost is deliberately NOT converted to presenceIsOnline —
-    // it's a different concept (age-based pruning of stale offline nodes) and
-    // its `status !== 'offline'` arm gives an intentional aliveness buffer:
-    // a node the hub still tags as `working` gets to stick around for the
-    // full GHOST_MS even if SSE dropped. Tightening that would silently
-    // shrink the visible topology on flaky-SSE hubs — separate change.
     const isGhost = (s: Session) => {
       if (s.status !== 'offline' || sseCount(s) || !s.last_seen_at) return false;
-      // Round 35 / Loop: parseHubTime normalises SQL-style timestamps to UTC
-      // before parsing so non-UTC browsers don't see a phantom 8-hour skew
-      // and ghost freshly-disconnected nodes.
       const t = parseHubTime(s.last_seen_at);
       return t !== null && now - t > GHOST_MS;
     };
-    // #515: online = SSE-reachable (shared with page.tsx / Sidebar via presence.ts).
-    // Old predicate (`status !== 'offline' || sseCount`) is retired — hub `status` is
-    // an unreliable signal on its own (see presence.ts and #520).
     const online = sessions.filter(s => presenceIsOnline(s, sseSessions)).sort(byAlias);
     const offline = sessions.filter(s => !presenceIsOnline(s, sseSessions) && !isGhost(s)).sort(byAlias);
-    const positions: Record<string, Point> = {};
 
-    if (layout !== 'tree' && online.length + offline.length > FLEET_THRESHOLD) {
-      const all = [...online, ...offline];
-      const groups = computeGroups(all);
-      const dense = layoutFleet(layout, all.map(s => s.alias), groups);
-      const links = buildFlowLinks(messages, tasks, dense.positions);
-      return {
-        fleet: dense, onlineNodes: online, offlineNodes: offline,
-        nodePositions: dense.positions,
-        flowLinks: links, activeAliases: new Set(links.flatMap(link => [link.from, link.to])),
-        groupKeys: groups, groupBoxes: [], gridContentBottom: 0,
-        treeConnectors: { lines: [], synthLabels: [], synthRoot: false } as TreeLayout,
-        treeContentBox: null,
-      };
-    }
-    if (layout === 'grid') {
-      // Issue #87 + #111: group-banded grid. Nodes are sorted by alias so
-      // same-prefix aliases are adjacent; each multi-member prefix group then
-      // gets its OWN row(s) starting at column 0, while singletons pack into
-      // shared rows. Group-banded placement keeps every group's bounding box
-      // (#111) a clean rectangle — no box ever overlaps another group's.
-      const all = [...online, ...offline];
-      const groupKeys = computeGroups(all);
-      const cols = Math.max(1, Math.ceil(Math.sqrt(all.length)));
-      // #112: gy0 starts below the (now compact) recent-signal / legend
-      // overlay panels — their max bottom edge is y≈112 — so grid row 0 is
-      // never occluded; gy1 extends near the canvas bottom for breathing room.
-      const gx0 = 150, gx1 = 850, gy0 = 126, gy1 = 652;
-      const cellW = (gx1 - gx0) / cols;
-      // largest node radius at the current size scale — drives the group
-      // label band + the row-height floor so nothing ever overlaps.
-      const nodeR = Math.round(26 * nodeScale);
-
-      // ordered runs of consecutive same-group-key nodes (≥2 = real group)
-      const runs: { key: string; members: Session[] }[] = [];
-      for (const s of all) {
-        const gk = groupKeys[s.alias];
-        const last = runs[runs.length - 1];
-        if (last && last.key === gk) last.members.push(s);
-        else runs.push({ key: gk, members: [s] });
-      }
-
-      // Pass 1 — assign each run to a band.
-      //
-      // v0.10.4 #150 (Vincent /goal 5453): "不是一起的落单的怎么散落在中间了".
-      // Pre-#150 algo interleaved singletons between real groups as
-      // centred bands, so orphan nodes appeared scattered in the middle
-      // between cluster boxes. Vincent screenshot called this out as
-      // "layout 算法一点都不好". Fix: bundle ALL singletons into ONE
-      // band at the bottom of the grid + render an "其他" cluster box
-      // around them. Multi-member prefix groups still go first in
-      // alias order (existing #83/#111 behaviour). Net effect:
-      //   row 0..N-1: real prefix groups (left-aligned, own cluster box)
-      //   row N..M:   single "其他" band collecting all orphans
-      //               (left-aligned, single cluster box at bottom)
-      // No orphans → no orphan band → behaviour identical to pre-#150
-      // for fleets where every node has a prefix-group match.
-      type Band = { members: Session[]; startRow: number; centred: boolean; isGroup: boolean; isOrphan?: boolean };
-      const bands: Band[] = [];
-      let row = 0;
-      const orphanMembers: Session[] = [];
-      for (const run of runs) {
-        if (run.members.length >= 2) {
-          bands.push({ members: run.members, startRow: row, centred: false, isGroup: true });
-          row += Math.ceil(run.members.length / cols);
-        } else {
-          // single-member run → collect for the bottom orphan band
-          orphanMembers.push(...run.members);
-        }
-      }
-      if (orphanMembers.length > 0) {
-        bands.push({ members: orphanMembers, startRow: row, centred: false, isGroup: true, isOrphan: true });
-        row += Math.ceil(orphanMembers.length / cols);
-      }
-      const totalRows = Math.max(1, row);
-      // #112: the group label sits in a band ABOVE the topmost node, so the
-      // band must clear the node radius — GROUP_TOP is node-relative, never
-      // cellH-derived (cellH-derived was the label↔node overlap bug Vincent
-      // hit). cellH then floors at GROUP_TOP + 30 so the label band + bottom
-      // padding always fit and stacked group boxes never touch; past the
-      // floor the grid overflows and zoom/pan handles it.
-      const GROUP_TOP = nodeR + 20;
-      // Round 27 / P0 (Vincent screenshot preview.29): dense plain-text
-      // node labels (`pos.y + radius + denseDrop`, with a 3 px containerBg
-      // stroke halo for readability) at the BOTTOM row of band N would
-      // paint OVER the start of band N+1's group label, creating the
-      // "blueleap → eleap", "agent-network-dashboard → t-network / board"
-      // visual chopping. Geometry of the collision:
-      //   dense label visual bottom  = node_N.y + radius + denseDrop + halo
-      //   group label glyph top      = boxY + 4   (text y=boxY+14, ~10px ascent)
-      //                              = node_N+1.y - GROUP_TOP + 4
-      // node_N+1.y - node_N.y = cellH for consecutive rows, so no-collide:
-      //   cellH ≥ radius + denseDrop + halo + GROUP_TOP - 4 + buffer
-      // With halo=3 buffer=4: cellH ≥ nodeR + denseDrop + GROUP_TOP + 3.
-      const denseDrop = nodeScale < 0.8 ? 12 : 14;
-      const cellH = Math.max(
-        2 * nodeR + 22,                         // node + dense label within band
-        GROUP_TOP + 12,                         // group-label band + box padding
-        nodeR + denseDrop + GROUP_TOP + 3,      // round-27 dense↔group label clearance
-        Math.min(100, (gy1 - gy0) / totalRows),
-      );
-
-      // Pass 2 — place each band's members.
-      for (const band of bands) {
-        band.members.forEach((s, idx) => {
-          const rowInBand = Math.floor(idx / cols);
-          const c = idx % cols;
-          const inRow = Math.min(cols, band.members.length - rowInBand * cols);
-          const inset = band.centred ? ((cols - inRow) * cellW) / 2 : 0;
-          positions[s.alias] = {
-            x: gx0 + inset + (c + 0.5) * cellW,
-            y: gy0 + (band.startRow + rowInBand + 0.5) * cellH,
-          };
-        });
-      }
-
-      const links = buildFlowLinks(messages, tasks, positions);
-      const active = new Set<string>();
-      links.forEach(link => { active.add(link.from); active.add(link.to); });
-      // #111: one bounding box per multi-member group (Vincent 4722). Each
-      // group owns its rows; GROUP_PAD fills the row space left below the
-      // nodes after the label band, so stacked group boxes always have a
-      // gap between them (GROUP_TOP is defined above, with cellH).
-      const GROUP_PAD = Math.max(8, Math.min(26, cellH - GROUP_TOP - 8)); // side/bottom
-      const groupBoxes = bands
-        .filter(b => b.isGroup)
-        .map(band => {
-          const pts = band.members.map(s => positions[s.alias]).filter(Boolean);
-          const xs = pts.map(p => p.x);
-          const ys = pts.map(p => p.y);
-          const minX = Math.min(...xs), minY = Math.min(...ys);
-          // Round 58 / Loop: per-group status mix for the label pip strip.
-          // Working = status==='working'. Idle = online but not working.
-          // Offline = !isOnline (either status==='offline' AND no SSE, or
-          // ghost-purged elsewhere — but ghosts never reach groupBoxes
-          // since they're filtered out upstream). Counts feed the label
-          // tspans directly so the strip stays inside the label's bbox,
-          // preserving the node↔label overlap-test guarantee from R19.
-          let w = 0, i = 0, o = 0;
-          for (const s of band.members) {
-            const isOn = presenceIsOnline(s, sseSessions);
-            if (s.status === 'working') w++;
-            else if (isOn) i++;
-            else o++;
-          }
-          // v0.10.4 #150 — orphan band (singletons bundled at bottom)
-          // renders with a "其他" cluster box; the box-key drives the
-          // R63 label render + R86 hover-pin keying + #99 tooltip
-          // member listing, so all the existing group-box machinery
-          // applies uniformly to the orphan bucket too.
-          // Round 499 / Loop — surface `isOrphan` flag on the box
-          // shape so downstream renderers (label text, future polish)
-          // can apply orphan-specific typography (italic) without
-          // re-deriving the flag from key === '其他' (key matching
-          // would also catch a legitimate "其他" prefix-group, this
-          // flag is canonical from the band assignment pass).
-          return {
-            key: band.isOrphan
-              ? '其他'
-              : band.members.length
-                ? groupKeys[band.members[0].alias]
-                : '',
-            isOrphan: !!band.isOrphan,
-            count: band.members.length,
-            statuses: { working: w, idle: i, offline: o },
-            x: minX - GROUP_PAD,
-            y: minY - GROUP_TOP,
-            w: Math.max(...xs) - minX + GROUP_PAD * 2,
-            h: Math.max(...ys) - minY + GROUP_TOP + GROUP_PAD,
-          };
-        });
-      // Round 28 / Loop: surface the grid's natural content bottom so the
-      // mount effect can auto-fit zoom when the layout would overflow the
-      // viewBox. = bottom of the last node row + its label drop + a small
-      // breathing buffer. Round 27's cellH bump makes this overflow more
-      // common (30-node fleets reach ~774 px, viewBox is 680).
-      const gridContentBottom = gy0 + totalRows * cellH + 8;
-      return {
-        fleet: null, onlineNodes: online,
-        offlineNodes: offline,
-        nodePositions: positions,
-        flowLinks: links,
-        activeAliases: active,
-        groupKeys,
-        groupBoxes,
-        gridContentBottom,
-        treeConnectors: { lines: [], synthLabels: [], synthRoot: false } as TreeLayout,
-        treeContentBox: null as { x: number; y: number; w: number; h: number } | null,
-      };
-    }
-
-    if (layout === 'tree') {
-      // #170 tree-view MVP — classic top-down org chart, derived purely
-      // from alias + runtime (zero-config; org.json override is the
-      // RFC-017 formal version, out of scope here).
-      //
-      //   layer 0  总指挥        ── synthetic root if none / multiple
-      //   layer 1  副指挥        ── report to 总指挥
-      //   layer 2  team leads   ── one per computeGroups() team
-      //                            + a 未分组 bucket for orphans
-      //   layer 3  deputy + members hanging under their team lead
-      //
-      // The classifier per team: LEAD = runtime claude-code-cli OR alias
-      // contains 负责人; DEPUTY = runtime codex-sdk (or runtime string
-      // containing "codex"); everyone else = members.
-      const all = [...online, ...offline];
-      const groupKeys = computeGroups(all);
-      const isCommander = (a: string) => a.includes('总指挥');
-      const isDeputyCmdr = (a: string) => a.includes('副指挥');
-      const runtimeOf = (s: Session) => (s.runtime || '').toLowerCase();
-      const isCodexRt = (s: Session) => runtimeOf(s).includes('codex');
-      const isCliRt = (s: Session) => runtimeOf(s) === 'claude-code-cli';
-
-      // commanders are roots, never team members
-      const commanders = all.filter(s => isCommander(s.alias));
-      const deputyCommanders = all.filter(s => isDeputyCmdr(s.alias) && !isCommander(s.alias));
-      const rankAliases = new Set([...commanders, ...deputyCommanders].map(s => s.alias));
-
-      // teams = computeGroups components, minus the commander aliases.
-      // A "real" team is a group key shared by ≥2 non-commander members.
-      const teamMembers: Record<string, Session[]> = {};
-      const orphans: Session[] = [];
-      for (const s of all) {
-        if (rankAliases.has(s.alias)) continue;
-        const gk = groupKeys[s.alias] ?? s.alias;
-        (teamMembers[gk] ||= []).push(s);
-      }
-      const realTeams: { key: string; members: Session[] }[] = [];
-      for (const [key, members] of Object.entries(teamMembers)) {
-        if (members.length >= 2) realTeams.push({ key, members });
-        else orphans.push(...members);
-      }
-      realTeams.sort((a, b) => a.key.localeCompare(b.key));
-
-      // within a team: pick the LEAD (claude-code-cli runtime, or 负责人
-      // in the alias forces it), then DEPUTY (codex runtime), rest = members.
-      type TeamTree = { key: string; lead: Session; deputy: Session | null; members: Session[] };
-      const pickLead = (members: Session[]): Session => {
-        const forced = members.find(s => s.alias.includes('负责人'));
-        if (forced) return forced;
-        const cli = members.find(s => isCliRt(s));
-        if (cli) return cli;
-        return [...members].sort((a, b) => a.alias.localeCompare(b.alias))[0];
-      };
-      const teamTrees: TeamTree[] = realTeams.map(({ key, members }) => {
-        const lead = pickLead(members);
-        const rest = members.filter(s => s.alias !== lead.alias);
-        const deputy = rest.find(s => isCodexRt(s)) ?? null;
-        const others = rest
-          .filter(s => !deputy || s.alias !== deputy.alias)
-          .sort((a, b) => a.alias.localeCompare(b.alias));
-        return { key, lead, deputy, members: others };
-      });
-
-      // ---- swimlane org layout (Vincent dispatch: "一行一个团队,成员
-      // 不换行,最左边放总指挥和副指挥") ------------------------------------
-      // Each team is ONE horizontal lane — a wide box whose members sit in
-      // a single NON-WRAPPING row. Lanes stack top-to-bottom (one team per
-      // row). The command layer (总指挥 + 副指挥) is pinned in its own box
-      // down the left edge. Reverses the iter1–3 2D box-grid; the iter5
-      // treeContentBox auto-fit still scales + centres the whole chart.
-      const nodeR = Math.round(26 * nodeScale);
-      const cellW = Math.max(118, 2 * nodeR + 66);   // member slot — node + dense label
-      const BOX_LABEL = 26;                          // box top label band
-      const LANE_BODY = Math.max(82, 2 * nodeR + 36);// member-row band height
-      const LANE_H = BOX_LABEL + LANE_BODY;          // full lane box height
-      const LANE_GAP = 16;                           // vertical gap between lanes
-      const BOX_PAD = 14;                            // lane inner side padding
-      const CMD_W = Math.max(150, 2 * nodeR + 100);  // command column width
-      const CMD_GAP = 44;                            // gap: command column → lanes
-      const CMD_SLOT = Math.max(116, 2 * nodeR + 64);// command node vertical pitch
-      const TOP = 92;
-      const LEFT = 44;
-      const laneX0 = LEFT + CMD_W + CMD_GAP;         // x where team lanes start
-
-      // ordered lanes: one per team (teamTrees is already alias-sorted) +
-      // a trailing 未分组 lane collecting every orphan so none are dropped.
-      type Lane = { key: string; isOrphan: boolean; members: Session[] };
-      const lanes: Lane[] = teamTrees.map(tt => ({
-        key: tt.key, isOrphan: false,
-        members: [tt.lead, ...(tt.deputy ? [tt.deputy] : []), ...tt.members],
-      }));
-      if (orphans.length > 0) {
-        lanes.push({
-          key: '未分组', isOrphan: true,
-          members: [...orphans].sort((a, b) => a.alias.localeCompare(b.alias)),
-        });
-      }
-      // Vincent feedback: stack lanes longest-team-first — sort by member
-      // count DESCENDING so the swimlane steps down long → short. A stable
-      // secondary sort by key keeps equal-length lanes from jittering
-      // between renders.
-      lanes.sort((a, b) => b.members.length - a.members.length || a.key.localeCompare(b.key));
-      // Vincent 5923 (#181): keep related team lanes adjacent. Two teams
-      // are "related" when one's key is a substring of the other's
-      // (设计 ⊂ 海报设计师). Union-find over lane keys → substring-relation
-      // components; each component is emitted contiguously, anchored at its
-      // largest lane's size-sorted slot (lanes within a component stay
-      // size-desc). Unrelated teams keep their size order — this only stops
-      // a related pair from being split apart by an unrelated team.
-      {
-        const lp = lanes.map((_, i) => i);
-        const lfind = (i: number): number => {
-          while (lp[i] !== i) { lp[i] = lp[lp[i]]; i = lp[i]; }
-          return i;
-        };
-        for (let i = 0; i < lanes.length; i++) {
-          for (let j = i + 1; j < lanes.length; j++) {
-            const a = lanes[i].key, b = lanes[j].key;
-            if (a.length >= 2 && b.length >= 2 && (a.includes(b) || b.includes(a))) {
-              lp[lfind(i)] = lfind(j);
-            }
-          }
-        }
-        const seenRoot = new Set<number>();
-        const clustered: Lane[] = [];
-        for (let i = 0; i < lanes.length; i++) {
-          const root = lfind(i);
-          if (seenRoot.has(root)) continue;
-          seenRoot.add(root);
-          for (let j = i; j < lanes.length; j++) {
-            if (lfind(j) === root) clustered.push(lanes[j]);
-          }
-        }
-        lanes.splice(0, lanes.length, ...clustered);
-      }
-
-      // each lane = a wide box; its members in a single row inside it.
-      const laneStep = LANE_H + LANE_GAP;
-      const laneBoxes = lanes.map((lane, i) => {
-        const y = TOP + i * laneStep;
-        const w = 2 * BOX_PAD + Math.max(1, lane.members.length) * cellW;
-        lane.members.forEach((s, j) => {
-          positions[s.alias] = {
-            x: laneX0 + BOX_PAD + (j + 0.5) * cellW,
-            y: y + BOX_LABEL + LANE_BODY / 2,
-          };
-        });
-        return { lane, x: laneX0, y, w, h: LANE_H };
-      });
-      const laneBlockH = lanes.length ? lanes.length * laneStep - LANE_GAP : LANE_H;
-      const laneBlockBottom = TOP + laneBlockH;
-
-      // command column — 总指挥 + 副指挥 stacked in a compact box pinned to
-      // the far left, vertically centred against the lane block.
-      const cmdMembers: Session[] = [...commanders, ...deputyCommanders];
-      const cmdX = LEFT + CMD_W / 2;
-      const cmdH = cmdMembers.length > 0 ? BOX_LABEL + cmdMembers.length * CMD_SLOT : 0;
-      const cmdBox = cmdMembers.length > 0
-        ? { x: LEFT, y: TOP + Math.max(0, (laneBlockH - cmdH) / 2), w: CMD_W, h: cmdH }
-        : null;
-      if (cmdBox) {
-        cmdMembers.forEach((s, i) => {
-          positions[s.alias] = {
-            x: cmdX,
-            y: cmdBox.y + BOX_LABEL + (i + 0.5) * CMD_SLOT,
-          };
-        });
-      }
-
-      // org link: a light connector from the command column to each lane.
-      const connectors: TreeConnectorLine[] = [];
-      if (cmdBox) {
-        const cmdRight = cmdBox.x + cmdBox.w;
-        const cmdMidY = cmdBox.y + cmdBox.h / 2;
-        for (const lb of laneBoxes) {
-          connectors.push({ x1: cmdRight, y1: cmdMidY, x2: lb.x, y2: lb.y + LANE_H / 2 });
-        }
-      }
-
-      // swimlane has no synthetic root chip — the command box (labelled
-      // 指挥中心 when there is no single 总指挥) is the command layer.
-      const synthRoot = false;
-      const synthBoxes: { x: number; y: number; label: string }[] = [];
-
-      // lanes + command column surfaced as groupBoxes — reuses the cluster
-      // box render + per-box working/idle/offline pip strip.
-      const tally = (members: Session[]) => {
-        let w = 0, i = 0, o = 0;
-        for (const s of members) {
-          const isOn = presenceIsOnline(s, sseSessions);
-          if (s.status === 'working') w++;
-          else if (isOn) i++;
-          else o++;
-        }
-        return { working: w, idle: i, offline: o };
-      };
-      const teamGroupBoxes = [
-        ...(cmdBox ? [{
-          key: commanders.length === 1 ? commanders[0].alias : '指挥中心',
-          isOrphan: false, count: cmdMembers.length,
-          statuses: tally(cmdMembers),
-          x: cmdBox.x, y: cmdBox.y, w: cmdBox.w, h: cmdBox.h,
-        }] : []),
-        ...laneBoxes.map(lb => ({
-          key: lb.lane.key, isOrphan: lb.lane.isOrphan,
-          count: lb.lane.members.length,
-          statuses: tally(lb.lane.members),
-          x: lb.x, y: lb.y, w: lb.w, h: lb.h,
-        })),
-      ];
-
-      // content bottom for auto-fit — bottom of the lowest box.
-      const treeBottom = Math.max(
-        laneBlockBottom,
-        cmdBox ? cmdBox.y + cmdBox.h : TOP + LANE_H,
-      );
-      const gridContentBottom = treeBottom + 48;
-
-      // iter5 (Vincent UX): full content bounding box → the auto-fit effect
-      // scales the chart to fit BOTH viewBox dimensions AND centres it.
-      const treeBX: number[] = [], treeBY: number[] = [];
-      for (const gb of teamGroupBoxes) { treeBX.push(gb.x, gb.x + gb.w); treeBY.push(gb.y, gb.y + gb.h); }
-      for (const a of Object.keys(positions)) { treeBX.push(positions[a].x); treeBY.push(positions[a].y); }
-      // TREE_M pads the raw box/node extent so node radii + label drops
-      // never clip at the fitted edge.
-      const TREE_M = 52;
-      const treeContentBox: { x: number; y: number; w: number; h: number } | null = treeBX.length
-        ? {
-            x: Math.min(...treeBX) - TREE_M,
-            y: Math.min(...treeBY) - TREE_M,
-            w: Math.max(...treeBX) - Math.min(...treeBX) + 2 * TREE_M,
-            h: Math.max(...treeBY) - Math.min(...treeBY) + 2 * TREE_M,
-          }
-        : null;
-
-      // Vincent feedback: restore the agent↔agent message flow-links in
-      // tree/swimlane. iter4 (a6689b6) suppressed them as "杂线"; Vincent
-      // now explicitly wants them back — same buildFlowLinks the ring/grid
-      // layouts use, drawn against the swimlane node positions.
-      const links = buildFlowLinks(messages, tasks, positions);
-      const active = new Set<string>();
-      links.forEach(link => { active.add(link.from); active.add(link.to); });
-
-      return {
-        fleet: null, onlineNodes: online,
-        offlineNodes: offline,
-        nodePositions: positions,
-        flowLinks: links,
-        activeAliases: active,
-        groupKeys,
-        groupBoxes: teamGroupBoxes,
-        gridContentBottom,
-        treeConnectors: { lines: connectors, synthLabels: synthBoxes, synthRoot } as TreeLayout,
-        treeContentBox,
-      };
-    }
-
-    // Round 97 (issue #50) + 98 (issue #61): three layout modes by N.
-    //   N ≤ 8         → single ring (r=220)
-    //   8 < N ≤ 14    → two rings (inner r=175, outer r=260, half-step rot)
-    //   N > 14        → three rings (r=145/215/285, ⌈N/3⌉ per ring)
-    // Each ring's spread is 1.78π so its node count drives chord length:
-    // labels are 100px wide so each ring needs ≥110px chord per node.
-    const tripleTier = online.length > onlineTripleThreshold;
-    const dualTier = !tripleTier && online.length > onlineTierThreshold;
-    let outerOnlineCount = online.length;
-    if (tripleTier) {
-      const per = Math.ceil(online.length / 3);
-      const r1 = online.slice(0, per);
-      const r2 = online.slice(per, 2 * per);
-      const r3 = online.slice(2 * per);
-      r1.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(r1.length, 1), onlineTripleInnerR);
-      });
-      const r1Spread = r1.length <= 2 ? Math.PI : Math.PI * 1.78;
-      const r1Step = r1.length > 1 ? r1Spread / (r1.length - 1) : 0;
-      r2.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(r2.length, 1), onlineTripleMidR, r1Step / 2);
-      });
-      r3.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(r3.length, 1), onlineTripleOuterR);
-      });
-      outerOnlineCount = r3.length;
-    } else if (dualTier) {
-      const innerCount = Math.ceil(online.length / 2);
-      const outerCount = online.length - innerCount;
-      const innerNodes = online.slice(0, innerCount);
-      const outerNodes = online.slice(innerCount);
-      innerNodes.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(innerCount, 1), onlineInnerRadius);
-      });
-      const innerSpread = innerCount <= 2 ? Math.PI : Math.PI * 1.78;
-      const innerStep = innerCount > 1 ? innerSpread / (innerCount - 1) : 0;
-      outerNodes.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(outerCount, 1), onlineOuterRadius, innerStep / 2);
-      });
-      outerOnlineCount = outerCount;
-    } else {
-      online.forEach((s, index) => {
-        positions[s.alias] = polarPoint(index, Math.max(online.length, 1), onlineRadius);
-      });
-    }
-
-    // Offset the offline ring radially by half the outermost online step so
-    // offline bubbles sit in the angular gaps between online bubbles instead
-    // of stacking directly behind them. Also push the outer ring further when
-    // there are many offline nodes so labels don't crowd the legend.
-    const outerSpreadBase = outerOnlineCount <= 2 ? Math.PI : Math.PI * 1.78;
-    const outerStep = outerOnlineCount > 1 ? outerSpreadBase / (outerOnlineCount - 1) : 0;
-    const offlineRotation = outerOnlineCount > 0 ? outerStep / 2 : 0;
-    const offlineR = offlineRadius + Math.max(0, offline.length - 4) * 6;
-
-    offline.forEach((s, index) => {
-      positions[s.alias] = polarPoint(index, Math.max(offline.length, 1), offlineR, offlineRotation);
+    const computed = computeTopoLayout({
+      online,
+      offline,
+      layout,
+      nodeScale,
+      isOnlineSession: s => presenceIsOnline(s, sseSessions),
     });
 
-    const links = buildFlowLinks(messages, tasks, positions);
+    // The same filtered sessions and groups drive both the detailed view
+    // and the high-density overlay. Keep layout out of the flow polling path.
+    const fleet = !showDetails && layout !== 'tree' && online.length + offline.length > FLEET_THRESHOLD
+      ? layoutFleet(layout, [...online, ...offline].map(s => s.alias), computed.groupKeys)
+      : null;
+    return fleet
+      ? { ...computed, fleet, nodePositions: fleet.positions, groupBoxes: [], tierRadii: fleet.rings }
+      : { ...computed, fleet };
+  }, [sessions, sseSessions, layout, nodeScale, showDetails]);
+
+  const { flowLinks, activeAliases } = useMemo(() => {
+    const links = buildFlowLinks(messages, tasks, nodePositions);
     const active = new Set<string>();
     links.forEach(link => {
       active.add(link.from);
       active.add(link.to);
     });
 
-    // Round 106 (issue #83): group key per alias → shared hue per team.
-    const groupKeys = computeGroups([...online, ...offline]);
-
     return {
-      fleet: null, onlineNodes: online,
-      offlineNodes: offline,
-      nodePositions: positions,
       flowLinks: links,
       activeAliases: active,
-      groupKeys,
-      // #111: group boxes are a grid-layout feature only — radially scattered
-      // ring nodes can't be cleanly boxed. Ring keeps the #83 prefix hue.
-      groupBoxes: [] as { key: string; isOrphan?: boolean; count: number; statuses: { working: number; idle: number; offline: number }; x: number; y: number; w: number; h: number }[],
-      // ring fits within VIEWBOX_H by construction (offlineRadius=325 + centre at y=330)
-      gridContentBottom: 0,
-      treeConnectors: { lines: [], synthLabels: [], synthRoot: false } as TreeLayout,
-      treeContentBox: null as { x: number; y: number; w: number; h: number } | null,
     };
-  }, [messages, tasks, sessions, sseSessions, layout, nodeScale]);
+  }, [messages, tasks, nodePositions]);
 
   const workingCount = onlineNodes.filter(s => s.status === 'working').length;
   // Round 744 / Loop: legend header node-count. The legend panel's header
@@ -1715,12 +1095,20 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   // <g transform> and drive it with wheel + pointer-drag. The panel <rect>
   // backdrop stays fixed so panning never reveals empty canvas. View state
   // {zoom,x,y} persists to localStorage (same sticky pattern as brand flag).
-  const VIEWBOX_W = 1000;
-  const VIEWBOX_H = 680;
-  // tree mode can render a tall multi-row org chart — it needs a lower
-  // zoom-out floor than ring/grid so the whole tree can fit (Vincent iter
-  // 3: "缩放最多 50%" couldn't shrink the tree enough).
-  const ZOOM_MIN = layout === 'tree' ? 0.3 : 0.5;
+  const VIEWBOX_W = TOPO_VIEWBOX_W;
+  const VIEWBOX_H = TOPO_VIEWBOX_H;
+  const fitTarget = useMemo(
+    () => fleet ? { zoom: 1, x: 0, y: 0 } : computeTopoFitView({ contentBox, nodeGeometries, groupBoxes }),
+    [fleet, contentBox, nodeGeometries, groupBoxes],
+  );
+  const ZOOM_MIN = useMemo(
+    () => computeTopoZoomMin(layout, fitTarget.zoom),
+    [layout, fitTarget.zoom],
+  );
+  const zoomMinRef = useRef(ZOOM_MIN);
+  useEffect(() => {
+    zoomMinRef.current = ZOOM_MIN;
+  }, [ZOOM_MIN]);
   const ZOOM_MAX = 4;
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -1799,7 +1187,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
         const v = JSON.parse(raw);
         if (typeof v?.zoom === 'number') {
           setView({
-            zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom)),
+            zoom: Math.min(ZOOM_MAX, Math.max(zoomMinRef.current, v.zoom)),
             x: typeof v.x === 'number' ? v.x : 0,
             y: typeof v.y === 'number' ? v.y : 0,
           });
@@ -1828,53 +1216,33 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
     () => typeof window !== 'undefined' && !!localStorage.getItem('anet-topo-view'),
   );
   const autoFitDoneRef = useRef(false);
+  const inFleet = !!fleet;
+  const prevLayoutRef = useRef({ layout, inFleet: false });
   useEffect(() => {
+    if (prevLayoutRef.current.layout !== layout || prevLayoutRef.current.inFleet !== inFleet) {
+      prevLayoutRef.current = { layout, inFleet };
+      setFleetSearch('');
+      if (sessions.length > 0) {
+        setView(fitTarget);
+        autoFitDoneRef.current = true;
+      }
+      return;
+    }
     if (autoFitDoneRef.current) return;
     if (hadPersistedViewOnMount) {
       autoFitDoneRef.current = true;
       return;
     }
     if (sessions.length === 0) return;
-    // iter5 (Vincent UX): tree auto-fit scales the org chart to fit BOTH
-    // viewBox dimensions and CENTRES it. Pre-iter5 the shared grid path
-    // only fit height and left-anchored the chart, so the tree hugged the
-    // top-left corner with dead canvas down the right side.
-    if (layout === 'tree') {
-      if (!treeContentBox) return;
-      const b = treeContentBox;
-      if (b.w <= 0 || b.h <= 0) { autoFitDoneRef.current = true; return; }
-      const pad = 24;
-      const z = Math.max(ZOOM_MIN, Math.min(
-        1, (VIEWBOX_W - 2 * pad) / b.w, (VIEWBOX_H - 2 * pad) / b.h));
-      setView({
-        zoom: z,
-        x: VIEWBOX_W / 2 - (b.x + b.w / 2) * z,
-        y: VIEWBOX_H / 2 - (b.y + b.h / 2) * z,
-      });
-      autoFitDoneRef.current = true;
-      return;
-    }
-    if (layout !== 'grid' || !gridContentBottom) return;
-    if (gridContentBottom <= VIEWBOX_H) {
-      autoFitDoneRef.current = true; // no overflow → no fit needed
-      return;
-    }
-    const fitZoom = Math.max(ZOOM_MIN, Math.min(1, VIEWBOX_H / gridContentBottom));
-    setView({ zoom: fitZoom, x: 0, y: 0 });
+    setView(fitTarget);
     autoFitDoneRef.current = true;
-  }, [layout, sessions.length, gridContentBottom, treeContentBox, hadPersistedViewOnMount]);
+  }, [layout, inFleet, sessions.length, fitTarget, hadPersistedViewOnMount]);
 
   // persist view
   useEffect(() => {
-    if (fleet) return;
+    if (inFleet) return;
     try { localStorage.setItem('anet-topo-view', JSON.stringify(view)); } catch {}
-  }, [view, fleet]);
-
-  const inFleet = !!fleet;
-  useEffect(() => {
-    if (inFleet) setView({ zoom: 1, x: 0, y: 0 });
-    setFleetSearch('');
-  }, [inFleet, layout]);
+  }, [view, inFleet]);
 
   // track fullscreen state (button label + Esc-exit sync)
   useEffect(() => {
@@ -1911,7 +1279,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
         // magnitude with a small coefficient, then clamp the per-event
         // change so no single tick moves more than ~8%.
         const factor = Math.min(1.08, Math.max(0.926, Math.exp(-e.deltaY * 0.0006)));
-        const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, prev.zoom * factor));
+        const nz = Math.min(ZOOM_MAX, Math.max(zoomMinRef.current, prev.zoom * factor));
         const ratio = nz / prev.zoom;
         // keep the point under the cursor stationary
         return { zoom: nz, x: mx - (mx - prev.x) * ratio, y: my - (my - prev.y) * ratio };
@@ -2016,25 +1384,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
   const fitView = useCallback(() => {
     setSmoothView(true);
     setTimeout(() => setSmoothView(false), 350);
-    // iter5: tree fits-and-centres via its content bbox (sister to the
-    // auto-fit effect); grid/ring keep the height-only fit-to-content.
-    if (layout === 'tree' && treeContentBox && treeContentBox.w > 0 && treeContentBox.h > 0) {
-      const b = treeContentBox;
-      const pad = 24;
-      const z = Math.max(ZOOM_MIN, Math.min(
-        1, (VIEWBOX_W - 2 * pad) / b.w, (VIEWBOX_H - 2 * pad) / b.h));
-      setView({
-        zoom: z,
-        x: VIEWBOX_W / 2 - (b.x + b.w / 2) * z,
-        y: VIEWBOX_H / 2 - (b.y + b.h / 2) * z,
-      });
-      return;
-    }
-    const zoom = !gridContentBottom || gridContentBottom <= VIEWBOX_H
-      ? 1
-      : Math.max(ZOOM_MIN, Math.min(1, VIEWBOX_H / gridContentBottom));
-    setView({ zoom, x: 0, y: 0 });
-  }, [gridContentBottom, layout, treeContentBox]);
+    setView(fitTarget);
+  }, [fitTarget]);
 
   // R74: listen for layout + view palette commands. Sister to R69's
   // pin listener — palette dispatches a CustomEvent, the reducer here
@@ -3054,6 +2405,16 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               树形
             </button>
           </div>
+          {drawnNodeCount > FLEET_THRESHOLD && layout !== 'tree' && (
+            <button
+              type="button" data-topo-density-switch
+              onClick={() => setShowDetails(prev => !prev)}
+              title={fleet ? '切换到带头像和名称的详细布局' : '按组查看所有节点并搜索'}
+              className="rounded-lg border border-current/20 px-2 py-1 text-xs transition-colors hover:bg-current/10"
+            >
+              {fleet ? '展开详情' : '分组总览'}
+            </button>
+          )}
           {/* R79: working + online count chips become hover affordances —
               extends R77's chip-hover pattern to status counts. Hover the
               working chip → setHoveredStatus('working') so the R55 dim
@@ -6308,29 +5669,11 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               events:none so they never intercept hub or node clicks. The
               0.7 stroke + dashed pattern reads as guide, not feature. */}
           {(() => {
-            const tierRadii = onlineNodes.length > onlineTripleThreshold
-              ? [onlineTripleInnerR, onlineTripleMidR, onlineTripleOuterR]
-              : onlineNodes.length > onlineTierThreshold
-                ? [onlineInnerRadius, onlineOuterRadius]
-                : onlineNodes.length > 0
-                  ? [onlineRadius]
-                  : [];
-            // Round 92 / Loop: tier-ring occupancy. R54 drew the guide
-            // rings at fixed opacity regardless of how many nodes lived
-            // on each tier. With pinned filters dimming most nodes to
-            // 0.28, the ring at a deserted tier looked identical to a
-            // crowded one — wasting a free piece of canvas. Count
-            // online nodes whose hub-distance falls within ±15 px of
-            // each ring (15 px = half the inter-tier gap, so each
-            // node is assigned to exactly one ring). Empty tier → skip
-            // entirely. Crowded tier → stronger opacity, says "look
-            // here". Buckets so the ladder feels intentional, not
-            // jittery as one node migrates between tiers.
             const occupancyOf = (r: number) => onlineNodes.reduce((acc, s) => {
               const p = nodePositions[s.alias];
               if (!p) return acc;
               const d = Math.hypot(p.x - cx, p.y - cy);
-              return Math.abs(d - r) < 15 ? acc + 1 : acc;
+              return Math.abs(d - r) < 18 ? acc + 1 : acc;
             }, 0);
             // Round 93 / Loop: when any pin is active, tint the tier
             // rings to the legend accent so the spatial guide visually
@@ -10606,7 +9949,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               const p = nodePositions[session.alias];
               if (p) {
                 const d = Math.hypot(p.x - cx, p.y - cy);
-                tierIdx = d < 195 ? 0 : d < 270 ? 1 : d < 310 ? 2 : 3;
+                const matchIdx = tierRadii.findIndex(r => Math.abs(d - r) < 18);
+                tierIdx = matchIdx >= 0 ? matchIdx : tierRadii.length;
               }
             }
 
@@ -15286,9 +14630,10 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
           const isDefaultView = Math.abs(view.zoom - 1) < 0.01 && Math.abs(view.x) < 1 && Math.abs(view.y) < 1;
           if (isDefaultView || (onlineNodes.length + offlineNodes.length) === 0) return null;
           const MW = 120, MH = 82;
-          const sx = MW / VIEWBOX_W, sy = MH / VIEWBOX_H;
-          const rectX = (-view.x / view.zoom) * sx;
-          const rectY = (-view.y / view.zoom) * sy;
+          const wb = computeTopoMinimapWorldBox(contentBox);
+          const sx = MW / wb.w, sy = MH / wb.h;
+          const rectX = ((-view.x / view.zoom) - wb.x) * sx;
+          const rectY = ((-view.y / view.zoom) - wb.y) * sy;
           const rectW = (VIEWBOX_W / view.zoom) * sx;
           const rectH = (VIEWBOX_H / view.zoom) * sy;
           return (
@@ -15357,10 +14702,12 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 const r = e.currentTarget.getBoundingClientRect();
                 const fx = (e.clientX - r.left) / r.width;
                 const fy = (e.clientY - r.top) / r.height;
+                const worldX = wb.x + fx * wb.w;
+                const worldY = wb.y + fy * wb.h;
                 setView(prev => ({
                   ...prev,
-                  x: VIEWBOX_W / 2 - fx * VIEWBOX_W * prev.zoom,
-                  y: VIEWBOX_H / 2 - fy * VIEWBOX_H * prev.zoom,
+                  x: VIEWBOX_W / 2 - worldX * prev.zoom,
+                  y: VIEWBOX_H / 2 - worldY * prev.zoom,
                 }));
               }}
               onKeyDown={(e) => {
@@ -15421,7 +14768,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                        exposes the resolved value for tests. */
                     <circle
                       key={s.alias}
-                      cx={p.x * sx} cy={p.y * sy}
+                      cx={(p.x - wb.x) * sx} cy={(p.y - wb.y) * sy}
                       /* Round 384 / Loop: minimap online dot radius 1.7
                          → 1.9. Sibling visual-weight bump (10th anchor)
                          to R383 recent-row pip 1.8 → 2.0. R198 designed
