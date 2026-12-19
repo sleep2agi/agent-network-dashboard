@@ -47,7 +47,7 @@ export function BreakdownPanels({
               {t('按模型分布', 'By Model')}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--fg-dim)]">
-              {t('按总消耗（Input + Output）降序占比', 'Ranked by Input + Output tokens')}
+              {t('按总消耗（含缓存读取）降序占比', 'Ranked by total tokens (incl. cache reads)')}
             </p>
           </div>
           {hasModelBreakdown && models.length > 0 && (

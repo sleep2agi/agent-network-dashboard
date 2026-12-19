@@ -77,9 +77,10 @@ describe('buildDashboardTokenUsageUrl', () => {
   });
 });
 
-describe('normalizeTokenUsageResponse (strict accounting + legacy Hub fallback)', () => {
-  test('never folds cache_read_tokens into total_tokens', () => {
+describe('normalizeTokenUsageResponse (cache-inclusive accounting + legacy Hub fallback)', () => {
+  test('folds cache_read_tokens into total_tokens uniformly and re-ranks cache-heavy nodes first (#6429)', () => {
     assert.equal(strictTotalTokens(1200, 300), 1500);
+    assert.equal(strictTotalTokens(1200, 300, 4500), 6000);
     const out = normalizeTokenUsageResponse({
       ok: true,
       network_id: 'net_main',
@@ -88,17 +89,30 @@ describe('normalizeTokenUsageResponse (strict accounting + legacy Hub fallback)'
         input_tokens: 1000,
         output_tokens: 250,
         cache_read_tokens: 900_000,
-        // Even if an upstream mistakenly summed cache into total_tokens, client enforces input + output.
-        total_tokens: 901_250,
+        // Even if an upstream Hub sends total_tokens = input + output only, client computes input + output + cache_read.
+        total_tokens: 1_250,
         cost_usd: 0.42,
       },
       nodes: [
+        {
+          node_id: 'n_io',
+          alias: 'io-heavy',
+          input_tokens: 5_000,
+          output_tokens: 1_000,
+          total_tokens: 6_000,
+          cache_read_tokens: 0,
+          turns: 8,
+          cost_usd: 0.12,
+          models: 1,
+          first_hour: '2026-12-09T01',
+          last_hour: '2026-12-09T13',
+        },
         {
           node_id: 'n_1',
           alias: 'alpha',
           input_tokens: 1000,
           output_tokens: 250,
-          total_tokens: 901_250,
+          total_tokens: 1_250,
           cache_read_tokens: 900_000,
           turns: 12,
           cost_usd: 0.42,
@@ -108,11 +122,13 @@ describe('normalizeTokenUsageResponse (strict accounting + legacy Hub fallback)'
         },
       ],
     });
-    assert.equal(out.totals.total_tokens, 1250);
+    assert.equal(out.totals.total_tokens, 901_250);
     assert.equal(out.totals.cache_read_tokens, 900_000);
-    assert.equal(out.nodes[0].total_tokens, 1250);
+    assert.deepEqual(out.nodes.map((n) => n.alias), ['alpha', 'io-heavy']);
+    assert.equal(out.nodes[0].total_tokens, 901_250);
     assert.equal(out.nodes[0].cache_read_tokens, 900_000);
-    assert.equal(out.totalTurns, 12);
+    assert.equal(out.nodes[1].total_tokens, 6_000);
+    assert.equal(out.totalTurns, 20);
   });
 
   test('gracefully degrades on legacy Hub response missing series and breakdown fields', () => {
@@ -159,13 +175,13 @@ describe('normalizeTokenUsageResponse (strict accounting + legacy Hub fallback)'
     assert.equal(out.byModel, null);
     assert.equal(out.byDepartment, null);
 
-    // Nodes sorted by total_tokens DESC; totals aggregated from nodes when totals omitted
+    // Nodes sorted by total_tokens DESC (input + output + cache_read_tokens); totals aggregated from nodes when totals omitted
     assert.deepEqual(out.nodes.map((n) => n.alias), ['alpha', 'beta']);
     assert.deepEqual(out.totals, {
       input_tokens: 1000,
       output_tokens: 500,
       cache_read_tokens: 1500,
-      total_tokens: 1500,
+      total_tokens: 3000,
       cost_usd: 0.06,
     });
     assert.equal(out.coverage?.capable_nodes, 10);
@@ -198,11 +214,17 @@ describe('normalizeTokenUsageResponse (strict accounting + legacy Hub fallback)'
     assert.equal(out.hasModelBreakdown, true);
     assert.equal(out.hasDepartmentBreakdown, true);
     assert.equal(out.hourly24h?.length, 2);
+    assert.equal(out.hourly24h?.[0].total_tokens, 2600);
+    assert.equal(out.hourly24h?.[1].total_tokens, 5500);
     assert.equal(out.daily30d?.length, 2);
-    // byDepartment sorted DESC
+    assert.equal(out.daily30d?.[1].total_tokens, 8100);
+    assert.equal(out.byModel?.[0].total_tokens, 8100);
+    // byDepartment sorted DESC by input + output + cache_read_tokens
     assert.equal(out.byDepartment?.[0].department_name, '研发部');
+    assert.equal(out.byDepartment?.[0].total_tokens, 6800);
     assert.equal(out.byDepartment?.[1].department_id, null);
     assert.equal(out.byDepartment?.[1].department_name, null);
+    assert.equal(out.byDepartment?.[1].total_tokens, 1300);
   });
 });
 
@@ -219,6 +241,8 @@ describe('formatting and UTC hour conversion', () => {
     assert.equal(formatUsd(12.345), '$12.35');
     assert.equal(formatSharePct(25, 100), '25%');
     assert.equal(formatSharePct(1, 2000), '<0.1%');
+    assert.equal(formatSharePct(9999, 10000), '99.9%');
+    assert.equal(formatSharePct(100, 100), '100%');
     assert.equal(formatSharePct(0, 100), '0%');
   });
 
@@ -326,9 +350,21 @@ describe('token-usage proxy and page contracts', () => {
     assert.ok(viewSrc.includes('role="alert"'));
     assert.ok(viewSrc.includes('NetworkRequiredNotice'));
     assert.ok(viewSrc.includes('TOKEN_USAGE_WINDOWS'));
+    assert.ok(viewSrc.includes('kpi-cache-share'));
+    assert.ok(!viewSrc.includes('不计入总数'));
+    assert.ok(!viewSrc.includes('Excl. Total'));
+    assert.ok(!viewSrc.includes('Input + Output only'));
 
     const hourlySrc = readRepoFile('app/token-usage/components/HourlyAreaChart.tsx');
     assert.ok(hourlySrc.includes('待 Hub 升级后启用趋势图'));
+    assert.ok(hourlySrc.includes('含缓存读取'));
+
+    const breakdownSrc = readRepoFile('app/token-usage/components/BreakdownPanels.tsx');
+    assert.ok(breakdownSrc.includes('含缓存读取'));
+
+    const tableSrc = readRepoFile('app/token-usage/components/TopNodesTable.tsx');
+    assert.ok(!tableSrc.includes('单列'));
+    assert.ok(!tableSrc.includes('In+Out'));
 
     const heatSrc = readRepoFile('app/token-usage/components/DailyHeatmapWall.tsx');
     assert.ok(heatSrc.includes('待 Hub 升级后启用趋势图'));
