@@ -499,6 +499,9 @@ function IconQuestion() {
 // code blocks + bold; tables / headings showed as raw `|---|` text.
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { ChatTable } from './ChatTable';
+import { tableSize, tableSource } from '../lib/chat-table';
+import tableStyles from './ChatTable.module.css';
 import { useSSE } from '../lib/useSSE';
 import { useNetworkId } from '../lib/network-context';
 import { useHealth, useSessions } from '../lib/hooks';
@@ -520,7 +523,7 @@ import { isOwnSender, senderLabelFor } from '../lib/chat-sender';
    Hoisting the map to a factory + memoizing per onImageClick keeps types
    stable; memo() on MarkdownContent then skips re-render entirely while
    text is unchanged. */
-function buildMdComponents(onImageClick?: (url: string) => void) {
+function buildMdComponents(text: string, onImageClick?: (url: string) => void) {
   return {
           h1: ({ children }) => <h1 className="text-base font-semibold text-[var(--fg)] mt-2 mb-1">{children}</h1>,
           h2: ({ children }) => <h2 className="text-sm font-semibold text-[var(--fg)] mt-2 mb-1">{children}</h2>,
@@ -540,34 +543,28 @@ function buildMdComponents(onImageClick?: (url: string) => void) {
             if (!onImageClick) return <img src={url} alt={alt || ''} loading="lazy" className="my-1 max-h-48 rounded-lg" />;
             return <ChatImage src={url} alt={alt} thumbClass="my-1 h-40 w-full max-w-[240px] rounded-lg" onOpen={onImageClick} />;
           },
-          code: ({ className, children }) => {
-            const inline = !className?.startsWith('language-');
-            if (inline) {
-              return <code className="bg-[var(--code-bg)] rounded px-1.5 py-0.5 text-[var(--accent-text)] text-[11px] border border-[var(--border)]">{children}</code>;
-            }
-            const lang = className?.replace(/^language-/, '') || '';
+          pre: ({ children, node }) => {
+            const code = node?.children[0];
+            const lang = code?.type === 'element' && Array.isArray(code.properties.className)
+              ? code.properties.className.find(name => String(name).startsWith('language-')) : undefined;
             return (
-              <div className="my-2 rounded-lg overflow-hidden border border-[var(--border)]">
-                {lang && <div className="bg-[var(--code-bg)] px-3 py-1 text-[11px] text-[var(--fg-muted)] border-b border-[var(--border)]">{lang}</div>}
-                <pre className="bg-[var(--code-bg)] px-3 py-2 text-[11px] text-green-300 overflow-x-auto"><code>{children}</code></pre>
+              <div className="my-2 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--code-bg)]">
+                {lang && <div className="px-3 py-1 text-[11px] text-[var(--fg-muted)] border-b border-[var(--border)]">{String(lang).slice(9)}</div>}
+                <pre className="px-3 py-2 overflow-x-auto [&>code]:border-0 [&>code]:p-0 [&>code]:text-[var(--fg)]">{children}</pre>
               </div>
             );
           },
-          table: ({ children }) => (
-            <div className="my-2 overflow-x-auto">
-              <table className="w-full text-[12px] border-collapse">{children}</table>
-            </div>
+          code: ({ children }) => <code className="bg-[var(--code-bg)] rounded px-1.5 py-0.5 text-[var(--accent-text)] text-[11px] border border-[var(--border)]">{children}</code>,
+          table: ({ children, node }) => (
+            <ChatTable size={tableSize(node)} markdown={tableSource(text, node?.position?.start.offset, node?.position?.end.offset)}>
+              {children}
+            </ChatTable>
           ),
-          thead: ({ children }) => <thead className="bg-[var(--code-bg)]">{children}</thead>,
-          tbody: ({ children }) => <tbody>{children}</tbody>,
-          tr: ({ children }) => <tr className="border-b border-[var(--border)]">{children}</tr>,
-          th: ({ children }) => <th className="text-left text-[var(--accent-text)] font-semibold px-2 py-1 border border-[var(--border)]">{children}</th>,
-          td: ({ children }) => <td className="px-2 py-1 border border-[var(--border)] align-top">{children}</td>,
   } satisfies React.ComponentProps<typeof ReactMarkdown>['components'];
 }
 
 const MarkdownContent = memo(function MarkdownContent({ text, onImageClick }: { text: string; onImageClick?: (url: string) => void }) {
-  const components = useMemo(() => buildMdComponents(onImageClick), [onImageClick]);
+  const components = useMemo(() => buildMdComponents(text, onImageClick), [text, onImageClick]);
   if (!text) return <span className="text-[var(--fg-dim)] italic">无内容</span>;
   return (
     <div className="break-words leading-relaxed">
@@ -616,7 +613,8 @@ function CollapsibleText({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const check = () => setOverflowing(el.scrollHeight > COLLAPSE_MAX_PX + 40);
+    // Tables fold by whole rows so the horizontal controls stay reachable.
+    const check = () => setOverflowing(!el.querySelector('table') && el.scrollHeight > COLLAPSE_MAX_PX + 40);
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
@@ -626,7 +624,6 @@ function CollapsibleText({ children }: { children: React.ReactNode }) {
   return (
     <div>
       <div
-        ref={ref}
         style={collapsed ? {
           maxHeight: COLLAPSE_MAX_PX,
           overflow: 'hidden',
@@ -634,7 +631,7 @@ function CollapsibleText({ children }: { children: React.ReactNode }) {
           WebkitMaskImage: 'linear-gradient(to bottom, black 72%, transparent 100%)',
         } : undefined}
       >
-        {children}
+        <div ref={ref}>{children}</div>
       </div>
       {overflowing && (
         <button
@@ -1794,7 +1791,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                 <Fragment key={`${m.task_id}:reply`}>
                 {sepEl}
                 <div className="flex justify-start" data-ev={`${m.task_id}:reply`}>
-                  <div title={event.at} className={`group/bubble max-w-[92%] sm:max-w-[min(85%,56ch)] bg-green-500/8 rounded-2xl rounded-bl-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                  <div title={event.at} className={`group/bubble ${tableStyles.bubble} bg-green-500/8 rounded-2xl rounded-bl-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {m.to_name && <AliasAvatar alias={m.to_name} size={14} />}
@@ -1879,7 +1876,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                     !
                   </button>
                 )}
-                <div title={m.created_at} className={`group/bubble max-w-[92%] sm:max-w-[min(85%,56ch)] bg-[var(--accent)]/8 rounded-2xl rounded-br-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                <div title={m.created_at} className={`group/bubble ${tableStyles.bubble} bg-[var(--accent)]/8 rounded-2xl rounded-br-md px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
                   <div className="flex items-center gap-2 mb-1">
                     <span className={`text-[11px] font-medium ${fromUser ? 'text-[var(--accent-text)]' : 'text-purple-300'}`}>{senderLabel}</span>
                     {!fromUser && <span className="text-[11px] text-[var(--fg-dim)]">forwarded to {m.to_name}</span>}

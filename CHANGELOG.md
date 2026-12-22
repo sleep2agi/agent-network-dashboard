@@ -6,6 +6,10 @@ Format: chronological release notes; each entry lists what *changed for a user* 
 
 ---
 
+## Unreleased
+
+- 聊天里的宽表格和代码块可以利用更宽的屏幕空间。长表默认展示前 5 行，窄屏可左右翻列，支持全屏查看和复制完整 Markdown 或 CSV（#499）。
+
 ## 0.6.4-preview.664 — 2026-11-30
 
 - 聊天消息页修复 15 秒轮询期间阅读历史消息自动跳回底部的问题，滚动容器收口在消息区内（`#448` / `#468`）。
