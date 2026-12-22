@@ -59,6 +59,7 @@ A minimalist, dual-theme global LLM token audit dashboard designed for full-flee
 ![Conversation view showing tasks and replies between an operator and an AI agent](docs/images/dashboard-chat.png)
 
 - Three-column real-time chat workspace with live task execution streams, attachment rendering, unread tracking, and keyboard navigation (`⌘K` Command Palette).
+- In chat, use the arrows or swipe to see more columns in a wide table. Expand the five-row preview or open the table full screen. Markdown and CSV copy the entire table, including hidden rows.
 - Inspect and manage node lifecycle, config, rules, skills, files, secrets, and logs from one surface.
 
 ### 5. Unified Operations Console

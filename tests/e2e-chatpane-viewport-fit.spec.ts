@@ -74,13 +74,17 @@ async function login(context: BrowserContext) {
   }
 }
 
-async function mockHub(page: Page) {
+async function mockHub(page: Page, tasks?: ReturnType<typeof makeTasks>) {
+  await page.route('**/api/hub/networks**', r => r.fulfill({ json: {
+    networks: [{ network_id: 'net_fit', network_name: 'Test' }],
+  } }));
   await page.route('**/api/hub/status**', r => r.fulfill({ json: HUB_STATUS }));
   await page.route('**/api/hub/nodes**', r => r.fulfill({ json: HUB_NODES }));
   await page.route('**/api/hub/health', r => r.fulfill({ json: HUB_HEALTH }));
   await page.route('**/api/hub/stats**', r => r.fulfill({ json: HUB_STATS }));
   await page.route('**/api/hub/messages**', r => r.fulfill({ json: { messages: [] } }));
   await page.route('**/api/hub/tasks**', r => {
+    if (tasks) return r.fulfill({ json: { ok: true, tasks } });
     const url = new URL(r.request().url());
     // `before=` is the scroll-to-top older page request; serve a full page so
     // the viewport-anchor path (not the exhausted path) is the one exercised.
@@ -95,6 +99,60 @@ async function mockHub(page: Page) {
 
 const pane = (page: Page) => page.locator('[data-testid="chat-pane"]');
 const scroller = (page: Page) => page.locator('[data-testid="chat-messages-scroll"]');
+
+for (const width of [390, 1440]) {
+  test(`#499 wide tables stay usable in both bubbles at ${width}px`, async ({ page, context }) => {
+    const table = [
+      '| 生产工单编号 | 加工车间 | 产线负责人 | 本班计划完成量 | 本班实际完成量 | 一次检验合格率 | 预计交付时间 |',
+      '|:---|:---|:---|---:|---:|---:|:---|',
+      ...Array.from({ length: 19 }, (_, i) =>
+        `| MO-${i + 1} | 精工一车间 | 第一小组 | 13,600 | 13,200 | 98.9% | 12 月 22 日 15:00 |`),
+    ].join('\n');
+    await page.setViewportSize({ width, height: 844 });
+    await login(context);
+    await mockHub(page, [{ ...makeTasks(1)[0], content: table, result: `结果\n\n${table}\n\n备注` }]);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (s: string) => { document.documentElement.dataset.copied = s; } },
+      });
+    });
+    await page.goto(`${BASE}/nodes`);
+    if (width < 640) await page.getByText('fit-1', { exact: true }).first().click();
+    const reply = pane(page).locator('[data-ev="fit-0:reply"]');
+    for (const kind of ['reply', 'task']) {
+      const bubble = pane(page).locator(`[data-ev="fit-0:${kind}"]`);
+      await expect(bubble.locator('tbody tr:visible')).toHaveCount(5);
+      await expect(bubble.locator('[style*="mask-image"] table')).toHaveCount(0);
+    }
+    const region = reply.getByRole('region');
+    const overflow = () => region.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
+    if (width === 390) {
+      expect(await overflow()).toBeGreaterThan(0);
+      const right = reply.getByRole('button', { name: /向右滚动表格|Scroll table right/ });
+      await expect(right).toBeEnabled();
+      await expect(async () => {
+        if (await right.isEnabled()) await right.click();
+        expect(await overflow()).toBeLessThanOrEqual(1);
+      }).toPass({ timeout: 4000 });
+      await expect(right).toBeDisabled();
+    } else {
+      expect(await overflow()).toBeLessThanOrEqual(1);
+    }
+    await reply.getByRole('button', { name: /Markdown/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-copied', table);
+    await reply.getByRole('button', { name: /CSV/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-copied', /MO-19,.*"13,600"/);
+    const open = reply.getByRole('button', { name: /全屏查看表格|View table full screen/ });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: /表格预览|Table preview/ });
+    await expect(dialog.locator('tbody tr:visible')).toHaveCount(19);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+    await reply.getByRole('button', { name: /展开全部|Show all/ }).click();
+    await expect(reply.locator('tbody tr:visible')).toHaveCount(19);
+  });
+}
 
 const geometry = (page: Page) => page.evaluate(() => {
   const doc = document.documentElement;
