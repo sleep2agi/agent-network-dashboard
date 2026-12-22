@@ -2,6 +2,10 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 const BASE = process.env.TEST_URL || 'http://localhost:3100';
 
+// The fixture owns the Hub routes. A newly activated service worker can
+// otherwise take over the first mobile chat request before page.route in WebKit.
+test.use({ serviceWorkers: 'block' });
+
 // Regression: chat-pane bottom clipped + "auto-jump to bottom".
 //
 // Symptom (Vincent, 07-31): on /nodes, select a node, scroll the left rail to
