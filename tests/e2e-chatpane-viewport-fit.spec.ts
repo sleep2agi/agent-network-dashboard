@@ -51,7 +51,7 @@ function makeTasks(n: number, offset = 0) {
     // scrollable for the auto-scroll assertions to mean anything.
     content: `filler message ${offset + i} — `.repeat(8),
     result: `filler reply ${offset + i} — `.repeat(8),
-    created_at: new Date(base + (offset + i) * 60_000).toISOString(),
+    created_at: new Date(base + i * 60_000).toISOString(),
   }));
 }
 
@@ -74,7 +74,8 @@ async function login(context: BrowserContext) {
   }
 }
 
-async function mockHub(page: Page, tasks?: ReturnType<typeof makeTasks>) {
+async function mockHub(page: Page, tasks = makeTasks(12)) {
+  const previous = makeTasks(12, 100);
   await page.route('**/api/hub/networks**', r => r.fulfill({ json: {
     networks: [{ network_id: 'net_fit', network_name: 'Test' }],
   } }));
@@ -84,13 +85,10 @@ async function mockHub(page: Page, tasks?: ReturnType<typeof makeTasks>) {
   await page.route('**/api/hub/stats**', r => r.fulfill({ json: HUB_STATS }));
   await page.route('**/api/hub/messages**', r => r.fulfill({ json: { messages: [] } }));
   await page.route('**/api/hub/tasks**', r => {
-    if (tasks) return r.fulfill({ json: { ok: true, tasks } });
     const url = new URL(r.request().url());
     // `before=` is the scroll-to-top older page request; serve a full page so
     // the viewport-anchor path (not the exhausted path) is the one exercised.
-    const body = url.searchParams.get('before')
-      ? { ok: true, tasks: makeTasks(12, 100) }
-      : { ok: true, tasks: makeTasks(12) };
+    const body = { ok: true, tasks: url.searchParams.get('before') ? previous : tasks };
     return r.fulfill({ json: body });
   });
   // SSE is a long-lived stream; abort so the 15 s poll is the live-update path.
@@ -208,17 +206,24 @@ test.describe('#chat-pane viewport fit + no auto-jump', () => {
     const mid = await scroller(page).evaluate(el => { el.scrollTop = el.clientHeight * 2; return el.scrollTop; });
     expect(mid).toBeGreaterThan(0);
 
-    // Longer than the 15 s poll cadence, plus the scroll-to-top trigger.
-    await scroller(page).evaluate(el => { el.scrollTop = 0; });
+    // The old page adds a full page of height *above* the reader. Measure
+    // the original message's screen position instead of absolute scrollTop.
+    const first = scroller(page).locator('[data-ev="fit-0:task"]');
+    const anchor = () => first.evaluate(el => el.getBoundingClientRect().top);
+    const original = await scroller(page).evaluate(el => {
+      el.scrollTop = 0;
+      return el.querySelector('[data-ev="fit-0:task"]')!.getBoundingClientRect().top;
+    });
+    await expect(scroller(page).locator('[data-ev="fit-100:task"]')).toHaveCount(1);
     await page.waitForTimeout(20_000);
 
-    const after = await scroller(page).evaluate(el => el.scrollTop);
+    const after = await anchor();
     const doc = await page.evaluate(() => ({
       top: document.documentElement.scrollTop,
       height: document.documentElement.scrollHeight,
       inner: window.innerHeight,
     }));
-    expect(after).toBeLessThan(doc.inner);            // still reading history, not yanked
+    expect(Math.abs(after - original)).toBeLessThanOrEqual(2);
     expect(doc.top).toBe(0);                          // the page never scrolls
     expect(doc.height).toBeLessThanOrEqual(doc.inner + 1);
   });
