@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HubDefinitiveError, HubDeliveryUnknownError, parseMcpResponse, sendWithIdempotentRecovery, withAbortTimeout } from '../../app/lib/hub-send-recovery.ts';
+import {
+  HubDefinitiveError,
+  HubDeliveryUnknownError,
+  buildHubSendFailure,
+  parseHubErrorPayload,
+  parseMcpResponse,
+  sendWithIdempotentRecovery,
+  withAbortTimeout,
+} from '../../app/lib/hub-send-recovery.ts';
 
 const mcp = (payload: unknown) => new Response(
   `event: message\ndata: ${JSON.stringify({ result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } })}\n\n`,
@@ -59,9 +67,67 @@ test('a definitive 4xx is returned after one attempt and is never retried', asyn
   };
   await assert.rejects(
     sendWithIdempotentRecovery({ hubUrl: 'http://hub.test', headers: {}, body: '{}', fetchImpl: fakeFetch }),
-    error => error instanceof HubDefinitiveError && error.status === 403,
+    error => error instanceof HubDefinitiveError && error.status === 403 && error.message === 'forbidden',
   );
   assert.equal(attempts, 1);
+});
+
+test('a 401 invalid_token or 409 target_never_consumes preserves structured hub error details', async () => {
+  const fetch401: typeof fetch = async () => new Response(
+    JSON.stringify({ ok: false, error: 'invalid_token', message: 'session revoked' }),
+    { status: 401, headers: { 'content-type': 'application/json' } },
+  );
+  await assert.rejects(
+    sendWithIdempotentRecovery({ hubUrl: 'http://hub.test', headers: {}, body: '{}', fetchImpl: fetch401 }),
+    error => {
+      assert.ok(error instanceof HubDefinitiveError);
+      assert.equal(error.status, 401);
+      assert.equal(error.code, 'invalid_token');
+      assert.equal(error.message, 'session revoked');
+      const spec = buildHubSendFailure({
+        status: error.status,
+        code: error.code,
+        detail: error.message,
+        payload: error.payload,
+        requestId: 'dreq_test4010000000000',
+      });
+      assert.equal(spec.status, 401);
+      assert.equal(spec.clearCookie, true);
+      assert.equal(spec.body.relogin, true);
+      return true;
+    },
+  );
+
+  const fetch409: typeof fetch = async () => new Response(
+    JSON.stringify({ ok: false, error: 'target_never_consumes', message: '3 expired tasks since last reply' }),
+    { status: 409, headers: { 'content-type': 'application/json' } },
+  );
+  await assert.rejects(
+    sendWithIdempotentRecovery({ hubUrl: 'http://hub.test', headers: {}, body: '{}', fetchImpl: fetch409 }),
+    error => {
+      assert.ok(error instanceof HubDefinitiveError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, 'target_never_consumes');
+      assert.equal(error.message, '3 expired tasks since last reply');
+      const parsed = parseHubErrorPayload(
+        JSON.stringify({ ok: false, error: 'target_never_consumes', message: '3 expired tasks since last reply' }),
+        409,
+      );
+      assert.equal(parsed.code, 'target_never_consumes');
+      const spec = buildHubSendFailure({
+        status: error.status,
+        code: error.code,
+        detail: error.message,
+        payload: error.payload,
+        requestId: 'dreq_test4090000000000',
+      });
+      assert.equal(spec.status, 409);
+      assert.equal(spec.clearCookie, false);
+      assert.equal(spec.body.error, 'target_never_consumes');
+      assert.equal(spec.body.detail, '3 expired tasks since last reply');
+      return true;
+    },
+  );
 });
 
 test('the network-scope fallback uses the same hard abort primitive', async () => {

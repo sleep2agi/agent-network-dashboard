@@ -1,12 +1,35 @@
-import { requireDashboardAuth, getV3UserToken } from '@/app/lib/dashboard-auth';
+import { NextResponse } from 'next/server';
+import {
+  DASHBOARD_SESSION_CLEAR_COOKIE_OPTIONS,
+  DASHBOARD_SESSION_COOKIE,
+  getV3UserToken,
+  requireDashboardAuth,
+} from '@/app/lib/dashboard-auth';
 import { hubFetch } from '@/app/lib/hub';
-import { HubDefinitiveError, HubDeliveryUnknownError, sendWithIdempotentRecovery, withAbortTimeout } from '@/app/lib/hub-send-recovery';
+import {
+  HubDefinitiveError,
+  HubDeliveryUnknownError,
+  buildHubSendFailure,
+  extractHubErrorDetail,
+  sendWithIdempotentRecovery,
+  withAbortTimeout,
+} from '@/app/lib/hub-send-recovery';
 
 const HUB_URL = process.env.COMMHUB_URL || 'http://127.0.0.1:9200';
 
+function withClearedSessionCookie(response: NextResponse): NextResponse {
+  response.cookies.set(DASHBOARD_SESSION_COOKIE, '', DASHBOARD_SESSION_CLEAR_COOKIE_OPTIONS);
+  return response;
+}
+
 export async function POST(req: Request) {
   const authFailure = await requireDashboardAuth();
-  if (authFailure) return authFailure;
+  if (authFailure) {
+    return withClearedSessionCookie(NextResponse.json(
+      { ok: false, error: 'login required', detail: '登录状态已失效，请重新登录', relogin: true },
+      { status: 401 },
+    ));
+  }
 
   try {
     const { alias, task, priority, attachments, network_id, request_id } = await req.json();
@@ -66,6 +89,17 @@ export async function POST(req: Request) {
 
     try {
       const result = await sendWithIdempotentRecovery({ hubUrl: HUB_URL, headers, body });
+      if (result.ok === false || (result.ok !== true && result.queued !== true && Boolean(result.error))) {
+        const failure = buildHubSendFailure({
+          status: typeof result.status === 'number' ? result.status : 200,
+          code: typeof result.error === 'string' ? result.error : undefined,
+          detail: extractHubErrorDetail(result, ''),
+          payload: result,
+          requestId: clientRequestId,
+        });
+        const response = NextResponse.json(failure.body, { status: failure.status });
+        return failure.clearCookie ? withClearedSessionCookie(response) : response;
+      }
       return Response.json({ ...result, request_id: clientRequestId });
     } catch (retryError: unknown) {
       if (retryError instanceof HubDeliveryUnknownError) {
@@ -78,13 +112,15 @@ export async function POST(req: Request) {
         }, { status: 504 });
       }
       if (retryError instanceof HubDefinitiveError) {
-        return Response.json({
-          ok: false,
-          error: 'hub_rejected',
+        const failure = buildHubSendFailure({
+          status: retryError.status,
+          code: retryError.code,
           detail: retryError.message,
-          request_id: clientRequestId,
-          retryable: false,
-        }, { status: retryError.status });
+          payload: retryError.payload,
+          requestId: clientRequestId,
+        });
+        const response = NextResponse.json(failure.body, { status: failure.status });
+        return failure.clearCookie ? withClearedSessionCookie(response) : response;
       }
       throw retryError;
     }
