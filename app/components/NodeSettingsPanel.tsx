@@ -9,6 +9,7 @@ import { toggleMute, useMuted } from '../lib/chat-mute';
 import { togglePin, usePinned } from '../lib/chat-pin';
 import { useLifecycleCaps } from './NodeLifecycleMenu';
 import { useReturnFocus } from '../lib/useReturnFocus';
+import { NodeLifecycleGrantsCard } from './NodeLifecycleGrantsCard';
 
 /**
  * Per-node settings panel (issue #260 → v0.11 flagship #262, Vincent tg
@@ -387,7 +388,7 @@ export function NodeSettingsPanel({ session: s, onClose, positioning = 'fixed' }
   positioning?: 'fixed' | 'absolute';
 }) {
   // 权限模式展示：与 AvatarSection 共用同一个 SWR 缓存（lite nodes），不额外发请求。
-  const { attrsByAlias, controllableByAlias, nodesLoaded } = useNodeLifecycle();
+  const { attrsByAlias, controllableByAlias, nodeIdByAlias, nodesLoaded } = useNodeLifecycle();
   // `.647`：同一事实的第二处入口。⋮ 菜单已在 `.646` 按节点判断可托管性；
   // 这里（会话设置 → 节点操作）此前只看 hub 全局能力，仍会对 299 个未托管节点给出「重启节点」。
   // undefined（旧接口/未知）保持原行为，不擅自禁用。
@@ -938,6 +939,15 @@ export function NodeSettingsPanel({ session: s, onClose, positioning = 'fixed' }
               )}
             </div>
           </section>
+
+          <NodeLifecycleGrantsCard
+            nodeId={s.node_id || nodeIdByAlias[s.alias] || ''}
+            networkId={s.network_id || ''}
+            nodeChoices={Object.entries(nodeIdByAlias).map(([alias, id]) => ({
+              id,
+              label: attrsByAlias[alias]?.display_name || alias,
+            }))}
+          />
 
           <AvatarSection alias={s.alias} />
 
