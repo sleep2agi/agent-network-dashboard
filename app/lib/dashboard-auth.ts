@@ -6,6 +6,17 @@ import { cookies } from 'next/headers';
 
 export const DASHBOARD_SESSION_COOKIE = 'anet_dashboard_session';
 
+export const DASHBOARD_SESSION_CLEAR_COOKIE_OPTIONS = {
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  path: '/',
+  maxAge: 0,
+};
+
+export function clearDashboardSessionCookieHeader(): string {
+  return `${DASHBOARD_SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+}
+
 interface RawAnetConfig {
   token?: unknown;
 }

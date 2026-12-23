@@ -41,8 +41,13 @@ const CASES: Array<{ path: string; label: string }> = [
   { path: '/messages', label: '/messages page' },
   { path: '/logs',     label: '/logs page' },
   { path: '/settings', label: '/settings index' },
-  { path: '/admin',    label: '/admin page' },
-  { path: '/token-usage', label: '/token-usage page' },
+  { path: '/admin',           label: '/admin page' },
+  { path: '/scheduled-tasks', label: '/scheduled-tasks page' },
+  { path: '/token-usage',     label: '/token-usage page' },
+  { path: '/legion',          label: '/legion 2D page' },
+  { path: '/org',             label: '/org page' },
+  { path: '/studio',          label: '/studio page' },
+  { path: '/providers',       label: '/providers page' },
 
   // Dynamic-child variants — one representative alias per, to prove
   // the `/:path*` glob catches typical values (unicode alias, hex id,
@@ -52,6 +57,12 @@ const CASES: Array<{ path: string; label: string }> = [
   { path: '/nodes/%E6%94%AF%E4%BB%98%E5%8A%A9%E6%89%8B', label: '/nodes/<支付助手> unicode  ← prod-observed alias shape' },
   { path: '/tasks/abc123',       label: '/tasks/<id> hex' },
   { path: '/settings/general',   label: '/settings/<subroute>' },
+  { path: '/legion/3d',          label: '/legion/3d subroute' },
+  { path: '/legion/org',         label: '/legion/org subroute' },
+  { path: '/legion/plaza',       label: '/legion/plaza subroute' },
+  { path: '/org/team',           label: '/org/<subroute>' },
+  { path: '/studio/board',       label: '/studio/<subroute>' },
+  { path: '/providers/openai',   label: '/providers/<subroute>' },
 ];
 
 async function assertRedirectsToLogin(request: APIRequestContext, path: string, label: string) {

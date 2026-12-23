@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Fragment } from 'react';
 import { AliasAvatar } from './AliasAvatar';
 import { AttachmentBlock, extractAttachments } from './AttachmentBlock';
@@ -512,7 +513,7 @@ import { pinyinMatch, usePinyinReady } from '../lib/pinyin-match';
 import { formatWeChatTime } from '../lib/time';
 import { t } from '../lib/ui-lang';
 import { chatOutboxForAlias, chatPrivateScope, putChatOutbox, removeChatOutbox } from '../lib/chat-outbox';
-import { newDashboardRequestId, normalizeChatSendResult, requestIdFromTaskMeta } from '../lib/chat-send-state';
+import { formatChatSendError, newDashboardRequestId, normalizeChatSendResult, requestIdFromTaskMeta } from '../lib/chat-send-state';
 import { isOwnSender, senderLabelFor } from '../lib/chat-sender';
 
 /* Loop R14 (气泡子树稳定性): the renderer map used to be an OBJECT LITERAL
@@ -681,6 +682,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   const [pollingIds, setPollingIds] = useState<Set<string>>(new Set());
   const [recallingIds, setRecallingIds] = useState<Set<string>>(new Set());
   const [recallError, setRecallError] = useState<string | null>(null);
+  const [authExpiredMessage, setAuthExpiredMessage] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [historyErrorReason, setHistoryErrorReason] = useState('');
@@ -864,9 +866,14 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
         historyUnsupportedRef.current = true;
         throw new Error(SCOPED_HISTORY_UNSUPPORTED);
       }
-      if (!res.ok || data.ok === false) throw new Error(res.status === 401
-        ? '会话已过期，请重新登录后读取历史'
-        : res.status === 403 ? '无权读取当前网络的历史，请联系网络管理员' : `读取历史失败（HTTP ${res.status}）`);
+      if (!res.ok || data.ok === false) {
+        if (res.status === 401) {
+          setAuthExpiredMessage('登录状态已失效，请重新登录');
+        }
+        throw new Error(res.status === 401
+          ? '会话已过期，请重新登录后读取历史'
+          : res.status === 403 ? '无权读取当前网络的历史，请联系网络管理员' : `读取历史失败（HTTP ${res.status}）`);
+      }
       setHistoryErrorReason('');
       if (data.tasks) {
         const persistedRequestIds = new Set<string>();
@@ -1319,15 +1326,20 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
       const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
       const normalized = normalizeChatSendResult(data);
       if (normalized.accepted && normalized.messageId) {
+        setAuthExpiredMessage(null);
         setMessages(prev => prev.map(m =>
           m.task_id === localTaskId ? { ...m, task_id: normalized.messageId!, status: normalized.status! } : m,
         ));
         setPollingIds(prev => new Set(prev).add(normalized.messageId!));
         if (requestId) removeChatOutbox(requestId, privateStorageScope);
       } else {
-        const reason = data.error || data.detail || `send failed (status ${res.status})`;
+        const formatted = formatChatSendError(res.status, data);
+        if (formatted.relogin) {
+          try { sessionStorage.removeItem('anet_v3_auth'); } catch {}
+          setAuthExpiredMessage(formatted.message);
+        }
         setMessages(prev => prev.map(m =>
-          m.task_id === localTaskId ? { ...m, status: 'failed', result: `❌ ${reason}` } : m,
+          m.task_id === localTaskId ? { ...m, status: 'failed', result: `❌ ${formatted.message}` } : m,
         ));
       }
     } catch (e: unknown) {
@@ -1973,6 +1985,27 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
 
         {/* Input area */}
         <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4">
+          {authExpiredMessage && (
+            <div
+              role="alert"
+              data-testid="chat-auth-expired-banner"
+              className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-xs text-[var(--danger)]"
+            >
+              <span>{authExpiredMessage}</span>
+              <Link
+                href="/login"
+                data-testid="chat-relogin-btn"
+                onClick={() => {
+                  if (typeof document !== 'undefined' && document.fullscreenElement) {
+                    void document.exitFullscreen().catch(() => {});
+                  }
+                }}
+                className="shrink-0 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-fg)] hover:opacity-90 cursor-pointer"
+              >
+                {t('前往登录', 'Sign in')}
+              </Link>
+            </div>
+          )}
           {recallError && (
             <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]" data-testid="chat-recall-error">
               <span>{recallError}</span>
