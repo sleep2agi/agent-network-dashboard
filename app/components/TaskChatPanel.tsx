@@ -12,6 +12,14 @@ import {
   markDashboardTaskRecalled,
   reeditContentOf,
 } from '../lib/message-recall';
+import {
+  QUEUE_FRONT_COPY,
+  applyQueueFrontConflict,
+  applyQueueFrontSuccess,
+  formatQueueFrontError,
+  resolveQueueFrontUiState,
+  type TaskQueueInfo,
+} from '../lib/task-queue-front';
 import { isOnline as presenceIsOnline } from '../lib/presence';
 import {
   buildTaskHistoryUrl,
@@ -37,6 +45,8 @@ interface ChatTask {
   // Both accepted by `extractAttachments`.
   meta_json?: string | null;
   meta?: { attachments?: unknown } | null;
+  // #5379 Phase 1 — read-only queue projection from Hub `/api/tasks` (omitted on older Hubs).
+  queue?: TaskQueueInfo | null;
 }
 
 type ChatEvent =
@@ -511,7 +521,7 @@ import { markChatRead } from '../lib/chat-unread';
 import { readDraft, writeDraft } from '../lib/chat-drafts';
 import { pinyinMatch, usePinyinReady } from '../lib/pinyin-match';
 import { formatWeChatTime } from '../lib/time';
-import { t } from '../lib/ui-lang';
+import { isZh, t } from '../lib/ui-lang';
 import { chatOutboxForAlias, chatPrivateScope, putChatOutbox, removeChatOutbox } from '../lib/chat-outbox';
 import { formatChatSendError, newDashboardRequestId, normalizeChatSendResult, requestIdFromTaskMeta } from '../lib/chat-send-state';
 import { isOwnSender, senderLabelFor } from '../lib/chat-sender';
@@ -682,6 +692,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   const [pollingIds, setPollingIds] = useState<Set<string>>(new Set());
   const [recallingIds, setRecallingIds] = useState<Set<string>>(new Set());
   const [recallError, setRecallError] = useState<string | null>(null);
+  const [bumpingIds, setBumpingIds] = useState<Set<string>>(new Set());
+  const [queueFrontNotices, setQueueFrontNotices] = useState<Record<string, string>>({});
   const [authExpiredMessage, setAuthExpiredMessage] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState(false);
@@ -936,6 +948,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     prevBubblesRef.current = 0;
     setNewBelow(0);
     setErrorFor(null);
+    setQueueFrontNotices({});
     setHasOlder(true);
     loadInitial();
     // Text sends are persisted before POST. If the tab/app died during an
@@ -1411,6 +1424,56 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     } finally {
       retryLockRef.current.delete(m.task_id);
       setUploadProgress(null);
+    }
+  };
+
+  const bumpTaskToFront = async (m: ChatTask) => {
+    if (resolveQueueFrontUiState(m) !== 'bumpable') return;
+    if (bumpingIds.has(m.task_id)) return;
+    setBumpingIds(prev => new Set(prev).add(m.task_id));
+    setQueueFrontNotices(prev => {
+      if (!(m.task_id in prev)) return prev;
+      const next = { ...prev };
+      delete next[m.task_id];
+      return next;
+    });
+    const clientRequestId = `qfront_${newDashboardRequestId()}`;
+    try {
+      const res = await fetch(`/api/hub/tasks/${encodeURIComponent(m.task_id)}/front`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_request_id: clientRequestId }),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: `hub_${res.status}` }));
+      if (res.ok && data?.ok === true) {
+        setAuthExpiredMessage(null);
+        setMessages(prev => prev.map(x =>
+          x.task_id === m.task_id ? applyQueueFrontSuccess(x) : x,
+        ));
+        return;
+      }
+      const outcome = formatQueueFrontError(res.status, data, isZh());
+      if (outcome.kind === 'relogin') {
+        try { sessionStorage.removeItem('anet_v3_auth'); } catch {}
+        setAuthExpiredMessage(outcome.message);
+        return;
+      }
+      if (outcome.hideButton) {
+        setMessages(prev => prev.map(x =>
+          x.task_id === m.task_id ? applyQueueFrontConflict(x) : x,
+        ));
+      }
+      setQueueFrontNotices(prev => ({ ...prev, [m.task_id]: outcome.message }));
+    } catch {
+      const outcome = formatQueueFrontError(0, null, isZh());
+      setQueueFrontNotices(prev => ({ ...prev, [m.task_id]: outcome.message }));
+    } finally {
+      setBumpingIds(prev => {
+        if (!prev.has(m.task_id)) return prev;
+        const next = new Set(prev);
+        next.delete(m.task_id);
+        return next;
+      });
     }
   };
 
@@ -1938,6 +2001,57 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                       {senderBadge}
                     </div>
                   </div>
+                  {(() => {
+                    const frontState = resolveQueueFrontUiState(m);
+                    const notice = queueFrontNotices[m.task_id];
+                    if (frontState === 'bumpable') {
+                      const busy = bumpingIds.has(m.task_id);
+                      return (
+                        <div className="mt-1.5 space-y-1">
+                          <div
+                            data-testid="chat-queue-bump-row"
+                            className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--fg-muted)]"
+                          >
+                            <span>{t(QUEUE_FRONT_COPY.busyPrefix.zh, QUEUE_FRONT_COPY.busyPrefix.en)}</span>
+                            <button
+                              type="button"
+                              data-testid="chat-queue-bump-btn"
+                              disabled={busy}
+                              onClick={() => void bumpTaskToFront(m)}
+                              className="inline-flex items-center rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                            >
+                              {busy
+                                ? t(QUEUE_FRONT_COPY.bumpingAction.zh, QUEUE_FRONT_COPY.bumpingAction.en)
+                                : t(QUEUE_FRONT_COPY.bumpAction.zh, QUEUE_FRONT_COPY.bumpAction.en)}
+                            </button>
+                          </div>
+                          {notice && (
+                            <div role="status" data-testid="chat-queue-front-notice" className="text-[11px] text-[var(--fg-muted)]">
+                              {notice}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    if (frontState === 'front') {
+                      return (
+                        <div
+                          data-testid="chat-queue-front-status"
+                          className="mt-1.5 text-[11px] font-medium text-[var(--accent-text)]"
+                        >
+                          {t(QUEUE_FRONT_COPY.movedToFront.zh, QUEUE_FRONT_COPY.movedToFront.en)}
+                        </div>
+                      );
+                    }
+                    if (notice) {
+                      return (
+                        <div role="status" data-testid="chat-queue-front-notice" className="mt-1.5 text-[11px] text-[var(--fg-muted)]">
+                          {notice}
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
               </div>
 
