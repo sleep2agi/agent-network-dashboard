@@ -13,6 +13,9 @@ import {
   lifecycleAuditRowView,
   lifecycleGrantsSupportedByServer,
   NODE_AUDIT_PREVIEW_LIMIT,
+  requiresDeleteConfirmation,
+  sameGrantScope,
+  scopeHumanLabel,
   toggleLifecycleCapability,
   updateActiveLifecycleScope,
   type DashboardLang,
@@ -25,6 +28,19 @@ import {
   type NodeChoice,
 } from '@/app/lib/node-lifecycle-grants';
 
+function SwitchTrack({ enabled, danger }: { enabled: boolean; danger?: boolean }) {
+  const on = danger ? 'bg-[var(--danger)]' : 'bg-[var(--accent)]';
+  return (
+    <span aria-hidden="true" className={`inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+      enabled ? on : 'bg-[var(--control-off)] inset-ring-1 inset-ring-[var(--fg-muted)]'
+    }`}>
+      <span className={`size-3.5 rounded-full transition-transform ${
+        enabled ? 'translate-x-[19px] bg-[var(--bg)]' : 'translate-x-[3px] bg-[var(--fg)]'
+      }`} />
+    </span>
+  );
+}
+
 interface NodeLifecycleGrantsCardProps {
   nodeId: string;
   networkId?: string;
@@ -32,7 +48,11 @@ interface NodeLifecycleGrantsCardProps {
   nodeChoices?: readonly NodeChoice[];
 }
 
-export function NodeLifecycleGrantsCard({
+export function NodeLifecycleGrantsCard(props: NodeLifecycleGrantsCardProps) {
+  return <GrantsCard key={JSON.stringify([props.networkId, props.nodeId])} {...props} />;
+}
+
+function GrantsCard({
   nodeId,
   networkId,
   nodeDeptId = null,
@@ -50,7 +70,7 @@ export function NodeLifecycleGrantsCard({
   const [errorMsg, setErrorMsg] = useState('');
   const [reloginNeeded, setReloginNeeded] = useState(false);
   const [okMsg, setOkMsg] = useState('');
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [pending, setPending] = useState<{ before: GrantDraft[]; target: GrantScopeTarget; next: GrantDraft[] } | null>(null);
 
   // Collapsible audit section ("它做过的操作"), collapsed by default
   const [auditOpen, setAuditOpen] = useState(false);
@@ -94,7 +114,7 @@ export function NodeLifecycleGrantsCard({
     setErrorMsg('');
     setOkMsg('');
     setReloginNeeded(false);
-    setConfirmDeleteOpen(false);
+    setPending(null);
     setAuditOpen(false);
     setAuditRecords(null);
     setAuditError('');
@@ -188,10 +208,9 @@ export function NodeLifecycleGrantsCard({
   const createEnabled = hasGrantCapability(grants, 'node_lifecycle');
   const deleteEnabled = hasGrantCapability(grants, 'node_delete');
   const scopeComplete = scope.scope_kind === 'network' || Boolean(scope.scope_id.trim());
-  const activeScopeMatch = grants?.find((g) => g.capability === 'node_lifecycle' || g.capability === 'node_delete');
-  const scopeDirty = (createEnabled || deleteEnabled) && Boolean(activeScopeMatch)
-    && (activeScopeMatch!.scope_kind !== scope.scope_kind
-      || (scope.scope_kind !== 'network' && activeScopeMatch!.scope_id !== scope.scope_id));
+  const scopeDirty = grants?.some(g => (g.capability === 'node_lifecycle' || g.capability === 'node_delete') && !sameGrantScope(g, scope));
+  const deleteScopes = grants?.filter(g => g.capability === 'node_delete') ?? [];
+  const confirmDeleteOpen = pending && pending.before === grants && pending.target === scope;
 
   const persistGrants = async (nextGrants: GrantDraft[]): Promise<boolean> => {
     setBusy(true);
@@ -228,38 +247,42 @@ export function NodeLifecycleGrantsCard({
     }
   };
 
-  const applyToggle = async (cap: LifecycleCapability, nextVal: boolean) => {
+  const requestChange = (next: GrantDraft[]) => {
+    if (busy || !grants) return;
+    setErrorMsg('');
+    setOkMsg('');
+    if (requiresDeleteConfirmation(grants, next)) {
+      setScopeTouched(true);
+      setPending({ before: grants, target: scope, next });
+      return;
+    }
+    setPending(null);
+    void persistGrants(next);
+  };
+
+  const applyToggle = (cap: LifecycleCapability, nextVal: boolean) => {
     if (busy || grants === null) return;
     if (nextVal && !scopeComplete) return;
-    await persistGrants(toggleLifecycleCapability(grants, cap, nextVal, scope));
+    requestChange(toggleLifecycleCapability(grants, cap, nextVal, scope));
   };
 
   const handleCreateToggle = () => {
-    setConfirmDeleteOpen(false);
-    void applyToggle('node_lifecycle', !createEnabled);
+    applyToggle('node_lifecycle', !createEnabled);
   };
 
   const handleDeleteToggle = () => {
-    if (!deleteEnabled) {
-      // #5975 hard gate: turning ON delete requires explicit confirmation step
-      setErrorMsg('');
-      setOkMsg('');
-      setConfirmDeleteOpen(true);
-      return;
-    }
-    // Turning OFF (revocation) takes effect immediately in one click
-    setConfirmDeleteOpen(false);
-    void applyToggle('node_delete', false);
+    applyToggle('node_delete', !deleteEnabled);
   };
 
-  const handleConfirmDelete = async () => {
-    const ok = await persistGrants(toggleLifecycleCapability(grants ?? [], 'node_delete', true, scope));
-    if (ok) setConfirmDeleteOpen(false);
+  const handleConfirmDelete = () => {
+    if (!pending || !confirmDeleteOpen || busy || !scopeComplete) return;
+    setPending(null);
+    void persistGrants(pending.next);
   };
 
   const handleScopeKindChange = (kind: GrantScopeKind) => {
     setScopeTouched(true);
-    setConfirmDeleteOpen(false);
+    setPending(null);
     if (kind === 'network') {
       setScope({ scope_kind: 'network', scope_id: '' });
     } else if (kind === 'department') {
@@ -273,7 +296,7 @@ export function NodeLifecycleGrantsCard({
 
   const handleApplyScope = () => {
     if (busy || !grants || !scopeComplete) return;
-    void persistGrants(updateActiveLifecycleScope(grants, scope));
+    requestChange(updateActiveLifecycleScope(grants, scope));
   };
 
   const shownAuditRows = showAllAudit ? auditRows : auditRows.slice(0, NODE_AUDIT_PREVIEW_LIMIT);
@@ -307,15 +330,9 @@ export function NodeLifecycleGrantsCard({
             data-testid="node-lifecycle-create-switch"
             disabled={busy || (!createEnabled && !scopeComplete)}
             onClick={handleCreateToggle}
-            className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-              createEnabled ? 'bg-[var(--accent)]' : 'bg-[var(--control-off)]'
-            }`}
+            className="inline-flex size-[44px] shrink-0 items-center justify-center disabled:opacity-50"
           >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg)] transition-transform ${
-                createEnabled ? 'translate-x-4' : 'translate-x-1'
-              }`}
-            />
+            <SwitchTrack enabled={createEnabled} />
           </button>
         </div>
 
@@ -346,15 +363,9 @@ export function NodeLifecycleGrantsCard({
               data-testid="node-lifecycle-delete-switch"
               disabled={busy || (!deleteEnabled && !scopeComplete)}
               onClick={handleDeleteToggle}
-              className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-                deleteEnabled ? 'bg-[var(--danger)]' : 'bg-[var(--control-off)]'
-              }`}
+              className="inline-flex size-[44px] shrink-0 items-center justify-center disabled:opacity-50"
             >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg)] transition-transform ${
-                  deleteEnabled ? 'translate-x-4' : 'translate-x-1'
-                }`}
-              />
+              <SwitchTrack enabled={deleteEnabled} danger />
             </button>
           </div>
 
@@ -366,8 +377,12 @@ export function NodeLifecycleGrantsCard({
               className="rounded-lg border border-[var(--danger)] bg-[var(--bg)] p-3 space-y-2"
             >
               <div id="node-delete-confirm-title" className="text-[12px] font-semibold text-[var(--danger)]">
-                {copyText('deleteConfirmTitle', lang)}
+                {copyText(deleteEnabled ? 'changeDeleteTitle' : 'deleteConfirmTitle', lang)}
               </div>
+              <p className="break-words text-xs font-medium text-[var(--fg)]">
+                {deleteScopes.map(g => scopeHumanLabel(g, depts, nodeChoices, lang)).join('、') || copyText('noDeleteAccess', lang)}
+                {' → '}{scopeHumanLabel(scope, depts, nodeChoices, lang)}
+              </p>
               <p className="text-[11px] text-[var(--fg)] leading-relaxed">
                 {copyText('deleteConfirmBody', lang)}
               </p>
@@ -379,7 +394,7 @@ export function NodeLifecycleGrantsCard({
                   type="button"
                   data-testid="node-delete-confirm-cancel"
                   disabled={busy}
-                  onClick={() => setConfirmDeleteOpen(false)}
+                  onClick={() => setPending(null)}
                   className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-1 text-[11px] text-[var(--fg)] hover:bg-[var(--hover-tint)] disabled:opacity-50"
                 >
                   {copyText('deleteConfirmCancel', lang)}
@@ -391,7 +406,7 @@ export function NodeLifecycleGrantsCard({
                   onClick={() => void handleConfirmDelete()}
                   className="rounded-lg border border-[var(--danger)] bg-[var(--danger)] px-2.5 py-1 text-[11px] font-medium text-[var(--bg)] hover:opacity-90 disabled:opacity-50"
                 >
-                  {busy ? copyText('saving', lang) : copyText('deleteConfirmOk', lang)}
+                  {busy ? copyText('saving', lang) : copyText(deleteEnabled ? 'changeDeleteOk' : 'deleteConfirmOk', lang)}
                 </button>
               </div>
             </div>
@@ -450,7 +465,7 @@ export function NodeLifecycleGrantsCard({
               data-testid="node-lifecycle-dept-select"
               value={scope.scope_id}
               disabled={busy}
-              onChange={(e) => { setScopeTouched(true); setScope({ scope_kind: 'department', scope_id: e.target.value }); }}
+              onChange={(e) => { setPending(null); setScopeTouched(true); setScope({ scope_kind: 'department', scope_id: e.target.value }); }}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)] disabled:opacity-50"
             >
               <option value="">{copyText('scopeDeptPlaceholder', lang)}</option>
@@ -466,7 +481,7 @@ export function NodeLifecycleGrantsCard({
                 data-testid="node-lifecycle-node-select"
                 value={scope.scope_id}
                 disabled={busy}
-                onChange={(e) => { setScopeTouched(true); setScope({ scope_kind: 'node', scope_id: e.target.value }); }}
+                onChange={(e) => { setPending(null); setScopeTouched(true); setScope({ scope_kind: 'node', scope_id: e.target.value }); }}
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)] disabled:opacity-50"
               >
                 <option value="">{copyText('scopeNodePlaceholder', lang)}</option>

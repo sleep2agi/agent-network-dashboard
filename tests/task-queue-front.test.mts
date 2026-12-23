@@ -21,7 +21,12 @@ test('legacy Hub compatibility: tasks without queue or queue.bumpable stay hidde
   assert.equal(resolveQueueFrontUiState({ task_id: 't2', status: 'delivered', queue: null }), 'hidden');
   assert.equal(resolveQueueFrontUiState({ task_id: 't3', status: 'delivered', queue: { phase: 'waiting' } }), 'hidden');
   assert.equal(resolveQueueFrontUiState({ task_id: 't4', status: 'delivered', queue: { bumpable: false, position: 'queued' } }), 'hidden');
-  assert.equal(resolveQueueFrontUiState({ task_id: 't5', status: 'delivered', queue: { bumpable: false, position: 'front' } }), 'hidden');
+  const first = { task_id: 't5', status: 'delivered', queue: { bumpable: false, position: 'front' as const } };
+  assert.equal(resolveQueueFrontUiState(first), 'front');
+  assert.equal(resolveQueueFrontUiState({ ...first, status: 'queued' }), 'front');
+  for (const status of ['running', 'acked', 'replied', 'failed', 'expired', 'cancelled']) {
+    assert.equal(resolveQueueFrontUiState({ ...first, status }), 'hidden');
+  }
   // Optimistic, terminal, started, or recalled tasks are never bumpable.
   assert.equal(resolveQueueFrontUiState({ task_id: 'tmp-1', status: 'created', queue: { bumpable: true, position: 'queued' } }), 'hidden');
   assert.equal(resolveQueueFrontUiState({ task_id: 't6', status: 'running', queue: { bumpable: true, position: 'queued' } }), 'hidden');

@@ -21,9 +21,6 @@ export function formatChatSendError(status: number, data: unknown): ChatSendErro
   const record = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   const code = typeof record.error === 'string' ? record.error.trim() : '';
   const codeLower = code.toLowerCase();
-  const detail = (typeof record.message === 'string' && record.message.trim())
-    || (typeof record.detail === 'string' && record.detail.trim())
-    || '';
   const relogin = status === 401 || record.relogin === true || AUTH_ERROR_CODES.has(codeLower);
 
   if (relogin) {
@@ -33,50 +30,18 @@ export function formatChatSendError(status: number, data: unknown): ChatSendErro
     };
   }
 
-  if (codeLower === 'target_never_consumes') {
-    return {
-      relogin: false,
-      message: detail && detail !== code
-        ? `目标节点连续超时未消费，Hub 已拒单（${detail}）`
-        : '目标节点连续超时未消费，Hub 已暂拒派单',
-    };
+  // Hub details can contain diagnostics, IDs and nested HTTP errors.
+  let message = '发送失败，请稍后重试';
+  if (status === 429 || codeLower === 'rate_limited') {
+    message = '发送太频繁，请稍后再试';
+  } else if (status === 403 || ['permission_denied', 'access_denied', 'node_permission_denied'].includes(codeLower)) {
+    message = '无权向该节点发送消息';
+  } else if (codeLower === 'target_never_consumes') {
+    message = '对方多次未响应，请稍后再试';
+  } else if (codeLower === 'node_not_active' || codeLower === 'node_already_stopping') {
+    message = '对方暂时无法接收消息，请稍后再试';
   }
-
-  if (codeLower === 'node_not_active' || codeLower === 'node_already_stopping') {
-    const state = typeof record.lifecycle_state === 'string' && record.lifecycle_state.trim()
-      ? `（${record.lifecycle_state.trim()}）`
-      : '';
-    return {
-      relogin: false,
-      message: detail && detail !== code
-        ? `目标节点未激活${state}，无法接收任务（${detail}）`
-        : `目标节点未激活${state}，暂无法接收任务`,
-    };
-  }
-
-  if (codeLower === 'permission_denied' || codeLower === 'access_denied' || codeLower === 'node_permission_denied') {
-    return {
-      relogin: false,
-      message: detail && detail !== code
-        ? `无权发送该消息（${detail}）`
-        : '无权向该节点发送消息',
-    };
-  }
-
-  if (codeLower === 'hub_rejected') {
-    return {
-      relogin: false,
-      message: detail && detail !== code ? detail : `Hub 拒绝了发送请求（HTTP ${status}）`,
-    };
-  }
-
-  if (detail && code && detail !== code && !detail.includes(code)) {
-    return { relogin: false, message: `${code}: ${detail}` };
-  }
-  return {
-    relogin: false,
-    message: detail || code || `发送失败（HTTP ${status}）`,
-  };
+  return { relogin: false, message };
 }
 
 export function newDashboardRequestId(cryptoImpl: Crypto = globalThis.crypto): string {

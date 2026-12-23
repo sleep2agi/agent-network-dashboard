@@ -43,7 +43,7 @@ export function resolveQueueFrontUiState(task: QueueFrontTaskShape): QueueFrontU
   const queue = task.queue;
   if (!queue || typeof queue !== 'object') return 'hidden';
 
-  if (queue.position === 'front' && queue.bumpable !== false) {
+  if (queue.position === 'front') {
     return 'front';
   }
   if (queue.bumpable === true) {
