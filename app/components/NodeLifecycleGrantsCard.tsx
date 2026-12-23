@@ -97,6 +97,8 @@ export function NodeLifecycleGrantsCard({
     setConfirmDeleteOpen(false);
     setAuditOpen(false);
     setAuditRecords(null);
+    setAuditError('');
+    setAuditErrorStatus(null);
     setShowAllAudit(false);
     setScopeTouched(false);
 
@@ -169,10 +171,10 @@ export function NodeLifecycleGrantsCard({
   }, [nodeId, lang]);
 
   useEffect(() => {
-    if (auditOpen && auditRecords === null && !auditLoading) {
+    if (auditOpen && auditRecords === null && !auditLoading && !auditError) {
       void loadAudits();
     }
-  }, [auditOpen, auditRecords, auditLoading, loadAudits]);
+  }, [auditOpen, auditRecords, auditLoading, auditError, loadAudits]);
 
   const auditRows = useMemo(
     () => (auditRecords ?? []).map((r) => lifecycleAuditRowView(r, depts, nodeChoices, lang)),
