@@ -164,8 +164,7 @@ test('formatChatSendError flags 401 for relogin and formats business rejections 
     detail: 'this target has 3 expired task(s)',
   });
   assert.equal(neverConsumes.relogin, false);
-  assert.match(neverConsumes.message, /未消费/);
-  assert.match(neverConsumes.message, /3 expired task/);
+  assert.equal(neverConsumes.message, '对方多次未响应，请稍后再试');
   assert.ok(!neverConsumes.message.includes('hub_rejected'));
 
   const notActive = formatChatSendError(409, {
@@ -174,8 +173,7 @@ test('formatChatSendError flags 401 for relogin and formats business rejections 
     lifecycle_state: 'stopped',
   });
   assert.equal(notActive.relogin, false);
-  assert.match(notActive.message, /未激活/);
-  assert.match(notActive.message, /stopped/);
+  assert.equal(notActive.message, '对方暂时无法接收消息，请稍后再试');
 
   const denied = formatChatSendError(403, {
     ok: false,
@@ -184,15 +182,20 @@ test('formatChatSendError flags 401 for relogin and formats business rejections 
   });
   assert.equal(denied.relogin, false);
   assert.match(denied.message, /无权/);
-  assert.match(denied.message, /Viewer role cannot send tasks/);
+  assert.doesNotMatch(denied.message, /Viewer/);
 
   const customCode = formatChatSendError(403, { ok: false, error: 'fixture-send-denied' });
   assert.equal(customCode.relogin, false);
-  assert.equal(customCode.message, 'fixture-send-denied');
+  assert.equal(customCode.message, '无权向该节点发送消息');
 
   const legacyHubRejected = formatChatSendError(409, { ok: false, error: 'hub_rejected', detail: 'queue full' });
   assert.equal(legacyHubRejected.relogin, false);
-  assert.equal(legacyHubRejected.message, 'queue full');
+  assert.equal(legacyHubRejected.message, '发送失败，请稍后重试');
+  assert.deepEqual(formatChatSendError(429, {error:'rate_limited', message:'rate_limited: 请稍后再试'}),
+    { relogin: false, message: '发送太频繁，请稍后再试' });
+  for (const body of [null, { error: 'hub_rejected', detail: 'hub HTTP 409' }, { error: 'unknown_code' }]) {
+    assert.deepEqual(formatChatSendError(409, body), { relogin: false, message: '发送失败，请稍后重试' });
+  }
 });
 
 test('/api/hub/send clears session cookie on 401 and TaskChatPanel/LegionChat guide user to /login', () => {

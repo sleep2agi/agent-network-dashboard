@@ -154,6 +154,9 @@ export const NODE_LIFECYCLE_COPY = {
     zh: '确认开启删除权限',
     en: 'Confirm delete access',
   },
+  changeDeleteTitle: { zh: '确认变更删除权限范围？', en: 'Change the scope of delete access?' },
+  changeDeleteOk: { zh: '确认变更授权', en: 'Confirm access change' },
+  noDeleteAccess: { zh: '未授权', en: 'No access' },
   scopeLabel: {
     zh: '授权范围',
     en: 'Grant scope',
@@ -271,8 +274,8 @@ export const NODE_LIFECYCLE_COPY = {
   outcomeBlocked: { zh: '已拦截', en: 'Blocked' },
   outcomeAdopted: { zh: '已移交', en: 'Handed over' },
   reasonFallback: {
-    zh: '操作未获允许，已被拦截',
-    en: 'Action was not permitted and was blocked',
+    zh: '未能完成此操作',
+    en: 'Could not complete this action',
   },
 } as const;
 
@@ -513,6 +516,18 @@ export function capabilityHumanLabel(cap: string, lang: DashboardLang): string {
   }
 }
 
+export function sameGrantScope(a: GrantScopeTarget, b: GrantScopeTarget): boolean {
+  return a.scope_kind === b.scope_kind && (a.scope_kind === 'network' || a.scope_id.trim() === b.scope_id.trim());
+}
+
+export function requiresDeleteConfirmation(before: readonly GrantDraft[], next: readonly GrantDraft[]): boolean {
+  const current = before.filter(g => g.capability === 'node_delete');
+  const proposed = next.filter(g => g.capability === 'node_delete');
+  // Revocation is immediate. Compare every grant, including upgrades from read to edit.
+  return proposed.length > 0 && (current.length !== proposed.length || proposed.some((g, i) =>
+    g.level !== current[i].level || !sameGrantScope(g, current[i])));
+}
+
 export function scopeHumanLabel(
   scope: GrantScopeTarget,
   depts: readonly DeptChoice[],
@@ -521,10 +536,12 @@ export function scopeHumanLabel(
 ): string {
   if (scope.scope_kind === 'network') return copyText('scopeNetwork', lang);
   if (scope.scope_kind === 'department') {
-    const found = depts.find((d) => d.id === scope.scope_id)?.name || scope.scope_id || '—';
+    const found = depts.find((d) => d.id === scope.scope_id)?.name.trim();
+    if (!found || found === scope.scope_id) return lang === 'en' ? 'Original department' : '原部门';
     return lang === 'en' ? `Department ${found}` : `部门 ${found}`;
   }
-  const found = nodes.find((n) => n.id === scope.scope_id)?.label || scope.scope_id || '—';
+  const found = nodes.find((n) => n.id === scope.scope_id)?.label.trim();
+  if (!found || found === scope.scope_id) return lang === 'en' ? 'Original node' : '原节点';
   return lang === 'en' ? `Node ${found}` : `节点 ${found}`;
 }
 
@@ -564,9 +581,6 @@ export function lifecycleOutcomeView(
   return { label: copyText('outcomeExecuted', lang), tone: 'neutral' };
 }
 
-const RAW_SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
-const FORBIDDEN_INTERNAL_JARGON_RE = /\b(node_lifecycle|node_delete|host_supervisor|node_orphan_children_adopted)\b|托管子代理|孤儿过继/i;
-
 /**
  * Map any Hub denial reason code to natural human text.
  * Never leaks raw snake_case error codes or forbidden internal terms to UI.
@@ -574,12 +588,8 @@ const FORBIDDEN_INTERNAL_JARGON_RE = /\b(node_lifecycle|node_delete|host_supervi
 export function lifecycleReasonLabel(reason: string | null | undefined, lang: DashboardLang = 'zh'): string | null {
   const raw = clean(reason);
   if (!raw) return null;
-  const known = LIFECYCLE_REASON_COPY[raw];
-  if (known) return known[lang];
-  if (RAW_SNAKE_CASE_RE.test(raw) || FORBIDDEN_INTERNAL_JARGON_RE.test(raw)) {
-    return copyText('reasonFallback', lang);
-  }
-  return raw;
+  return Object.hasOwn(LIFECYCLE_REASON_COPY, raw)
+    ? LIFECYCLE_REASON_COPY[raw][lang] : copyText('reasonFallback', lang);
 }
 
 export function formatAuditTimestamp(iso: string | null | undefined): string {
@@ -596,9 +606,9 @@ export function lifecycleAuditRowView(
   nodes: readonly NodeChoice[] = [],
   lang: DashboardLang = 'zh',
 ): LifecycleAuditRowView {
-  const actor = clean(record.actor_alias) || clean(record.actor_node_id) || '—';
-  const target = clean(record.target_alias) || clean(record.target_node_id) || clean(record.target_id) || '—';
-  const granter = clean(record.granted_by_username) || clean(record.granted_by_user_id);
+  const actor = clean(record.actor_alias) || (lang === 'en' ? 'Acting node' : '操作节点');
+  const target = clean(record.target_alias) || (lang === 'en' ? 'Target node' : '目标节点');
+  const granter = clean(record.granted_by_username);
   const outcome = lifecycleOutcomeView(record, lang);
   const reasonText = lifecycleReasonLabel(record.reason, lang);
 

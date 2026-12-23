@@ -225,9 +225,9 @@ export default function MessagesPage() {
           cluster left (Messages + count chip + Export MD), magnifier
           circle right. Inline ~290 px search input was moved into the
           collapsible row below. */}
-      <div className="flex items-center gap-4 mb-4 sm:mb-6">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-[var(--fg)] lg:ml-0 ml-10">消息</h1>
+      <div className="flex flex-wrap items-center gap-2 mb-4 sm:gap-4 sm:mb-6">
+        <div className="contents">
+          <h1 className="shrink-0 text-2xl font-bold text-[var(--fg)] lg:ml-0 ml-10">消息</h1>
           {/* Round 89: filter-aware chip. When search/type filter is active
               the visible rows are filtered.length; the total loaded is
               messages.length (the M5 lazy window, newest histLimit). Show
@@ -257,13 +257,13 @@ export default function MessagesPage() {
                 a.href = url; a.download = `messages-${new Date().toISOString().slice(0,10)}.md`;
                 a.click(); URL.revokeObjectURL(url);
               }}
-              className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] border border-[var(--border)]/50 px-2.5 py-1 rounded-lg transition-colors shrink-0"
+              className="order-last sm:order-none text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] border border-[var(--border)]/50 px-2.5 py-1 rounded-lg transition-colors shrink-0"
             >
               导出 MD
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="ml-auto flex items-center gap-2 shrink-0">
           <Link
             href="/nodes"
             data-testid="messages-start-chat"

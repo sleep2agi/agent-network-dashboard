@@ -15,6 +15,7 @@ import {
   lifecycleAuditRowView,
   lifecycleGrantsSupportedByServer,
   lifecycleReasonLabel,
+  requiresDeleteConfirmation,
   NODE_AUDIT_PREVIEW_LIMIT,
   NODE_LIFECYCLE_COPY,
   QUICK_PRESET_CAPABILITIES,
@@ -339,13 +340,37 @@ describe('#5975 proxy forwarding boundaries (401 cookie clear / 403 / 404 / 200)
 describe('#5975 UI & route source guards (confirm-before-delete, auth boundary, mount point)', () => {
   test('NodeLifecycleGrantsCard enforces confirmation step before enabling delete and defaults audit collapsed', () => {
     const src = readFileSync(join(ROOT, 'app/components/NodeLifecycleGrantsCard.tsx'), 'utf8');
-    assert.ok(src.includes('setConfirmDeleteOpen(true)'));
+    assert.ok(src.includes('requiresDeleteConfirmation(grants, next)'));
     assert.ok(src.includes('data-testid="node-delete-confirm-dialog"'));
     assert.ok(src.includes('data-testid="node-delete-confirm-cancel"'));
     assert.ok(src.includes('data-testid="node-delete-confirm-ok"'));
     assert.ok(src.includes('const [auditOpen, setAuditOpen] = useState(false);'));
     const panelSrc = readFileSync(join(ROOT, 'app/components/NodeSettingsPanel.tsx'), 'utf8');
     assert.ok(panelSrc.includes('NodeLifecycleGrantsCard'));
+  });
+
+  test('delete access checks the actual old scope even when the create grant comes first', () => {
+    const network = { scope_kind: 'network', scope_id: '' } as const;
+    const dept = { scope_kind: 'department', scope_id: 'A' } as const;
+    const create = toggleLifecycleCapability([], 'node_lifecycle', true, network);
+    const both = toggleLifecycleCapability(create, 'node_delete', true, dept);
+    assert.equal(requiresDeleteConfirmation(create, both), true);
+    assert.equal(requiresDeleteConfirmation(both, create), false);
+    assert.equal(requiresDeleteConfirmation(both, updateActiveLifecycleScope(both, dept)), false);
+    for (const target of [network, { ...dept, scope_id: 'B' }, { scope_kind: 'node', scope_id: 'A' }] as const) {
+      assert.equal(requiresDeleteConfirmation(both, updateActiveLifecycleScope(both, target)), true);
+    }
+    const node = updateActiveLifecycleScope(both, { scope_kind: 'node', scope_id: 'A' });
+    assert.equal(requiresDeleteConfirmation(node, updateActiveLifecycleScope(node, { scope_kind: 'node', scope_id: 'B' })), true);
+  });
+
+  test('missing labels and mixed reasons never echo identifiers or diagnostics', () => {
+    const row = lifecycleAuditRowView({ id: 7, action: 'node_delegated_lifecycle_denied',
+      actor_node_id: 'rawA', target_id: 'rawB', granted_by_user_id: 'rawC', grant_scope_kind: 'department',
+      grant_scope_id: 'rawD', reason: '拒绝：node_create_rate_limited: rawE', created_at: '2026-12-23 18:00:00' });
+    assert.equal(row.grantSummary, '原部门');
+    assert.equal(row.reasonLine, '原因：未能完成此操作');
+    assert.doesNotMatch(JSON.stringify(row), /raw|rate_limited/);
   });
 
   test('both proxy routes enforce requireDashboardAuth, getV3UserToken, and clear cookie on 401', () => {
