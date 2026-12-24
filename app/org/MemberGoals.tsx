@@ -87,7 +87,13 @@ function GoalRow({ ctx, id, self }: { ctx: State; id: string; self: boolean }) {
       {item && !krs.length && <p className="text-[var(--fg-muted)]">{zh ? '还没有填写关键结果' : 'No key results yet'}</p>}
       {krs.map((kr, i) => <div key={kr.id ?? i} className="flex items-center gap-2">
         <span className="text-[var(--fg-muted)]">KR{i + 1}</span><span className="min-w-0 flex-1">{kr.text}</span>
-        {kr.progress != null && <span className="tabular-nums">{kr.progress}%</span>}
+        {kr.progress != null && <span className="w-16 shrink-0 text-right tabular-nums sm:w-24">
+          {kr.progress}%
+          <span role="progressbar" aria-label={`KR${i + 1} · ${kr.text}`} aria-valuenow={kr.progress}
+            className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--fg-muted)]/30">
+            <span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${kr.progress}%` }} />
+          </span>
+        </span>}
       </div>)}
     </div>}
   </section>;

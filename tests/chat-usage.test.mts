@@ -9,14 +9,20 @@ const usage: Usage = {
   actual_cost_usd: null, estimated_cost_usd: null, api_equivalent_usd: null,
 };
 test('cache is part of input and reasoning is already in output', () => {
-  assert.equal(usageLabels(usage, true)?.counts, '输入 200（含缓存命中 80） · 输出 60（含思考 40）');
+  assert.deepEqual(usageLabels(usage, true)?.counts, ['输入 200（含缓存命中 80）', '输出 60（含思考 40）']);
   assert.equal(usageLabels({ ...usage, has_turn_usage: false }, true), null);
 });
 test('unknown fees never become zero and partial fees stay marked', () => {
-  assert.equal(usageLabels(usage, true)?.summary, '180 Token · 价格未知');
-  assert.equal(usageLabels({ ...usage, pricing_status: 'unknown', estimated_cost_usd: 0 }, true)?.summary, '180 Token · 价格未知');
+  assert.equal(usageLabels(usage, true)?.summary, '260 Token（含缓存 80） · 价格未知');
+  assert.equal(usageLabels({ ...usage, pricing_status: 'unknown', estimated_cost_usd: 0 }, true)?.summary, '260 Token（含缓存 80） · 价格未知');
   assert.match(usageLabels({ ...usage, pricing_status: 'partial', estimated_cost_usd: .09 }, true)!.summary, /API 估算 ≈ \$0.09 · 含未定价轮次/);
   assert.match(usageLabels({ ...usage, pricing_status: 'unknown', actual_cost_usd: 0 }, true)!.summary, /实付 \$0.00/);
+});
+test('summary and details count cache writes once and omit empty cache hints', () => {
+  const labels = usageLabels({ ...usage, cache_write_tokens: 20 }, true);
+  assert.equal(labels?.summary, '280 Token（含缓存 100） · 价格未知');
+  assert.equal(labels?.counts[0], '输入 220（含缓存命中 80，写入 20）');
+  assert.equal(usageLabels({ ...usage, cache_read_tokens: 0 }, false)?.summary, '180 Token · Price unknown');
 });
 test('paid, estimated and equivalent amounts are not added', () => {
   const prices = { ...usage, actual_cost_usd: .08, estimated_cost_usd: .09, api_equivalent_usd: .12 };

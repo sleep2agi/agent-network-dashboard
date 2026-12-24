@@ -3,6 +3,7 @@ export type Usage = {
   turn_count: number;
   uncached_input_tokens: number;
   cache_read_tokens: number;
+  cache_write_tokens?: number;
   output_tokens: number;
   reasoning_tokens: number;
   total_tokens: number;
@@ -19,9 +20,13 @@ function price(value: number | null) {
 }
 
 export function usageLabels(u: Usage, zh: boolean) {
-  if (u.has_turn_usage !== true || ![u.uncached_input_tokens, u.cache_read_tokens, u.output_tokens,
+  const writes = u.cache_write_tokens ?? 0;
+  if (u.has_turn_usage !== true || ![u.uncached_input_tokens, u.cache_read_tokens, writes, u.output_tokens,
     u.reasoning_tokens, u.total_tokens].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
-  const input = u.uncached_input_tokens + u.cache_read_tokens;
+  const cache = u.cache_read_tokens + writes;
+  const input = u.uncached_input_tokens + cache;
+  const total = (input + u.output_tokens).toLocaleString('en-US');
+  const cached = cache ? (zh ? `（含缓存 ${cache}）` : ` (incl. ${cache} cached)`) : '';
   const actual = price(u.actual_cost_usd);
   const estimate = price(u.estimated_cost_usd);
   const equivalent = price(u.api_equivalent_usd);
@@ -33,10 +38,11 @@ export function usageLabels(u: Usage, zh: boolean) {
   }
   if (!fees.length) fees.push(zh ? '价格未知' : 'Price unknown');
   const partial = u.pricing_status === 'partial' ? (zh ? ' · 含未定价轮次' : ' · Some turns unpriced') : '';
+  const writeLabel = writes ? (zh ? `，写入 ${writes}` : `, ${writes} written`) : '';
   const counts = zh
-    ? `输入 ${input}（含缓存命中 ${u.cache_read_tokens}） · 输出 ${u.output_tokens}（含思考 ${u.reasoning_tokens}）`
-    : `Input ${input} (incl. ${u.cache_read_tokens} cached) · Output ${u.output_tokens} (incl. ${u.reasoning_tokens} reasoning)`;
-  return { summary: `${u.total_tokens.toLocaleString('en-US')} Token · ${fees[0]}${partial}`, counts, fees };
+    ? [`输入 ${input}（含缓存命中 ${u.cache_read_tokens}${writeLabel}）`, `输出 ${u.output_tokens}（含思考 ${u.reasoning_tokens}）`]
+    : [`Input ${input} (incl. ${u.cache_read_tokens} cached${writeLabel})`, `Output ${u.output_tokens} (incl. ${u.reasoning_tokens} reasoning)`];
+  return { summary: `${total} Token${cached} · ${fees[0]}${partial}`, counts, fees };
 }
 
 type Identity = { network_id?: string; node_id?: string; from_node_id?: string; session_key?: string };
