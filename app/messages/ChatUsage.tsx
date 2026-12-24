@@ -30,7 +30,7 @@ export function ChatUsage({ path, alias, session = false }: { path: string; alia
     ? (zh ? `任务共 ${usage.turn_count} 轮` : `${usage.turn_count} turns`) : (zh ? '本轮' : 'Turn');
   return <details data-chat-usage={session ? 'session' : 'task'} className={`text-[11px] leading-relaxed tabular-nums text-[var(--fg-muted)] [overflow-wrap:anywhere] ${session ? 'mb-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2' : 'mt-1'}`}>
     <summary className="cursor-pointer hover:text-[var(--fg)]">{alias && `${alias} · `}{title} · {labels.summary}</summary>
-    <p>{labels.counts}</p>
+    <p className="flex flex-wrap gap-x-2">{labels.counts.map(count => <span key={count}>{count}</span>)}</p>
     {labels.fees.slice(1).map(fee => <p key={fee}>{fee}</p>)}
     <Link href="/token-usage" prefetch={false} className="inline-block py-1 underline">{zh ? '查看用量汇总' : 'View token usage'}</Link>
   </details>;
