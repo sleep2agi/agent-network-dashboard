@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { EmptyState } from '../components/EmptyState';
 import { useNetworkId } from '../lib/network-context';
+import { MemberGoal, MemberGoals } from './MemberGoals';
 import { NetworkRequiredNotice } from '../components/NetworkRequiredNotice';
 import { DepartmentGoal, GoalCard, OrgGoals } from './OrgGoals';
 import { buildOrgGroups, filterOrgPeople, type OrgGroup, type OrgDeptInput, type OrgMemberInput } from '../lib/org-tree';
@@ -128,6 +129,7 @@ function GroupSection({ group, depth, counts, focusName, expandAll, overrides, o
                 </span>
                 <span className="ml-auto text-[11px] text-[var(--fg-muted)]">{person.agents.length} 个 Agent</span>
               </div>
+              <MemberGoal userId={person.user_id} />
               {person.agents.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {person.agents.map(agent => (
@@ -329,6 +331,7 @@ function OrgContent() {
   }, [tree]);
 
   return (
+    <MemberGoals network={networkReady && !needsLogin ? networkId || '' : ''}>
     <div className="min-h-full bg-[var(--bg)] text-[var(--fg)]">
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -366,6 +369,7 @@ function OrgContent() {
         <OrgGoals network={networkReady && !needsLogin ? networkId || '' : ''}>
         <GoalCard />
         <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="w-full empty:hidden"><MemberGoal /></div>
           {/* `.539`：外框可点后聚焦输入。此前只有输入框本体可点（高 20px），
               窄屏要瞄准一条细线；与 /requirements、/legion 的做法对齐。 */}
           <div
@@ -461,6 +465,7 @@ function OrgContent() {
         </OrgGoals>
       </div>
     </div>
+    </MemberGoals>
   );
 }
 
