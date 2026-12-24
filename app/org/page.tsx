@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { EmptyState } from '../components/EmptyState';
 import { useNetworkId } from '../lib/network-context';
 import { NetworkRequiredNotice } from '../components/NetworkRequiredNotice';
+import { DepartmentGoal, GoalCard, OrgGoals } from './OrgGoals';
 import { buildOrgGroups, filterOrgPeople, type OrgGroup, type OrgDeptInput, type OrgMemberInput } from '../lib/org-tree';
 import { buildAliasUserMap, buildUserDeptMap, collectDeptSubtree, taskInDept } from '../lib/dept-task-filter';
 
@@ -108,6 +109,7 @@ function GroupSection({ group, depth, counts, focusName, expandAll, overrides, o
             {taskCount} 条任务 →
           </Link>
         ) : null}
+        <DepartmentGoal id={group.id.replace(/^dept:/, '')} name={group.name} />
       </div>
 
       {isOpen && group.people.length > 0 && (
@@ -361,6 +363,8 @@ function OrgContent() {
           </div>
         </div>
 
+        <OrgGoals network={networkReady && !needsLogin ? networkId || '' : ''}>
+        <GoalCard />
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {/* `.539`：外框可点后聚焦输入。此前只有输入框本体可点（高 20px），
               窄屏要瞄准一条细线；与 /requirements、/legion 的做法对齐。 */}
@@ -411,7 +415,7 @@ function OrgContent() {
               <div key={i} className="h-16 animate-pulse rounded-lg bg-[var(--bg-secondary)]" />
             ))}
           </div>
-        ) : people.length === 0 && !error && !needsLogin ? (
+        ) : people.length === 0 && !tree.groups.length && !error && !needsLogin ? (
           <EmptyState
             variant="nodes"
             title={q ? '没有匹配的成员' : '通讯录是空的'}
@@ -454,6 +458,7 @@ function OrgContent() {
             )}
           </>
         )}
+        </OrgGoals>
       </div>
     </div>
   );
