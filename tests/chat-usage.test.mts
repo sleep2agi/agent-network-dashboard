@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { usageLabels, usageTargets, type Usage } from '../app/messages/chat-usage';
+import { proxyChatUsage } from '../app/api/hub/chat-usage';
+
+const usage: Usage = {
+  has_turn_usage: true, turn_count: 1, uncached_input_tokens: 120, cache_read_tokens: 80,
+  output_tokens: 60, reasoning_tokens: 40, total_tokens: 180, pricing_status: 'known',
+  actual_cost_usd: null, estimated_cost_usd: null, api_equivalent_usd: null,
+};
+test('cache is part of input and reasoning is already in output', () => {
+  assert.equal(usageLabels(usage, true)?.counts, '输入 200（含缓存命中 80） · 输出 60（含思考 40）');
+  assert.equal(usageLabels({ ...usage, has_turn_usage: false }, true), null);
+});
+test('unknown fees never become zero and partial fees stay marked', () => {
+  assert.equal(usageLabels(usage, true)?.summary, '180 Token · 价格未知');
+  assert.equal(usageLabels({ ...usage, pricing_status: 'unknown', estimated_cost_usd: 0 }, true)?.summary, '180 Token · 价格未知');
+  assert.match(usageLabels({ ...usage, pricing_status: 'partial', estimated_cost_usd: .09 }, true)!.summary, /API 估算 ≈ \$0.09 · 含未定价轮次/);
+  assert.match(usageLabels({ ...usage, pricing_status: 'unknown', actual_cost_usd: 0 }, true)!.summary, /实付 \$0.00/);
+});
+test('paid, estimated and equivalent amounts are not added', () => {
+  const prices = { ...usage, actual_cost_usd: .08, estimated_cost_usd: .09, api_equivalent_usd: .12 };
+  assert.deepEqual(usageLabels(prices, true)?.fees, ['实付 $0.08', 'API 估算 ≈ $0.09', 'API 等效 ≈ $0.12']);
+  assert.match(usageLabels({ ...usage, api_equivalent_usd: .12 }, true)!.summary, /API 等效 ≈ \$0.12/);
+});
+test('latest completed reply per task and exact scoped session, never alias fallback', () => {
+  const a = { id: 'a', task_id: 't1', type: 'reply', from_alias: 'same', from_node_id: 'n1', meta_json: '{"session_key":"a&b"}' };
+  const b = { ...a, id: 'b', session_key: 'next' };
+  assert.equal(usageTargets([a], 'net').session?.path, '/api/hub/sessions/token-usage?network_id=net&node_id=n1&session_key=a%26b');
+  const result = usageTargets([a, b, { ...a, status: 'running' }, { ...a, network_id: 'other' }], 'net');
+  assert.deepEqual([...result.turns], [['b', '/api/hub/tasks/t1/token-usage?network_id=net']]);
+  assert.equal(result.session?.revision, 'b');
+  assert.equal(usageTargets([a, { ...a, meta_json: 'bad' }], 'net').session, undefined);
+  assert.equal(usageTargets([a], '').turns.size, 0);
+});
+
+const req = (q = 'network_id=net&node_id=n1&session_key=a%26b&extra=1') => new Request(`https://example.org/?${q}`);
+const allow = async () => null;
+function check(r: Response, status: number) {
+  assert.equal(r.status, status);
+  assert.equal(r.headers.get('cache-control'), 'private, no-store');
+}
+test('both endpoints authenticate and forward only requested scope', async () => {
+  for (const task of ['t1', undefined]) {
+    check(await proxyChatUsage(req(), task, async () => Response.json({}, { status: 401 })), 401);
+    const r = await proxyChatUsage(req(), task, allow, async path => Response.json({ ok: true, path, network_id: 'net', node_id: 'n1', session_key: 'a&b' }));
+    check(r, 200);
+    assert.equal((await r.json()).path, task ? '/api/tasks/t1/token-usage?network_id=net' : '/api/sessions/token-usage?network_id=net&node_id=n1&session_key=a%26b');
+  }
+});
+test('invalid, ambiguous and mismatched scopes fail closed', async () => {
+  check(await proxyChatUsage(req(), '../bad', allow), 400);
+  for (const q of ['', 'network_id=n', 'network_id=a&network_id=b&node_id=n&session_key=x']) check(await proxyChatUsage(req(q), undefined, allow), 400);
+  for (const task of ['t1', undefined]) check(await proxyChatUsage(req(), task, allow, async () => Response.json({ ok: true, network_id: 'wrong' })), 502);
+  check(await proxyChatUsage(req(), undefined, allow, async () => Response.json({ ok: true, network_id: 'net', node_id: 'n1', session_key: 'wrong' })), 502);
+});
+test('old Hub is quiet; explicit denials remain denials', async () => {
+  for (const status of [404, 405, 403]) {
+    const r = await proxyChatUsage(req(), 't1', allow, async () => new Response(null, { status }));
+    check(r, status === 403 ? 403 : 200);
+    if (status !== 403) assert.equal((await r.json()).has_turn_usage, false);
+  }
+});

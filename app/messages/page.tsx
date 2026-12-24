@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMessages } from '../lib/hooks';
+import { useNetworkId } from '../lib/network-context';
+import { ChatUsage } from './ChatUsage';
+import { usageTargets, type UsageMessage } from './chat-usage';
 import { timeAgo, previewContent } from '../components/utils';
 import { formatWeChatTime } from '../lib/time';
 import { EmptyState } from '../components/EmptyState';
@@ -12,7 +15,7 @@ import { pinyinMatch, usePinyinReady } from '../lib/pinyin-match';
 import { t } from '../lib/ui-lang';
 import { AttachmentBlock, extractAttachments } from '../components/AttachmentBlock';
 
-interface MessageItem {
+interface MessageItem extends UsageMessage {
   id: string;
   type?: string;
   from_alias?: string;
@@ -25,7 +28,6 @@ interface MessageItem {
   // this works whether the messages route is pre-parsed or forwards
   // the raw meta_json TEXT column.
   meta_json?: string | null;
-  meta?: { attachments?: unknown } | null;
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -141,6 +143,11 @@ function MessageBody({ content, search }: { content?: string; search: string }) 
 const HISTORY_PAGE = 30;
 
 export default function MessagesPage() {
+  const { networkId, ready } = useNetworkId();
+  return <NetworkMessages key={networkId} network={ready ? networkId : ''} />;
+}
+
+function NetworkMessages({ network }: { network: string }) {
   const [histLimit, setHistLimit] = useState(HISTORY_PAGE);
   const { messages, isLoading, loaded: messagesLoaded, error, mutate } = useMessages(histLimit);
   // The hub returned a full page → assume more history exists beyond it.
@@ -201,6 +208,12 @@ export default function MessagesPage() {
       })
       .sort((a: MessageItem, b: MessageItem) => normalizeDate(a.created_at) - normalizeDate(b.created_at));
   }, [filterType, messages, search, pinyinReady]);
+
+  const targets = useMemo(() => usageTargets(filtered, network), [filtered, network]);
+  function turnUsage(m: MessageItem) {
+    const path = targets.turns.get(m.id);
+    return path && <ChatUsage key={path} path={path} />;
+  }
 
   // Group messages by conversation pair
   const conversations = useMemo(() => {
@@ -351,6 +364,9 @@ export default function MessagesPage() {
         </div>
       )}
 
+      {targets.session && <ChatUsage key={`${targets.session.path}:${targets.session.revision}`}
+        session path={targets.session.path} alias={targets.session.alias} />}
+
       {/* M5: paging affordance — mirrors the chat panel's M4 row. Sits
           above the list because older history is prepended above what's
           already on screen. Hidden once the hub returns a short page
@@ -422,7 +438,10 @@ export default function MessagesPage() {
                   <div key={m.id} className="flex items-start gap-2 text-xs py-1">
                     {m.from_alias && <AliasAvatar alias={m.from_alias} size={14} />}
                     <span className="shrink-0 font-medium text-[var(--fg)]">{m.from_alias}</span>
-                    <span className="text-[var(--fg-muted)] flex-1 truncate" title={m.content || ''}>{previewContent(m.content).slice(0, 120)}</span>
+                    <div className="min-w-0 flex-1 text-[var(--fg-muted)]">
+                      <div className="truncate" title={m.content || ''}>{previewContent(m.content).slice(0, 120)}</div>
+                      {turnUsage(m)}
+                    </div>
                     <span className="text-[11px] text-[var(--fg-dim)] shrink-0">{timeAgo(m.created_at || '')}</span>
                   </div>
                 ))}
@@ -519,6 +538,7 @@ export default function MessagesPage() {
                           `═══════════════`) wrap instead of pushing the
                           chat bubble past the mobile viewport. */}
                       <MessageBody content={message.content} search={search} />
+                      {turnUsage(message)}
 
                       {/* #492: attachment blocks from meta.attachments —
                           historical messages render automatic (data is
