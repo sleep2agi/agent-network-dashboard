@@ -235,7 +235,7 @@ export function useMessages(limit = 100) {
   // flash the skeleton while the bigger page is in flight.
   const { data, error, isLoading, mutate } = useSWR(
     // `.542`：仅在 ?deferChrome=1 时延后（默认 0，行为不变）
-    useDeferredKey(scopedOrNull(`/api/hub/messages?limit=${limit}`, networkId, ready), chromeDeferMs()),
+    useDeferredKey(scopedOrNull(`/api/hub/messages?limit=${limit}&include_usage_refs=1`, networkId, ready), chromeDeferMs()),
     fetcher,
     { ...SWR_OPTIONS, keepPreviousData: true },
   );

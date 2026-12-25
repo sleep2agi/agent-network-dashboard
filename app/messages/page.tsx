@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMessages } from '../lib/hooks';
 import { useNetworkId } from '../lib/network-context';
-import { ChatUsage } from './ChatUsage';
+import { ChatUsage, UsageDetails, useLatestReplyAmounts } from './ChatUsage';
 import { usageTargets, type UsageMessage } from './chat-usage';
 import { timeAgo, previewContent } from '../components/utils';
 import { formatWeChatTime } from '../lib/time';
@@ -210,7 +210,10 @@ function NetworkMessages({ network }: { network: string }) {
   }, [filterType, messages, search, pinyinReady]);
 
   const targets = useMemo(() => usageTargets(filtered, network), [filtered, network]);
+  const current = targets.session;
+  const latest = useLatestReplyAmounts(current?.viaTask ? current.path : undefined);
   function turnUsage(m: MessageItem) {
+    if (current?.viaTask && m.id === current.revision) return <UsageDetails usage={latest.task} />;
     const path = targets.turns.get(m.id);
     return path && <ChatUsage key={path} path={path} />;
   }
@@ -364,8 +367,9 @@ function NetworkMessages({ network }: { network: string }) {
         </div>
       )}
 
-      {targets.session && <ChatUsage key={`${targets.session.path}:${targets.session.revision}`}
-        session path={targets.session.path} alias={targets.session.alias} />}
+      {current && (current.viaTask
+        ? <UsageDetails key={current.revision} session usage={latest.session} alias={current.alias} />
+        : <ChatUsage key={`${current.path}:${current.revision}`} session path={current.path} alias={current.alias} />)}
 
       {/* M5: paging affordance — mirrors the chat panel's M4 row. Sits
           above the list because older history is prepended above what's

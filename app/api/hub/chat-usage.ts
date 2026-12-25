@@ -18,6 +18,7 @@ export async function proxyChatUsage(req: Request, task?: string, auth = require
     return json({ ok: false, error: 'invalid_scope' }, 400);
   }
   const query = new URLSearchParams({ network_id: network });
+  if (task && one('include_session') === '1') query.set('include_session', '1');
   if (!task) {
     query.set('node_id', node);
     query.set('session_key', session);
@@ -29,7 +30,7 @@ export async function proxyChatUsage(req: Request, task?: string, auth = require
     if (!res.ok) return json({ ok: false }, res.status >= 400 ? res.status : 502);
     const data = await res.json();
     if (!data?.ok || data.network_id !== network || (task
-      ? data.task_id != null && data.task_id !== task
+      ? data.task_id !== task
       : data.node_id !== node || data.session_key !== session)) return json({ ok: false }, 502);
     return json(data);
   } catch {
