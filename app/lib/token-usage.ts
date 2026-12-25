@@ -132,6 +132,7 @@ export interface RawTokenUsageResponse {
   by_department?: unknown;
   windows?: unknown;
   turn_costs?: unknown;
+  subscription_month?: unknown;
 }
 
 export interface NormalizedTokenUsage {
@@ -159,6 +160,7 @@ export const TOKEN_USAGE_PROXY_ALLOWLIST = [
   'include_windows',
   'include_series',
   'include_breakdown',
+  'include_subscription_month',
   'series_days',
   'node_id',
 ] as const;
@@ -189,7 +191,7 @@ export function buildTokenUsageHubPath(searchParams: URLSearchParams): string {
     out.set('since_hours', '24');
   }
 
-  for (const flag of ['include_windows', 'include_series', 'include_breakdown'] as const) {
+  for (const flag of ['include_windows', 'include_series', 'include_breakdown', 'include_subscription_month'] as const) {
     const v = (searchParams.get(flag) || '').trim().toLowerCase();
     if (v === '1' || v === 'true') {
       out.set(flag, '1');
@@ -740,4 +742,42 @@ export function buildSmoothAreaGeometry(
     : [{ value: 0, y: baselineY }];
 
   return { points, linePath, areaPath, maxValue: rawMax, baselineY, yTicks };
+}
+
+export type SubscriptionNode = {
+  id: string; alias: string; turns: number; unpriced: number; equivalent: number | null;
+};
+
+export function subscriptionMonth(data: RawTokenUsageResponse, network: string) {
+  if (!network || network === 'all' || !data.ok || data.network_id !== network) return null;
+  const raw = data.subscription_month as { month?: unknown; through?: unknown; nodes?: unknown } | undefined;
+  if (typeof raw?.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(raw.month)
+    || typeof raw.through !== 'string' || !raw.through.startsWith(raw.month + '-')
+    || !Array.isArray(raw.nodes)) return null;
+  const aliases = new Map<string, string>();
+  if (Array.isArray(data.nodes)) for (const row of data.nodes) {
+    if (typeof row?.alias === 'string' && row.alias) aliases.set(row.node_id, row.alias);
+  }
+  const nodes = new Map<string, SubscriptionNode>();
+  for (const row of raw.nodes) {
+    const id = row?.node_id;
+    const value = readTurnCosts(row);
+    if (!value || typeof id !== 'string' || !id || nodes.has(id)
+      || (value.turn_count === value.unpriced_turn_count) !== (value.api_equivalent_usd === null)) return null;
+    nodes.set(id, { id, alias: aliases.get(id) || id, turns: value.turn_count,
+      unpriced: value.unpriced_turn_count, equivalent: value.api_equivalent_usd });
+  }
+  return { month: raw.month, nodes: [...nodes.values()].sort((a, b) => (b.equivalent ?? -1) - (a.equivalent ?? -1)) };
+}
+
+export function compareMonthlyFee(nodes: SubscriptionNode[], feeText: string) {
+  const fee = /^\d{1,9}(?:\.\d{1,2})?$/.test(feeText.trim()) ? Number(feeText) : 0;
+  const turns = nodes.reduce((n, row) => n + row.turns, 0);
+  const unpriced = nodes.reduce((n, row) => n + row.unpriced, 0);
+  const equivalent = turns > unpriced ? Number(nodes.reduce((n, row) => n + (row.equivalent ?? 0), 0).toFixed(8)) : null;
+  return {
+    turns, unpriced, equivalent, validFee: fee > 0,
+    ratio: fee && equivalent !== null ? equivalent / fee : null,
+    difference: fee && equivalent !== null ? Number((equivalent - fee).toFixed(8)) : null,
+  };
 }

@@ -18,6 +18,7 @@ import {
 import { HourlyAreaChart } from './components/HourlyAreaChart';
 import { DailyHeatmapWall } from './components/DailyHeatmapWall';
 import { BreakdownPanels } from './components/BreakdownPanels';
+import { SubscriptionComparison } from './components/SubscriptionComparison';
 import { TurnAmounts } from './components/TurnAmounts';
 import { TopNodesTable } from './components/TopNodesTable';
 
@@ -403,6 +404,10 @@ export function TokenUsageView() {
               <TurnAmounts costs={usage.turnCosts} hourly={usage.totals.cost_usd} turns={usage.totalTurns} summary />
             </div>
           </section>
+
+          {networkId && networkId !== 'all' && data?.turn_costs != null && (
+            <SubscriptionComparison key={networkId} network={networkId} fetcher={tokenUsageFetcher} />
+          )}
 
           {/* ② Dual Core Visual Charts: 24h Smooth Curve + 30d GitHub Heatmap Wall */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

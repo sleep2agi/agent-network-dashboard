@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildDashboardTokenUsageUrl,
+  compareMonthlyFee,
+  subscriptionMonth,
   buildHeatmapGrid,
   buildSmoothAreaGeometry,
   buildTokenUsageHubPath,
@@ -408,6 +410,39 @@ describe('turn cost coverage', () => {
     for (const actual_cost_usd of [-2, '0', Infinity, '', undefined, false]) {
       const input = { turn_costs: { totals: { ...prices, actual_cost_usd } } };
       assert.equal(normalizeTokenUsageResponse(input).turnCosts?.actual_cost_usd, null);
+    }
+  });
+});
+
+describe('monthly subscription comparison', () => {
+  const rows = [
+    { node_id: 'a', turn_count: 4, unpriced_turn_count: 1, api_equivalent_usd: 23.5 },
+    { node_id: 'b', turn_count: 1, unpriced_turn_count: 0, api_equivalent_usd: 0 },
+    { node_id: 'c', turn_count: 1, unpriced_turn_count: 1, api_equivalent_usd: null },
+  ];
+  const sample = {
+    ok: true, network_id: 'n', nodes: [{ node_id: 'a', alias: 'Editor' }],
+    subscription_month: { month: '2026-11', through: '2026-11-01T00', nodes: rows },
+  };
+  test('use only calendar data in scope; keep the monthly fee and arbitrary query params local', () => {
+    assert.equal(buildTokenUsageHubPath(new URLSearchParams('network_id=n&include_subscription_month=1&fee=18')),
+      '/api/token-usage?network_id=n&since_hours=24&include_subscription_month=1');
+    assert.equal(subscriptionMonth(sample, 'other'), null);
+    assert.equal(subscriptionMonth({ ...sample, subscription_month: undefined }, 'n'), null);
+    for (const invalid of [[...rows, rows[0]], [{ ...rows[0], api_equivalent_usd: -1 }]]) {
+      assert.equal(subscriptionMonth({ ...sample, subscription_month: { ...sample.subscription_month, nodes: invalid } }, 'n'), null);
+    }
+  });
+  test('a fee is counted once across shared nodes; unknown prices do not turn into zero', () => {
+    const month = subscriptionMonth(sample, 'n')!;
+    assert.equal(month.nodes[0].alias, 'Editor');
+    assert.deepEqual(compareMonthlyFee(month.nodes, '20'), { turns: 6, unpriced: 2, equivalent: 23.5,
+      validFee: true, ratio: 1.175, difference: 3.5 });
+    assert.equal(compareMonthlyFee([month.nodes[2]], '20').ratio, null);
+    assert.equal(compareMonthlyFee([month.nodes[1]], '12.50').ratio, 0);
+    assert.equal(compareMonthlyFee([], '12.50').difference, null);
+    for (const text of ['', '-1', '0', '1e2', '0.005', '1,000']) {
+      assert.equal(compareMonthlyFee(month.nodes, text).ratio, null);
     }
   });
 });
