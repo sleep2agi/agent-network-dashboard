@@ -138,6 +138,7 @@ export interface RawTokenUsageResponse {
   by_department?: unknown;
   windows?: unknown;
   turn_costs?: unknown;
+  can_manage_pricing?: boolean;
   subscription_month?: unknown;
 }
 

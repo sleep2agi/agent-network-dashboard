@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { useNetworkId } from '@/app/lib/network-context';
 import { NetworkRequiredNotice } from '@/app/components/NetworkRequiredNotice';
@@ -21,6 +21,8 @@ import { BreakdownPanels } from './components/BreakdownPanels';
 import { SubscriptionComparison } from './components/SubscriptionComparison';
 import { TurnAmounts } from './components/TurnAmounts';
 import { TopNodesTable } from './components/TopNodesTable';
+
+const TariffEditor = lazy(() => import('./components/TariffEditor'));
 
 interface FetchError extends Error {
   status?: number;
@@ -124,9 +126,11 @@ export function TokenUsageView() {
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--fg)]">
               {t('Token 盘点', 'Token Inventory')}
             </h1>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
-              {t('只读', 'Read-only')}
-            </span>
+            {networkId && networkId !== 'all' && data?.network_id === networkId && data.ok && data.can_manage_pricing === true && usage
+              ? <RateButton key={networkId} network={networkId} nodes={usage.nodes} />
+              : <span className="rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
+                {t('只读', 'Read-only')}
+              </span>}
           </div>
           <p className="mt-1 text-sm text-[var(--fg-muted)]">
             {t(
@@ -448,4 +452,18 @@ export function TokenUsageView() {
       )}
     </main>
   );
+}
+
+function RateButton({ network, nodes }: { network: string; nodes: ReturnType<typeof normalizeTokenUsageResponse>['nodes'] }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+      className="min-h-10 rounded-lg bg-[var(--bg-elevated)] px-3 text-sm font-medium text-[var(--accent-text)] hover:underline">
+      {t('设置费率', 'Set rates')}
+    </button>
+    {open && <Suspense fallback={<span role="status">{t('打开中…', 'Opening…')}</span>}>
+      <TariffEditor network={network} nodes={nodes} close={() => setOpen(false)} />
+    </Suspense>}
+  </>;
 }
