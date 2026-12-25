@@ -103,3 +103,11 @@ test('forward the session opt-in only once and fail closed on unidentified tasks
   }
   check(await proxyChatUsage(req(), 't1', allow, async () => Response.json({ ok: true, network_id: 'net' })), 502);
 });
+
+test('mixed session estimates keep their native currency and omit unknown rates', () => {
+  const mixed = { ...usage, actual_cost_usd: 1.25, estimated_cost_cny: 0.03, api_equivalent_cny: 0 };
+  assert.deepEqual(usageLabels(mixed, true)?.fees, ['实付 $1.25', 'API 估算 ≈ ¥0.03', 'API 等效 ≈ ¥0.00']);
+  assert.equal(usageLabels({ ...usage, estimated_cost_cny: 0.03 }, true)?.summary, '260 Token（含缓存 80） · API 估算 ≈ ¥0.03');
+  assert.equal(usageLabels({ ...mixed, pricing_status: 'unknown' }, true)?.summary,
+    '260 Token（含缓存 80） · 实付 $1.25');
+});

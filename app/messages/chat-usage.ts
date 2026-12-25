@@ -11,11 +11,13 @@ export type Usage = {
   actual_cost_usd: number | null;
   estimated_cost_usd: number | null;
   api_equivalent_usd: number | null;
+  estimated_cost_cny?: number;
+  api_equivalent_cny?: number;
   pricing_status: 'known' | 'partial' | 'unknown';
 };
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
-function price(value: number | null) {
+function price(value: number | null | undefined) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
   return value > 0 && value < 0.000001 ? '<$0.000001' : usd.format(value);
 }
@@ -31,10 +33,14 @@ export function usageLabels(u: Usage, zh: boolean) {
   const actual = price(u.actual_cost_usd);
   const estimate = price(u.estimated_cost_usd);
   const equivalent = price(u.api_equivalent_usd);
+  const estimateCny = price(u.estimated_cost_cny)?.replace('$', '¥');
+  const equivalentCny = price(u.api_equivalent_cny)?.replace('$', '¥');
   const fees: string[] = [];
   if (actual) fees.push(`${zh ? '实付' : 'Paid'} ${actual}`);
   if (u.pricing_status !== 'unknown') {
     if (estimate) fees.push(`${zh ? 'API 估算' : 'API estimate'} ≈ ${estimate}`);
+    if (estimateCny) fees.push(`${zh ? 'API 估算' : 'API estimate'} ≈ ${estimateCny}`);
+    if (equivalentCny) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ≈ ${equivalentCny}`);
     if (equivalent) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ≈ ${equivalent}`);
   }
   if (!fees.length) fees.push(zh ? '价格未知' : 'Price unknown');
