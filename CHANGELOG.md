@@ -8,6 +8,7 @@ Format: chronological release notes; each entry lists what *changed for a user* 
 
 ## Unreleased
 
+- Token 盘点按全网和节点分列实付、API 估算和订阅等效金额，标明未定价及缺少明细的轮次。手机可直接查看输入、输出、缓存和费用。支持按自然月勾选共用订阅的节点，与本地填写的月费比较。
 - 聊天里的宽表格和代码块可以利用更宽的屏幕空间。长表默认展示前 5 行，窄屏可左右翻列，支持全屏查看和复制完整 Markdown 或 CSV（#499）。
 
 ## 0.6.4-preview.664 — 2026-11-30

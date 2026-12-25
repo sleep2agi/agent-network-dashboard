@@ -10,7 +10,6 @@ import {
   formatSharePct,
   formatTokensCompact,
   formatTokensExact,
-  formatUsd,
   normalizeTokenUsageResponse,
   TOKEN_USAGE_WINDOWS,
   type RawTokenUsageResponse,
@@ -19,6 +18,8 @@ import {
 import { HourlyAreaChart } from './components/HourlyAreaChart';
 import { DailyHeatmapWall } from './components/DailyHeatmapWall';
 import { BreakdownPanels } from './components/BreakdownPanels';
+import { SubscriptionComparison } from './components/SubscriptionComparison';
+import { TurnAmounts } from './components/TurnAmounts';
 import { TopNodesTable } from './components/TopNodesTable';
 
 interface FetchError extends Error {
@@ -40,7 +41,12 @@ const tokenUsageFetcher = async (url: string): Promise<RawTokenUsageResponse> =>
     );
     throw err;
   }
-  return res.json();
+  const data: RawTokenUsageResponse = await res.json();
+  const expected = new URL(url, window.location.origin).searchParams.get('network_id');
+  if (data.network_id && expected && expected !== 'all' && data.network_id !== expected) {
+    throw new Error('Network mismatch');
+  }
+  return data;
 };
 
 export function TokenUsageView() {
@@ -59,13 +65,13 @@ export function TokenUsageView() {
       refreshInterval: 60_000,
       dedupingInterval: 5_000,
       revalidateOnFocus: false,
-      keepPreviousData: true,
+      keepPreviousData: false,
     },
   );
 
   const usage = useMemo(
-    () => (data ? normalizeTokenUsageResponse(data) : null),
-    [data],
+    () => swrKey && data ? normalizeTokenUsageResponse(data) : null,
+    [data, swrKey],
   );
 
   const activeWindowMeta = useMemo(
@@ -232,9 +238,9 @@ export function TokenUsageView() {
       {/* Initial loading skeleton */}
       {showSkeleton && (
         <div data-testid="token-usage-skeleton" className="mt-6 space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="tok-card h-28 animate-pulse rounded-2xl p-5" />
+              <div key={i} className="tok-card h-28 animate-pulse rounded-2xl p-5 max-sm:first:col-span-2 max-sm:last:col-span-2" />
             ))}
           </div>
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -284,11 +290,11 @@ export function TokenUsageView() {
           <section
             aria-label={t('核心指标总览', 'Key Metrics')}
             data-testid="token-usage-kpis"
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+            className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4"
           >
             {/* KPI 1: Network Total (Input + Output + Cache Read) */}
-            <div className="tok-card rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="tok-card col-span-2 min-w-0 rounded-2xl p-3 sm:col-span-1 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[var(--fg-muted)]">
                   {t('全网总消耗', 'Network Total')}
                 </span>
@@ -298,12 +304,12 @@ export function TokenUsageView() {
               </div>
               <div
                 data-testid="kpi-total-tokens"
-                className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--fg)]"
+                className="mt-1.5 font-mono text-2xl sm:mt-3 sm:text-3xl font-semibold tracking-tight tabular-nums text-[var(--fg)]"
                 title={`${formatTokensExact(usage.totals.total_tokens)} tokens (Input + Output + Cache Read)`}
               >
                 {formatTokensCompact(usage.totals.total_tokens)}
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-[var(--fg-dim)]">
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-[var(--fg-dim)]">
                 <span>
                   {t('输入', 'In')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.input_tokens)}</strong>
                 </span>
@@ -317,8 +323,8 @@ export function TokenUsageView() {
             </div>
 
             {/* KPI 2: Cache Read (Included in Total, shows share of total) */}
-            <div className="tok-card rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="tok-card min-w-0 rounded-2xl p-3 sm:p-5">
+              <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <span className="text-xs font-medium text-[var(--fg-muted)]">
                   {t('缓存命中', 'Cache Read')}
                 </span>
@@ -331,12 +337,12 @@ export function TokenUsageView() {
               </div>
               <div
                 data-testid="kpi-cache-tokens"
-                className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--tok-mint-text)]"
+                className="mt-1 font-mono text-2xl sm:mt-3 sm:text-3xl font-semibold tracking-tight tabular-nums text-[var(--tok-mint-text)]"
                 title={`${formatTokensExact(usage.totals.cache_read_tokens)} cache_read tokens (${formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)})`}
               >
                 {formatTokensCompact(usage.totals.cache_read_tokens)}
               </div>
-              <div className="mt-2 text-xs text-[var(--fg-dim)]">
+              <div className="mt-2 hidden text-xs text-[var(--fg-dim)] sm:block">
                 {usage.totals.total_tokens > 0 && usage.totals.cache_read_tokens > 0
                   ? t(
                     `占全网总消耗 ${formatSharePct(usage.totals.cache_read_tokens, usage.totals.total_tokens)}（已计入总消耗）`,
@@ -347,10 +353,10 @@ export function TokenUsageView() {
             </div>
 
             {/* KPI 3: Active Reporting Nodes & Coverage Denominator */}
-            <div className="tok-card rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="tok-card min-w-0 rounded-2xl p-3 sm:p-5">
+              <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <span className="text-xs font-medium text-[var(--fg-muted)]">
-                  {t('活跃上报节点 / 覆盖率', 'Reporting Nodes & Coverage')}
+                  {t('上报节点', 'Reporting nodes')}
                 </span>
                 {coverageStats?.ratePct !== null && coverageStats && (
                   <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
@@ -360,9 +366,9 @@ export function TokenUsageView() {
               </div>
               <div
                 data-testid="kpi-coverage"
-                className="mt-3 flex items-baseline gap-1.5 font-mono tabular-nums"
+                className="mt-1 flex flex-wrap items-baseline gap-1.5 sm:mt-3 font-mono tabular-nums"
               >
-                <span className="text-3xl font-semibold tracking-tight text-[var(--fg)]">
+                <span className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--fg)]">
                   {coverageStats?.reporting ?? 0}
                 </span>
                 {coverageStats?.capable !== null && coverageStats && (
@@ -371,7 +377,7 @@ export function TokenUsageView() {
                   </span>
                 )}
               </div>
-              <div className="mt-2 text-xs text-[var(--fg-dim)]">
+              <div className={coverageStats?.legacyOlder || coverageStats?.unknownVersion ? 'mt-2 text-xs text-[var(--fg-dim)]' : 'mt-2 hidden text-xs text-[var(--fg-dim)] sm:block'}>
                 {coverageStats?.capable !== null && coverageStats ? (
                   <span>
                     {t('可上报', 'Capable')} {coverageStats.capable}
@@ -390,25 +396,23 @@ export function TokenUsageView() {
               </div>
             </div>
 
-            {/* KPI 4: Estimated Cost & Turns */}
-            <div className="tok-card rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--fg-muted)]">
-                  {t('估算成本 / 轮次', 'Est. Cost & Turns')}
-                </span>
-                <span className="font-mono text-[11px] text-[var(--fg-dim)]">USD</span>
+            <div className="tok-card col-span-2 min-w-0 rounded-2xl p-3 sm:col-span-1 sm:p-5" data-testid="kpi-cost">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1 text-xs text-[var(--fg-muted)]">
+                <span>{t('费用与订阅价值', 'Cost and subscription value')}</span>
+                <span>{usage.totalTurns.toLocaleString('en-US')} {t('轮', 'turns')}</span>
               </div>
-              <div
-                data-testid="kpi-cost"
-                className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--fg)]"
-              >
-                {formatUsd(usage.totals.cost_usd)}
-              </div>
-              <div className="mt-2 font-mono text-xs tabular-nums text-[var(--fg-dim)]">
-                {usage.totalTurns.toLocaleString('en-US')} {t('次模型调用轮次', 'reported turns')}
-              </div>
+              <TurnAmounts costs={usage.turnCosts} hourly={usage.totals.cost_usd} turns={usage.totalTurns} summary />
+              {usage.turnCosts && (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--fg-muted)]">
+                  {t('仅估算未出账的 API 调用。订阅等效不计入实付。', 'Only unbilled API calls are estimated. Subscription value is separate from charges.')}
+                </p>
+              )}
             </div>
           </section>
+
+          {networkId && networkId !== 'all' && data?.turn_costs != null && (
+            <SubscriptionComparison key={networkId} network={networkId} fetcher={tokenUsageFetcher} />
+          )}
 
           {/* ② Dual Core Visual Charts: 24h Smooth Curve + 30d GitHub Heatmap Wall */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -436,6 +440,7 @@ export function TokenUsageView() {
 
           {/* ④ Top Consuming Nodes Ranking Table */}
           <TopNodesTable
+            windowLabel={t(`近 ${activeWindowMeta.labelZh}`, `Last ${activeWindowMeta.labelEn}`)}
             nodes={usage.nodes}
             networkTotalTokens={usage.totals.total_tokens}
           />

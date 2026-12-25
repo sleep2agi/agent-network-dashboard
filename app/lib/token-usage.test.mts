@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildDashboardTokenUsageUrl,
+  compareMonthlyFee,
+  subscriptionMonth,
   buildHeatmapGrid,
   buildSmoothAreaGeometry,
   buildTokenUsageHubPath,
@@ -365,6 +367,12 @@ describe('token-usage proxy and page contracts', () => {
     const tableSrc = readRepoFile('app/token-usage/components/TopNodesTable.tsx');
     assert.ok(!tableSrc.includes('单列'));
     assert.ok(!tableSrc.includes('In+Out'));
+    assert.match(tableSrc, /data-testid="node-usage-window">\{windowLabel\}/);
+    assert.match(viewSrc, /windowLabel=\{t\(.*activeWindowMeta\.labelZh.*activeWindowMeta\.labelEn/);
+    assert.match(tableSrc, /overflow-wrap:anywhere[^>]*>\{displayName\}/);
+    assert.doesNotMatch(tableSrc, /truncate[^>]*>\{displayName\}/);
+    const monthSrc = readRepoFile('app/token-usage/components/SubscriptionComparison.tsx');
+    assert.match(monthSrc, /overflow-wrap:anywhere[^>]*>\{row\.alias\}/);
 
     const heatSrc = readRepoFile('app/token-usage/components/DailyHeatmapWall.tsx');
     assert.ok(heatSrc.includes('待 Hub 升级后启用趋势图'));
@@ -375,5 +383,72 @@ describe('token-usage proxy and page contracts', () => {
     assert.ok(sidebarSrc.includes("href: '/token-usage'"));
     assert.ok(paletteSrc.includes("r.push('/token-usage')"));
     assert.ok(proxyGateSrc.includes("'/token-usage'"));
+  });
+});
+
+describe('turn cost coverage', () => {
+  const prices = {
+    turn_count: 2, unpriced_turn_count: 1,
+    actual_cost_usd: 0, estimated_only_usd: null, api_equivalent_usd: 4.5,
+  };
+
+  test('preserves explicit zero, separates comparison and estimates, and joins only visible IDs', () => {
+    const out = normalizeTokenUsageResponse({
+      nodes: [{ node_id: 'one', alias: 'same' }, { node_id: 'two', alias: 'same' }],
+      turn_costs: { totals: prices, nodes: [
+        { ...prices, node_id: 'one' }, { ...prices, node_id: 'absent' }, { ...prices, node_id: 'two', actual_cost_usd: null, estimated_only_usd: 0.02 },
+      ] },
+    });
+    assert.deepEqual(out.turnCosts, prices);
+    assert.equal(out.nodes.length, 2);
+    assert.deepEqual(out.nodes.find(n => n.node_id === 'one')?.turnCosts, prices);
+    assert.equal(out.nodes.find(n => n.node_id === 'two')?.turnCosts?.estimated_only_usd, 0.02);
+    assert.equal(out.nodes.find(n => n.node_id === 'two')?.turnCosts?.actual_cost_usd, null);
+  });
+
+  test('legacy hourly rows do not imply a free turn, invalid and missing fields do not become zero', () => {
+    const old = normalizeTokenUsageResponse({ nodes: [{ node_id: 'old', cost_usd: 0 }] });
+    assert.equal(old.turnCosts, null);
+    assert.equal(old.nodes[0]?.turnCosts, undefined);
+    for (const totals of [{}, { ...prices, turn_count: 0 }, { ...prices, unpriced_turn_count: 3 }, { ...prices, turn_count: 1.1 }]) {
+      assert.equal(normalizeTokenUsageResponse({ turn_costs: { totals } }).turnCosts, null);
+    }
+    for (const actual_cost_usd of [-2, '0', Infinity, '', undefined, false]) {
+      const input = { turn_costs: { totals: { ...prices, actual_cost_usd } } };
+      assert.equal(normalizeTokenUsageResponse(input).turnCosts?.actual_cost_usd, null);
+    }
+  });
+});
+
+describe('monthly subscription comparison', () => {
+  const rows = [
+    { node_id: 'a', turn_count: 4, unpriced_turn_count: 1, api_equivalent_usd: 23.5 },
+    { node_id: 'b', turn_count: 1, unpriced_turn_count: 0, api_equivalent_usd: 0 },
+    { node_id: 'c', turn_count: 1, unpriced_turn_count: 1, api_equivalent_usd: null },
+  ];
+  const sample = {
+    ok: true, network_id: 'n', nodes: [{ node_id: 'a', alias: 'Editor' }],
+    subscription_month: { month: '2026-11', through: '2026-11-01T00', nodes: rows },
+  };
+  test('use only calendar data in scope; keep the monthly fee and arbitrary query params local', () => {
+    assert.equal(buildTokenUsageHubPath(new URLSearchParams('network_id=n&include_subscription_month=1&fee=18')),
+      '/api/token-usage?network_id=n&since_hours=24&include_subscription_month=1');
+    assert.equal(subscriptionMonth(sample, 'other'), null);
+    assert.equal(subscriptionMonth({ ...sample, subscription_month: undefined }, 'n'), null);
+    for (const invalid of [[...rows, rows[0]], [{ ...rows[0], api_equivalent_usd: -1 }]]) {
+      assert.equal(subscriptionMonth({ ...sample, subscription_month: { ...sample.subscription_month, nodes: invalid } }, 'n'), null);
+    }
+  });
+  test('a fee is counted once across shared nodes; unknown prices do not turn into zero', () => {
+    const month = subscriptionMonth(sample, 'n')!;
+    assert.equal(month.nodes[0].alias, 'Editor');
+    assert.deepEqual(compareMonthlyFee(month.nodes, '20'), { turns: 6, unpriced: 2, equivalent: 23.5,
+      validFee: true, ratio: 1.175, difference: 3.5 });
+    assert.equal(compareMonthlyFee([month.nodes[2]], '20').ratio, null);
+    assert.equal(compareMonthlyFee([month.nodes[1]], '12.50').ratio, 0);
+    assert.equal(compareMonthlyFee([], '12.50').difference, null);
+    for (const text of ['', '-1', '0', '1e2', '0.005', '1,000']) {
+      assert.equal(compareMonthlyFee(month.nodes, text).ratio, null);
+    }
   });
 });

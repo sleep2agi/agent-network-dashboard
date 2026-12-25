@@ -49,7 +49,9 @@ See your entire human + AI organization at a glance: the network core sits at th
 
 A minimalist, dual-theme global LLM token audit dashboard designed for full-fleet visibility:
 
-- **`24h / 7d / 30d` Time-Window Switching** with strict `Input + Output` total accounting (`cache_read` is tracked in a dedicated column and never folded into totals) plus an explicit reporting-coverage denominator showing capable vs. legacy nodes.
+- **`24h / 7d / 30d`** shows uncached input, output, and cache reads. Each counts once in the total. Coverage shows how many capable nodes reported usage.
+- **Cost and subscription value** shows billed USD, estimates for API calls without billed amounts, and subscription usage valued at API rates. These figures are separate for both the network and each node. Unknown prices and missing turn details are marked. Older Hubs can show an hourly cost when available.
+- **Monthly subscription comparison** opens on demand at `/token-usage` or `/quota`. Select nodes sharing a plan and enter their combined monthly fee in USD. The fee stays in memory in your browser. The comparison uses only priced subscription turns reported this UTC calendar month. Missing and unpriced turns cannot establish actual savings.
 - **24h Smooth Area Curve**: Local-time monotone spline chart with mint gradient fill and interactive hourly hover/keyboard inspection.
 - **30-Day GitHub-Style Activity Heatmap Wall**: 5-tier mint-green daily intensity grid displaying daily token volume, cost, and active reporting nodes on hover.
 - **Attribution & Rankings**: Distribution bars **By Model** and **By Department / Team**, plus a searchable, sortable **Top Consuming Nodes** table with direct links to each node.

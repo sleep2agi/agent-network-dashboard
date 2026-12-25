@@ -20,7 +20,33 @@ export const TOKEN_USAGE_WINDOWS: readonly TokenUsageWindowOption[] = [
   { key: '30d', sinceHours: 24 * 30, labelZh: '30 天', labelEn: '30d' },
 ] as const;
 
+export interface TurnCosts {
+  turn_count: number;
+  unpriced_turn_count: number;
+  actual_cost_usd: number | null;
+  estimated_only_usd: number | null;
+  api_equivalent_usd: number | null;
+}
+
+function readTurnCosts(raw: unknown): TurnCosts | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const count = r.turn_count;
+  const unknown = r.unpriced_turn_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0 ||
+      typeof unknown !== 'number' || !Number.isSafeInteger(unknown) || unknown < 0 || unknown > count) return null;
+  const price = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  return {
+    turn_count: count, unpriced_turn_count: unknown,
+    actual_cost_usd: price(r.actual_cost_usd),
+    estimated_only_usd: price(r.estimated_only_usd),
+    api_equivalent_usd: price(r.api_equivalent_usd),
+  };
+}
+
 export interface TokenUsageNodeRow {
+  turnCosts?: TurnCosts | null;
   node_id: string;
   alias: string | null;
   input_tokens: number;
@@ -105,9 +131,12 @@ export interface RawTokenUsageResponse {
   by_model?: unknown;
   by_department?: unknown;
   windows?: unknown;
+  turn_costs?: unknown;
+  subscription_month?: unknown;
 }
 
 export interface NormalizedTokenUsage {
+  turnCosts: TurnCosts | null;
   networkId: string | null;
   sinceHours: number;
   note: string | null;
@@ -131,6 +160,7 @@ export const TOKEN_USAGE_PROXY_ALLOWLIST = [
   'include_windows',
   'include_series',
   'include_breakdown',
+  'include_subscription_month',
   'series_days',
   'node_id',
 ] as const;
@@ -161,7 +191,7 @@ export function buildTokenUsageHubPath(searchParams: URLSearchParams): string {
     out.set('since_hours', '24');
   }
 
-  for (const flag of ['include_windows', 'include_series', 'include_breakdown'] as const) {
+  for (const flag of ['include_windows', 'include_series', 'include_breakdown', 'include_subscription_month'] as const) {
     const v = (searchParams.get(flag) || '').trim().toLowerCase();
     if (v === '1' || v === 'true') {
       out.set(flag, '1');
@@ -336,6 +366,14 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
     .filter((x): x is TokenUsageNodeRow => x !== null)
     .sort((a, b) => b.total_tokens - a.total_tokens || b.cache_read_tokens - a.cache_read_tokens);
 
+  const detail = safe.turn_costs as { totals?: unknown; nodes?: unknown } | undefined;
+  const byNode = new Map(nodes.map(node => [node.node_id, node]));
+  if (Array.isArray(detail?.nodes)) {
+    for (const row of detail.nodes) {
+      const node = typeof row?.node_id === 'string' ? byNode.get(row.node_id) : undefined;
+      if (node) node.turnCosts = readTurnCosts(row);
+    }
+  }
   const aggregated = nodes.reduce<TokenUsageTotals>(
     (acc, n) => ({
       input_tokens: acc.input_tokens + n.input_tokens,
@@ -406,6 +444,7 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
   const totalTurns = nodes.reduce((sum, n) => sum + n.turns, 0);
 
   return {
+    turnCosts: readTurnCosts(detail?.totals),
     networkId: typeof safe.network_id === 'string' ? safe.network_id : null,
     sinceHours: typeof safe.since_hours === 'number' && Number.isFinite(safe.since_hours) ? safe.since_hours : 24,
     note: typeof safe.note === 'string' && safe.note.trim() ? safe.note.trim() : null,
@@ -703,4 +742,42 @@ export function buildSmoothAreaGeometry(
     : [{ value: 0, y: baselineY }];
 
   return { points, linePath, areaPath, maxValue: rawMax, baselineY, yTicks };
+}
+
+export type SubscriptionNode = {
+  id: string; alias: string; turns: number; unpriced: number; equivalent: number | null;
+};
+
+export function subscriptionMonth(data: RawTokenUsageResponse, network: string) {
+  if (!network || network === 'all' || !data.ok || data.network_id !== network) return null;
+  const raw = data.subscription_month as { month?: unknown; through?: unknown; nodes?: unknown } | undefined;
+  if (typeof raw?.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(raw.month)
+    || typeof raw.through !== 'string' || !raw.through.startsWith(raw.month + '-')
+    || !Array.isArray(raw.nodes)) return null;
+  const aliases = new Map<string, string>();
+  if (Array.isArray(data.nodes)) for (const row of data.nodes) {
+    if (typeof row?.alias === 'string' && row.alias) aliases.set(row.node_id, row.alias);
+  }
+  const nodes = new Map<string, SubscriptionNode>();
+  for (const row of raw.nodes) {
+    const id = row?.node_id;
+    const value = readTurnCosts(row);
+    if (!value || typeof id !== 'string' || !id || nodes.has(id)
+      || (value.turn_count === value.unpriced_turn_count) !== (value.api_equivalent_usd === null)) return null;
+    nodes.set(id, { id, alias: aliases.get(id) || id, turns: value.turn_count,
+      unpriced: value.unpriced_turn_count, equivalent: value.api_equivalent_usd });
+  }
+  return { month: raw.month, nodes: [...nodes.values()].sort((a, b) => (b.equivalent ?? -1) - (a.equivalent ?? -1)) };
+}
+
+export function compareMonthlyFee(nodes: SubscriptionNode[], feeText: string) {
+  const fee = /^\d{1,9}(?:\.\d{1,2})?$/.test(feeText.trim()) ? Number(feeText) : 0;
+  const turns = nodes.reduce((n, row) => n + row.turns, 0);
+  const unpriced = nodes.reduce((n, row) => n + row.unpriced, 0);
+  const equivalent = turns > unpriced ? Number(nodes.reduce((n, row) => n + (row.equivalent ?? 0), 0).toFixed(8)) : null;
+  return {
+    turns, unpriced, equivalent, validFee: fee > 0,
+    ratio: fee && equivalent !== null ? equivalent / fee : null,
+    difference: fee && equivalent !== null ? Number((equivalent - fee).toFixed(8)) : null,
+  };
 }
