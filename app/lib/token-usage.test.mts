@@ -16,6 +16,7 @@ import {
   formatTokensCompact,
   formatTokensExact,
   formatUsd,
+  formatAmount,
   normalizeTokenUsageResponse,
   parseUtcHourBucket,
   strictTotalTokens,
@@ -442,7 +443,7 @@ describe('monthly subscription comparison', () => {
   test('a fee is counted once across shared nodes; unknown prices do not turn into zero', () => {
     const month = subscriptionMonth(sample, 'n')!;
     assert.equal(month.nodes[0].alias, 'Editor');
-    assert.deepEqual(compareMonthlyFee(month.nodes, '20'), { turns: 6, unpriced: 2, equivalent: 23.5,
+    assert.deepEqual(compareMonthlyFee(month.nodes, '20'), { turns: 6, unpriced: 2, priced: 4, equivalent: 23.5,
       validFee: true, ratio: 1.175, difference: 3.5 });
     assert.equal(compareMonthlyFee([month.nodes[2]], '20').ratio, null);
     assert.equal(compareMonthlyFee([month.nodes[1]], '12.50').ratio, 0);
@@ -451,4 +452,28 @@ describe('monthly subscription comparison', () => {
       assert.equal(compareMonthlyFee(month.nodes, text).ratio, null);
     }
   });
+});
+
+test('currency totals keep zero amounts, never exchange currencies and exclude unknown turns', () => {
+  const row = { node_id: 'mix', turn_count: 5, unpriced_turn_count: 1, cny_turn_count: 3,
+    api_equivalent_usd: 11, api_equivalent_cny: 88, estimated_cost_cny: 0 };
+  const read = (r: object) => subscriptionMonth({ ok: true, network_id: 'n',
+    subscription_month: { month: '2026-11', through: '2026-11-08T12', nodes: [r] } }, 'n');
+  const mixed = read(row)!;
+  const usd = compareMonthlyFee(mixed.nodes, '22', 'USD');
+  assert.equal(usd.priced, 1);
+  assert.equal(usd.ratio, .5);
+  const cny = compareMonthlyFee(mixed.nodes, '22', 'CNY');
+  assert.equal(cny.priced, 3);
+  assert.equal(cny.difference, 66);
+  assert.equal(cny.ratio, 4);
+  assert.equal(cny.unpriced, 1);
+  const pureCny = read({ ...row, cny_turn_count: 4, api_equivalent_usd: null, api_equivalent_cny: 0 })!;
+  assert.equal(compareMonthlyFee(pureCny.nodes, '10').equivalent, null);
+  assert.equal(compareMonthlyFee(pureCny.nodes, '10', 'CNY').ratio, 0);
+  for (const cny_turn_count of [0, 1.1, 4, 8, '3', -1]) assert.equal(read({ ...row, cny_turn_count }), null);
+  const costs = normalizeTokenUsageResponse({ turn_costs: { totals: row } }).turnCosts!;
+  assert.equal(costs.estimated_cost_cny, 0);
+  assert.equal(costs.api_equivalent_cny, 88);
+  assert.equal(formatAmount(.003, 'CNY'), '<¥0.01');
 });

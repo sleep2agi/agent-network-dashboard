@@ -65,6 +65,7 @@ export function UsageDetails({ usage, alias, session = false }: { usage?: Usage;
       <span className="font-medium text-[var(--fg)]">{alias && `${alias} · `}{title}</span>
       {' · '}<span className="inline-block max-w-full">{labels.tokens}</span>
       {' · '}<span className="inline-block max-w-full font-medium text-[var(--fg)]">{labels.fees[0]}</span>{labels.partial}
+      {labels.fees.length > 1 && <span>{zh ? ` · 另 ${labels.fees.length - 1} 项` : ` · ${labels.fees.length - 1} more`}</span>}
       {labels.hitRate && <> · <span className="inline-block">{labels.hitRate}</span></>}
     </summary>
     <p className="flex flex-wrap gap-x-2">{labels.counts.map(count => <span key={count}>{count}</span>)}</p>

@@ -1,31 +1,33 @@
 'use client';
 
 import { useT } from '@/app/lib/ui-lang';
-import { formatUsd, type TurnCosts } from '@/app/lib/token-usage';
+import { formatAmount, type TurnCosts } from '@/app/lib/token-usage';
 
 export function TurnAmounts({ costs, hourly, turns, summary }: {
   costs?: TurnCosts | null; hourly: number; turns: number; summary?: boolean;
 }) {
   const t = useT();
   const lines = costs ? [
-    [t('实付', 'Billed'), costs.actual_cost_usd],
-    [t('API 估算', 'API estimate'), costs.estimated_only_usd],
-    [t('订阅等效', 'API equivalent'), costs.api_equivalent_usd],
+    [t('实付', 'Billed'), costs.actual_cost_usd, 'USD'],
+    [t('API 估算', 'API estimate'), costs.estimated_only_usd, 'USD'],
+    [t('API 估算', 'API estimate'), costs.estimated_cost_cny, 'CNY'],
+    [t('订阅等效', 'API equivalent'), costs.api_equivalent_usd, 'USD'],
+    [t('订阅等效', 'API equivalent'), costs.api_equivalent_cny, 'CNY'],
   ] as const : [
-    [t('小时汇总', 'Hourly total'), hourly > 0 ? hourly : null],
+    [t('小时汇总', 'Hourly total'), hourly > 0 ? hourly : null, 'USD'],
   ] as const;
-  const priced = lines.flatMap(([label, amount]) => amount === null ? [] : [{ label, amount }]);
+  const priced = lines.flatMap(([label, amount, currency]) => amount == null ? [] : [{ label, amount, currency }]);
   const missing = costs && Math.max(0, turns - costs.turn_count);
   return (
     <div className={summary ? 'flex flex-wrap gap-x-4 gap-y-1.5 sm:block sm:space-y-1.5' : 'flex flex-wrap gap-x-3 gap-y-1 sm:flex-col sm:items-end'}>
-      {priced.map(({ label, amount }) => (
-        <div key={label} className={`flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-xs text-[var(--fg-muted)] ${summary ? 'max-sm:flex-col' : ''}`}>
+      {priced.map(({ label, amount, currency }) => (
+        <div key={label + currency} className={`flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-xs text-[var(--fg-muted)] ${summary ? 'max-sm:flex-col' : ''}`}>
           <span>{label}</span>
           <span
             className={`break-all font-medium tabular-nums text-[var(--fg)] ${summary ? 'text-base' : ''}`}
-            title={`${amount} USD`}
+            title={`${amount} ${currency}`}
           >
-            {formatUsd(amount)}
+            {formatAmount(amount, currency)}
           </span>
         </div>
       ))}

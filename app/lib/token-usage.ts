@@ -26,6 +26,8 @@ export interface TurnCosts {
   actual_cost_usd: number | null;
   estimated_only_usd: number | null;
   api_equivalent_usd: number | null;
+  estimated_cost_cny?: number;
+  api_equivalent_cny?: number;
 }
 
 function readTurnCosts(raw: unknown): TurnCosts | null {
@@ -37,7 +39,11 @@ function readTurnCosts(raw: unknown): TurnCosts | null {
       typeof unknown !== 'number' || !Number.isSafeInteger(unknown) || unknown < 0 || unknown > count) return null;
   const price = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  const estimated = price(r.estimated_cost_cny);
+  const equivalent = price(r.api_equivalent_cny);
   return {
+    ...(estimated === null ? {} : { estimated_cost_cny: estimated }),
+    ...(equivalent === null ? {} : { api_equivalent_cny: equivalent }),
     turn_count: count, unpriced_turn_count: unknown,
     actual_cost_usd: price(r.actual_cost_usd),
     estimated_only_usd: price(r.estimated_only_usd),
@@ -485,6 +491,13 @@ export function formatTokensExact(value: number): string {
   return Math.round(nonNegNum(value)).toLocaleString('en-US');
 }
 
+export type Currency = 'USD' | 'CNY';
+
+export function formatAmount(value: number, currency: Currency) {
+  const amount = formatUsd(value);
+  return currency === 'USD' ? amount : amount.replace('$', '¥');
+}
+
 export function formatUsd(value: number): string {
   const n = nonNegNum(value);
   if (n === 0) return '$0.00';
@@ -746,6 +759,7 @@ export function buildSmoothAreaGeometry(
 
 export type SubscriptionNode = {
   id: string; alias: string; turns: number; unpriced: number; equivalent: number | null;
+  cny: number | null; cnyTurns: number;
 };
 
 export function subscriptionMonth(data: RawTokenUsageResponse, network: string) {
@@ -762,21 +776,27 @@ export function subscriptionMonth(data: RawTokenUsageResponse, network: string) 
   for (const row of raw.nodes) {
     const id = row?.node_id;
     const value = readTurnCosts(row);
+    const cnyTurns = row?.cny_turn_count ?? 0;
     if (!value || typeof id !== 'string' || !id || nodes.has(id)
-      || (value.turn_count === value.unpriced_turn_count) !== (value.api_equivalent_usd === null)) return null;
+      || !Number.isSafeInteger(cnyTurns) || cnyTurns < 0 || cnyTurns > value.turn_count - value.unpriced_turn_count
+      || (cnyTurns === 0) !== (value.api_equivalent_cny == null)
+      || (value.turn_count === value.unpriced_turn_count + cnyTurns) !== (value.api_equivalent_usd === null)) return null;
     nodes.set(id, { id, alias: aliases.get(id) || id, turns: value.turn_count,
-      unpriced: value.unpriced_turn_count, equivalent: value.api_equivalent_usd });
+      cny: value.api_equivalent_cny ?? null, cnyTurns, unpriced: value.unpriced_turn_count, equivalent: value.api_equivalent_usd });
   }
   return { month: raw.month, nodes: [...nodes.values()].sort((a, b) => (b.equivalent ?? -1) - (a.equivalent ?? -1)) };
 }
 
-export function compareMonthlyFee(nodes: SubscriptionNode[], feeText: string) {
+export function compareMonthlyFee(nodes: SubscriptionNode[], feeText: string, currency: Currency = 'USD') {
   const fee = /^\d{1,9}(?:\.\d{1,2})?$/.test(feeText.trim()) ? Number(feeText) : 0;
   const turns = nodes.reduce((n, row) => n + row.turns, 0);
   const unpriced = nodes.reduce((n, row) => n + row.unpriced, 0);
-  const equivalent = turns > unpriced ? Number(nodes.reduce((n, row) => n + (row.equivalent ?? 0), 0).toFixed(8)) : null;
+  const cnyTurns = nodes.reduce((n, row) => n + row.cnyTurns, 0);
+  const priced = currency === 'USD' ? turns - unpriced - cnyTurns : cnyTurns;
+  const total = nodes.reduce((n, row) => n + ((currency === 'USD' ? row.equivalent : row.cny) ?? 0), 0);
+  const equivalent = priced > 0 ? Number(total.toFixed(8)) : null;
   return {
-    turns, unpriced, equivalent, validFee: fee > 0,
+    turns, unpriced, priced, equivalent, validFee: fee > 0,
     ratio: fee && equivalent !== null ? equivalent / fee : null,
     difference: fee && equivalent !== null ? Number((equivalent - fee).toFixed(8)) : null,
   };

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import { useT } from '@/app/lib/ui-lang';
-import { compareMonthlyFee, formatUsd, subscriptionMonth, type RawTokenUsageResponse, type SubscriptionNode } from '@/app/lib/token-usage';
+import { compareMonthlyFee, formatAmount, type Currency, subscriptionMonth, type RawTokenUsageResponse, type SubscriptionNode } from '@/app/lib/token-usage';
 
 export function SubscriptionComparison({ network, fetcher }: {
   network: string; fetcher: (path: string) => Promise<RawTokenUsageResponse>;
@@ -39,10 +39,13 @@ export function SubscriptionComparison({ network, fetcher }: {
 
 function Calculator({ month, nodes }: { month: string; nodes: SubscriptionNode[] }) {
   const t = useT();
+  const [currency, setCurrency] = useState<Currency>(() =>
+    nodes.some(row => row.cny !== null) && nodes.every(row => row.equivalent === null) ? 'CNY' : 'USD');
   const [fee, setFee] = useState('');
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const included = picked ? nodes.filter(row => picked.has(row.id)) : nodes;
-  const { equivalent, unpriced, turns, validFee, ratio, difference } = compareMonthlyFee(included, fee);
+  const { equivalent, unpriced, priced, turns, validFee, ratio, difference } = compareMonthlyFee(included, fee, currency);
+  const other = turns - unpriced - priced;
   const pct = ratio === null ? '' : ratio > 0 && ratio < 0.001 ? '<0.1%'
     : ratio < 1 && ratio > 0.9995 ? '<100%'
     : (ratio * 100).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
@@ -51,8 +54,9 @@ function Calculator({ month, nodes }: { month: string; nodes: SubscriptionNode[]
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-[var(--fg-muted)]">
         <span>{month} UTC</span>
         <span>{t(`已选 ${included.length} / ${nodes.length} 个节点`, `${included.length} of ${nodes.length} nodes`)}</span>
-        <span>{t(`已定价 ${turns - unpriced} / ${turns} 轮`, `${turns - unpriced} of ${turns} turns priced`)}</span>
-        {unpriced > 0 && <span>{t(`${unpriced} 轮未计入`, `${unpriced} unpriced turns omitted`)}</span>}
+        <span>{t(`计入 ${priced} / ${turns} 轮`, `${priced} of ${turns} turns included`)}</span>
+        {unpriced > 0 && <span>{t(`${unpriced} 轮未定价`, `${unpriced} unpriced ${unpriced === 1 ? 'turn' : 'turns'} omitted`)}</span>}
+        {other > 0 && <span>{t(`${other} 轮币种不同，未折算`, `${other} in another currency, no conversion`)}</span>}
       </div>
       {nodes.length > 1 && <details className="mb-3 text-xs">
         <summary className="cursor-pointer py-1 font-medium">{t('选择共用同一套餐的节点', 'Select nodes sharing a plan')}</summary>
@@ -69,24 +73,32 @@ function Calculator({ month, nodes }: { month: string; nodes: SubscriptionNode[]
               setPicked(next);
             }} />
             <span className="min-w-0 flex-1 text-pretty [overflow-wrap:anywhere]" title={row.id}>{row.alias}</span>
-            <span className="tabular-nums">{row.equivalent === null ? t('未定价', 'Unpriced') : formatUsd(row.equivalent)}</span>
+            <span className="text-right tabular-nums">
+              {[row.equivalent === null ? '' : formatAmount(row.equivalent, 'USD'),
+                row.cny === null ? '' : formatAmount(row.cny, 'CNY')].filter(Boolean).join(' · ') || t('未定价', 'Unpriced')}
+            </span>
           </label>)}
         </div>
       </details>}
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3 tabular-nums">
-        <label className="flex flex-wrap items-center gap-2 text-xs">
-          {t('所选套餐月费（USD）', 'Monthly fee for selection (USD)')}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label htmlFor="monthly-fee">{t('所选套餐月费', 'Monthly fee for selection')}</label>
+          <select aria-label={t('月费币种', 'Fee currency')} value={currency}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 text-sm"
+            onChange={e => { setCurrency(e.target.value === 'CNY' ? 'CNY' : 'USD'); setFee(''); }}>
+            <option value="USD">USD</option><option value="CNY">CNY</option>
+          </select>
           <input type="text" inputMode="decimal" autoComplete="off" value={fee} onChange={e => setFee(e.target.value)}
-            data-testid="monthly-fee" maxLength={12} placeholder="0.00" aria-invalid={!!fee && !validFee}
+            id="monthly-fee" data-testid="monthly-fee" maxLength={12} placeholder="0.00" aria-invalid={!!fee && !validFee}
             className="w-24 rounded-lg border border-[var(--border)] bg-transparent p-2 text-base" />
-        </label>
+        </div>
         <div role="status" className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {!included.length ? t('请先选择节点', 'Select a node')
             : equivalent === null ? t('暂无可折算的单轮用量', 'No priced usage to compare')
-            : <><span>{t('API 等效', 'API equivalent')} <strong>{formatUsd(equivalent)}</strong></span>
+            : <><span>{t('API 等效', 'API equivalent')} <strong>{formatAmount(equivalent, currency)}</strong></span>
               {difference !== null && <span>{t(`相当于月费的 ${pct}`, `${pct} of the monthly fee`)}</span>}
               {difference !== null && difference !== 0 && <span>
-                {difference > 0 ? t('高于月费', 'Above fee') : t('低于月费', 'Below fee')} {formatUsd(Math.abs(difference))}
+                {difference > 0 ? t('高于月费', 'Above fee') : t('低于月费', 'Below fee')} {formatAmount(Math.abs(difference), currency)}
               </span>}</>}
           {fee && !validFee && <span>{t('请输入正数，最多两位小数', 'Enter a positive amount with up to two decimals')}</span>}
         </div>
