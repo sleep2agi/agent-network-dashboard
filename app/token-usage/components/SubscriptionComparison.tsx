@@ -68,7 +68,7 @@ function Calculator({ month, nodes }: { month: string; nodes: SubscriptionNode[]
               else next.delete(row.id);
               setPicked(next);
             }} />
-            <span className="min-w-0 flex-1 truncate" title={row.id}>{row.alias}</span>
+            <span className="min-w-0 flex-1 text-pretty [overflow-wrap:anywhere]" title={row.id}>{row.alias}</span>
             <span className="tabular-nums">{row.equivalent === null ? t('未定价', 'Unpriced') : formatUsd(row.equivalent)}</span>
           </label>)}
         </div>

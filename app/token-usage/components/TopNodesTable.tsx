@@ -14,11 +14,12 @@ import { useT } from '@/app/lib/ui-lang';
 interface TopNodesTableProps {
   nodes: TokenUsageNodeRow[];
   networkTotalTokens: number;
+  windowLabel: string;
 }
 
 type SortKey = 'total' | 'cache' | 'turns';
 
-export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps) {
+export function TopNodesTable({ nodes, networkTotalTokens, windowLabel }: TopNodesTableProps) {
   const t = useT();
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('total');
@@ -54,18 +55,19 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold tracking-tight text-[var(--fg)]">
               {t('节点用量', 'Top Consuming Nodes')}
             </h2>
             <span className="rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
               {nodes.length}
             </span>
+            <span className="text-xs text-[var(--fg-muted)]" data-testid="node-usage-window">{windowLabel}</span>
           </div>
           <p className="mt-0.5 text-xs text-[var(--fg-dim)]">
             {t(
-              '总量包含缓存读取。估算只计未上报账单的 API 调用，订阅等效金额单独展示。',
-              'Totals include cache reads. Estimates cover API turns without a bill. Subscription value is shown separately.',
+              '总量包含缓存读取。',
+              'Totals include cache reads.',
             )}
           </p>
         </div>
@@ -182,11 +184,11 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                         {href ? (
                           <Link
                             href={href}
-                            className="inline-flex items-center gap-1.5 font-medium text-[var(--fg)] transition-colors hover:text-[var(--accent-text)]"
+                            className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--fg)] transition-colors hover:text-[var(--accent-text)]"
                           >
-                            <span className="truncate">{displayName}</span>
+                            <span className="min-w-0 text-pretty [overflow-wrap:anywhere]">{displayName}</span>
                             <svg
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--fg-dim)] opacity-0 transition-opacity group-hover:opacity-100"
+                              className="hidden h-3.5 w-3.5 shrink-0 sm:block text-[var(--fg-dim)] opacity-0 transition-opacity group-hover:opacity-100"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -197,7 +199,7 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                             </svg>
                           </Link>
                         ) : (
-                          <span className="truncate font-mono font-medium text-[var(--fg)]">{displayName}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere] font-mono font-medium text-[var(--fg)]">{displayName}</span>
                         )}
                         <span className="break-all text-[11px] text-[var(--fg-dim)]">
                           {row.models > 0

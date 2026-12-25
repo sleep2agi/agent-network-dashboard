@@ -367,6 +367,12 @@ describe('token-usage proxy and page contracts', () => {
     const tableSrc = readRepoFile('app/token-usage/components/TopNodesTable.tsx');
     assert.ok(!tableSrc.includes('单列'));
     assert.ok(!tableSrc.includes('In+Out'));
+    assert.match(tableSrc, /data-testid="node-usage-window">\{windowLabel\}/);
+    assert.match(viewSrc, /windowLabel=\{t\(.*activeWindowMeta\.labelZh.*activeWindowMeta\.labelEn/);
+    assert.match(tableSrc, /overflow-wrap:anywhere[^>]*>\{displayName\}/);
+    assert.doesNotMatch(tableSrc, /truncate[^>]*>\{displayName\}/);
+    const monthSrc = readRepoFile('app/token-usage/components/SubscriptionComparison.tsx');
+    assert.match(monthSrc, /overflow-wrap:anywhere[^>]*>\{row\.alias\}/);
 
     const heatSrc = readRepoFile('app/token-usage/components/DailyHeatmapWall.tsx');
     assert.ok(heatSrc.includes('待 Hub 升级后启用趋势图'));

@@ -402,6 +402,11 @@ export function TokenUsageView() {
                 <span>{usage.totalTurns.toLocaleString('en-US')} {t('轮', 'turns')}</span>
               </div>
               <TurnAmounts costs={usage.turnCosts} hourly={usage.totals.cost_usd} turns={usage.totalTurns} summary />
+              {usage.turnCosts && (
+                <p className="mt-2 text-xs leading-relaxed text-[var(--fg-muted)]">
+                  {t('仅估算未出账的 API 调用。订阅等效不计入实付。', 'Only unbilled API calls are estimated. Subscription value is separate from charges.')}
+                </p>
+              )}
             </div>
           </section>
 
@@ -435,6 +440,7 @@ export function TokenUsageView() {
 
           {/* ④ Top Consuming Nodes Ranking Table */}
           <TopNodesTable
+            windowLabel={t(`近 ${activeWindowMeta.labelZh}`, `Last ${activeWindowMeta.labelEn}`)}
             nodes={usage.nodes}
             networkTotalTokens={usage.totals.total_tokens}
           />
