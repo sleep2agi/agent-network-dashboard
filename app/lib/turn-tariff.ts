@@ -8,6 +8,11 @@ export type Rule = {
 };
 export type Tariff = { revision: number; rule: Rule | null };
 
+export function manualModelId(value: string) {
+  const id = value.trim();
+  return id && id.length <= 100 && id.toLowerCase() !== 'unknown' ? id : null;
+}
+
 export function pricingPath(network: string, node: string, model?: string) {
   const query = new URLSearchParams({ network_id: network, node_id: node });
   if (model) query.set('model', model);
@@ -15,7 +20,7 @@ export function pricingPath(network: string, node: string, model?: string) {
   return '/api/hub/token-usage/pricing?' + query;
 }
 
-export function parseRates(form: FormData, ids: number[]): Rule | 'rates' | 'hours' {
+export function parseRates(form: FormData, ids: number[]): Rule | 'rates' | 'hours' | 'full-day' {
   const currency = form.get('currency'), billing_mode = form.get('billing_mode');
   const read = (name: string) => {
     const raw = form.get(name);
@@ -37,7 +42,8 @@ export function parseRates(form: FormData, ids: number[]): Rule | 'rates' | 'hou
     if (!price) return 'rates';
     const start = read(key + 'start'), end = read(key + 'end');
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= 24 ||
-        end < 0 || end > 24 || start === end || (start === 0 && end === 24)) return 'hours';
+        end < 0 || end > 24 || start === end) return 'hours';
+    if (start === 0 && end === 24) return 'full-day';
     for (let h = start; h < (end < start ? end + 24 : end); h++) {
       if (covered.has(h % 24)) return 'hours';
       covered.add(h % 24);

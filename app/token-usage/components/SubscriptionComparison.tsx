@@ -59,13 +59,13 @@ function Calculator({ month, nodes }: { month: string; nodes: SubscriptionNode[]
         {other > 0 && <span>{t(`${other} 轮币种不同，未折算`, `${other} in another currency, no conversion`)}</span>}
       </div>
       {nodes.length > 1 && <details className="mb-3 text-xs">
-        <summary className="cursor-pointer py-1 font-medium">{t('选择共用同一套餐的节点', 'Select nodes sharing a plan')}</summary>
+        <summary className="min-h-11 cursor-pointer py-3 font-medium sm:min-h-0 sm:py-1">{t('选择共用同一套餐的节点', 'Select nodes sharing a plan')}</summary>
         <div className="my-1 flex gap-4">
-          <button type="button" className="py-2 underline" onClick={() => setPicked(null)}>{t('全选', 'Select all')}</button>
-          <button type="button" className="py-2 underline" onClick={() => setPicked(new Set())}>{t('清空', 'Clear')}</button>
+          <button type="button" className="min-h-11 min-w-11 py-2 underline sm:min-h-0 sm:min-w-0" onClick={() => setPicked(null)}>{t('全选', 'Select all')}</button>
+          <button type="button" className="min-h-11 min-w-11 py-2 underline sm:min-h-0 sm:min-w-0" onClick={() => setPicked(new Set())}>{t('清空', 'Clear')}</button>
         </div>
         <div className="grid max-h-44 gap-x-4 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-          {nodes.map(row => <label key={row.id} className="flex min-w-0 items-center gap-2 py-2">
+          {nodes.map(row => <label key={row.id} className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 py-2 sm:min-h-0">
             <input type="checkbox" checked={!picked || picked.has(row.id)} onChange={e => {
               const next = new Set(picked ?? nodes.map(n => n.id));
               if (e.currentTarget.checked) next.add(row.id);

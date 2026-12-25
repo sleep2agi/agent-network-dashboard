@@ -17,9 +17,10 @@ export type Usage = {
 };
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
-function price(value: number | null | undefined) {
+function price(value: number | null | undefined, symbol: '$' | '¥', estimated = false) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  return value > 0 && value < 0.000001 ? '<$0.000001' : usd.format(value);
+  if (value > 0 && value < 0.000001) return `<${symbol}0.000001`;
+  return (estimated ? '≈ ' : '') + usd.format(value).replace('$', symbol);
 }
 
 export function usageLabels(u: Usage, zh: boolean) {
@@ -30,18 +31,18 @@ export function usageLabels(u: Usage, zh: boolean) {
   const input = u.uncached_input_tokens + cache;
   const total = (input + u.output_tokens).toLocaleString('en-US');
   const cached = cache ? (zh ? `（含缓存 ${cache}）` : ` (incl. ${cache} cached)`) : '';
-  const actual = price(u.actual_cost_usd);
-  const estimate = price(u.estimated_cost_usd);
-  const equivalent = price(u.api_equivalent_usd);
-  const estimateCny = price(u.estimated_cost_cny)?.replace('$', '¥');
-  const equivalentCny = price(u.api_equivalent_cny)?.replace('$', '¥');
+  const actual = price(u.actual_cost_usd, '$');
+  const estimate = price(u.estimated_cost_usd, '$', true);
+  const equivalent = price(u.api_equivalent_usd, '$', true);
+  const estimateCny = price(u.estimated_cost_cny, '¥', true);
+  const equivalentCny = price(u.api_equivalent_cny, '¥', true);
   const fees: string[] = [];
   if (actual) fees.push(`${zh ? '实付' : 'Paid'} ${actual}`);
   if (u.pricing_status !== 'unknown') {
-    if (estimate) fees.push(`${zh ? 'API 估算' : 'API estimate'} ≈ ${estimate}`);
-    if (estimateCny) fees.push(`${zh ? 'API 估算' : 'API estimate'} ≈ ${estimateCny}`);
-    if (equivalentCny) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ≈ ${equivalentCny}`);
-    if (equivalent) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ≈ ${equivalent}`);
+    if (estimate) fees.push(`${zh ? 'API 估算' : 'API estimate'} ${estimate}`);
+    if (estimateCny) fees.push(`${zh ? 'API 估算' : 'API estimate'} ${estimateCny}`);
+    if (equivalentCny) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ${equivalentCny}`);
+    if (equivalent) fees.push(`${zh ? 'API 等效' : 'API equivalent'} ${equivalent}`);
   }
   if (!fees.length) fees.push(zh ? '价格未知' : 'Price unknown');
   const partial = u.pricing_status === 'partial' ? (zh ? ' · 含未定价轮次' : ' · Some turns unpriced') : '';
