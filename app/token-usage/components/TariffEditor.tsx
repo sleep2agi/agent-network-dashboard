@@ -40,10 +40,10 @@ export default function TariffEditor({ network, nodes, close }: {
   const options = new Map([...nodes, ...extra].map(row => [row.node_id, row.alias || row.node_id]));
   return <dialog ref={dialog} aria-labelledby="tariff-title"
     onCancel={e => { e.preventDefault(); if (!saving) close(); }}
-    className="m-auto max-h-[90dvh] w-[min(94vw,32rem)] rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--fg)] shadow-xl backdrop:bg-black/45">
+    className="m-auto max-h-[90dvh] w-[min(94vw,32rem)] rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--fg)] shadow-xl backdrop:bg-[var(--scrim)]">
     <div className="space-y-4 p-4 text-sm sm:p-6">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="tariff-title" className="text-lg font-semibold">{t('模型费率', 'Model rates')}</h2>
+        <h2 id="tariff-title" className="text-xl font-semibold">{t('模型费率', 'Model rates')}</h2>
         <button type="button" className={ghost} disabled={saving} onClick={close}>{t('关闭', 'Close')}</button>
       </div>
       {!model ? <>
@@ -90,7 +90,7 @@ function ModelPicker({ path, select }: { path: string; select: (model: string) =
       <p className="mb-1">{t('已配置和最近使用的模型', 'Configured and recent models')}</p>
       <div className="max-h-52 divide-y divide-[var(--border)] overflow-y-auto">
         {data.models.map(id => <button type="button" key={id} onClick={() => select(id)}
-          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-2 text-left hover:bg-[var(--bg-elevated)]">
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2 text-left hover:bg-[var(--bg-elevated)]">
           <span className="[overflow-wrap:anywhere]">{id}</span>
           <span className="shrink-0 text-xs text-[var(--accent-text)]">{data.configured.includes(id) ? t('编辑费率', 'Edit rates') : t('设置费率', 'Set rates')}</span>
         </button>)}
