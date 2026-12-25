@@ -6,9 +6,9 @@ import {
   formatSharePct,
   formatTokensCompact,
   formatTokensExact,
-  formatUsd,
   type TokenUsageNodeRow,
 } from '@/app/lib/token-usage';
+import { TurnAmounts } from './TurnAmounts';
 import { useT } from '@/app/lib/ui-lang';
 
 interface TopNodesTableProps {
@@ -48,15 +48,15 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
 
   return (
     <section
-      aria-label={t('Top 消耗节点排行', 'Top Consuming Nodes')}
+      aria-label={t('节点用量', 'Top Consuming Nodes')}
       data-testid="token-usage-nodes-card"
-      className="tok-card rounded-2xl p-5"
+      className="tok-card min-w-0 rounded-2xl p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold tracking-tight text-[var(--fg)]">
-              {t('Top 消耗节点排行', 'Top Consuming Nodes')}
+              {t('节点用量', 'Top Consuming Nodes')}
             </h2>
             <span className="rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
               {nodes.length}
@@ -64,8 +64,8 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
           </div>
           <p className="mt-0.5 text-xs text-[var(--fg-dim)]">
             {t(
-              '点击节点进入详情；总消耗为输入、输出与缓存读取之和。',
-              'Click a node to open details; totals include input, output, and cache reads.',
+              '总量包含缓存读取。估算只计未上报账单的 API 调用，订阅等效金额单独展示。',
+              'Totals include cache reads. Estimates cover API turns without a bill. Subscription value is shown separately.',
             )}
           </p>
         </div>
@@ -130,8 +130,8 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
         </div>
       ) : (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
+          <table className="block w-full border-collapse text-left text-xs sm:table">
+            <thead className="hidden sm:table-header-group">
               <tr className="border-b border-[var(--border)] text-[11px] font-medium text-[var(--fg-dim)]">
                 <th className="w-10 py-2.5 pr-2 font-medium">#</th>
                 <th className="py-2.5 pr-4 font-medium">{t('节点', 'Node')}</th>
@@ -150,12 +150,12 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                 <th className="hidden py-2.5 pr-4 text-right font-medium md:table-cell">
                   {t('轮次', 'Turns')}
                 </th>
-                <th className="hidden py-2.5 text-right font-medium lg:table-cell">
-                  {t('估算成本', 'Est. Cost')}
+                <th className="py-2.5 text-right font-medium">
+                  {t('费用与等效金额', 'Cost and value')}
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)]">
+            <tbody className="block divide-y divide-[var(--border)] sm:table-row-group">
               {filtered.map((row, index) => {
                 const rank = index + 1;
                 const displayName = row.alias || row.node_id;
@@ -170,13 +170,14 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                 return (
                   <tr
                     key={row.node_id}
-                    className="group transition-colors hover:bg-[var(--hover-tint)]"
+                    data-testid="node-usage-row"
+                    className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 py-3 transition-colors hover:bg-[var(--hover-tint)] sm:table-row sm:py-0"
                   >
-                    <td className="py-3 pr-2 font-mono text-[11px] tabular-nums text-[var(--fg-dim)]">
+                    <td className="hidden py-3 pr-2 font-mono sm:table-cell text-[11px] tabular-nums text-[var(--fg-dim)]">
                       {rank}
                     </td>
 
-                    <td className="py-3 pr-4">
+                    <td className="min-w-0 pr-2 sm:max-w-48 sm:py-3 sm:pr-4">
                       <div className="flex flex-col gap-0.5">
                         {href ? (
                           <Link
@@ -196,21 +197,21 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                             </svg>
                           </Link>
                         ) : (
-                          <span className="font-mono font-medium text-[var(--fg)]">{displayName}</span>
+                          <span className="truncate font-mono font-medium text-[var(--fg)]">{displayName}</span>
                         )}
-                        <span className="font-mono text-[11px] text-[var(--fg-dim)]">
+                        <span className="break-all text-[11px] text-[var(--fg-dim)]">
                           {row.models > 0
                             ? `${row.models} ${t('模型', 'models')}`
                             : row.node_id}
                           <span className="sm:hidden">
                             {' · '}
-                            {t('入', 'In')} {formatTokensCompact(row.input_tokens)} / {t('出', 'Out')} {formatTokensCompact(row.output_tokens)}
+                            {row.turns} {t('轮', 'turns')}
                           </span>
                         </span>
                       </div>
                     </td>
 
-                    <td className="py-3 pr-4 text-right font-mono tabular-nums">
+                    <td className="text-right font-mono tabular-nums sm:py-3 sm:pr-4">
                       <div className="flex flex-col items-end gap-1">
                         <div className="flex items-baseline gap-1.5">
                           <span
@@ -245,7 +246,7 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                     </td>
 
                     <td
-                      className="py-3 pr-4 text-right font-mono tabular-nums"
+                      className="hidden py-3 pr-4 text-right font-mono tabular-nums sm:table-cell"
                       title={`${formatTokensExact(row.cache_read_tokens)} cache_read tokens`}
                     >
                       <span
@@ -263,8 +264,13 @@ export function TopNodesTable({ nodes, networkTotalTokens }: TopNodesTableProps)
                       {row.turns.toLocaleString('en-US')}
                     </td>
 
-                    <td className="hidden py-3 text-right font-mono tabular-nums text-[var(--fg-muted)] lg:table-cell">
-                      {formatUsd(row.cost_usd)}
+                    <td className="col-span-2 min-w-0 sm:py-3">
+                      <div className="mb-1.5 flex flex-wrap gap-x-3 text-[11px] tabular-nums text-[var(--fg-muted)] sm:hidden">
+                        <span>{t('输入', 'In')} {formatTokensCompact(row.input_tokens)}</span>
+                        <span>{t('输出', 'Out')} {formatTokensCompact(row.output_tokens)}</span>
+                        <span>{t('缓存', 'Cache')} {formatTokensCompact(row.cache_read_tokens)}</span>
+                      </div>
+                      <TurnAmounts costs={row.turnCosts} hourly={row.cost_usd} turns={row.turns} />
                     </td>
                   </tr>
                 );

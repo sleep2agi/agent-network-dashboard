@@ -377,3 +377,37 @@ describe('token-usage proxy and page contracts', () => {
     assert.ok(proxyGateSrc.includes("'/token-usage'"));
   });
 });
+
+describe('turn cost coverage', () => {
+  const prices = {
+    turn_count: 2, unpriced_turn_count: 1,
+    actual_cost_usd: 0, estimated_only_usd: null, api_equivalent_usd: 4.5,
+  };
+
+  test('preserves explicit zero, separates comparison and estimates, and joins only visible IDs', () => {
+    const out = normalizeTokenUsageResponse({
+      nodes: [{ node_id: 'one', alias: 'same' }, { node_id: 'two', alias: 'same' }],
+      turn_costs: { totals: prices, nodes: [
+        { ...prices, node_id: 'one' }, { ...prices, node_id: 'absent' }, { ...prices, node_id: 'two', actual_cost_usd: null, estimated_only_usd: 0.02 },
+      ] },
+    });
+    assert.deepEqual(out.turnCosts, prices);
+    assert.equal(out.nodes.length, 2);
+    assert.deepEqual(out.nodes.find(n => n.node_id === 'one')?.turnCosts, prices);
+    assert.equal(out.nodes.find(n => n.node_id === 'two')?.turnCosts?.estimated_only_usd, 0.02);
+    assert.equal(out.nodes.find(n => n.node_id === 'two')?.turnCosts?.actual_cost_usd, null);
+  });
+
+  test('legacy hourly rows do not imply a free turn, invalid and missing fields do not become zero', () => {
+    const old = normalizeTokenUsageResponse({ nodes: [{ node_id: 'old', cost_usd: 0 }] });
+    assert.equal(old.turnCosts, null);
+    assert.equal(old.nodes[0]?.turnCosts, undefined);
+    for (const totals of [{}, { ...prices, turn_count: 0 }, { ...prices, unpriced_turn_count: 3 }, { ...prices, turn_count: 1.1 }]) {
+      assert.equal(normalizeTokenUsageResponse({ turn_costs: { totals } }).turnCosts, null);
+    }
+    for (const actual_cost_usd of [-2, '0', Infinity, '', undefined, false]) {
+      const input = { turn_costs: { totals: { ...prices, actual_cost_usd } } };
+      assert.equal(normalizeTokenUsageResponse(input).turnCosts?.actual_cost_usd, null);
+    }
+  });
+});

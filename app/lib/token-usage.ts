@@ -20,7 +20,33 @@ export const TOKEN_USAGE_WINDOWS: readonly TokenUsageWindowOption[] = [
   { key: '30d', sinceHours: 24 * 30, labelZh: '30 天', labelEn: '30d' },
 ] as const;
 
+export interface TurnCosts {
+  turn_count: number;
+  unpriced_turn_count: number;
+  actual_cost_usd: number | null;
+  estimated_only_usd: number | null;
+  api_equivalent_usd: number | null;
+}
+
+function readTurnCosts(raw: unknown): TurnCosts | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const count = r.turn_count;
+  const unknown = r.unpriced_turn_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0 ||
+      typeof unknown !== 'number' || !Number.isSafeInteger(unknown) || unknown < 0 || unknown > count) return null;
+  const price = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  return {
+    turn_count: count, unpriced_turn_count: unknown,
+    actual_cost_usd: price(r.actual_cost_usd),
+    estimated_only_usd: price(r.estimated_only_usd),
+    api_equivalent_usd: price(r.api_equivalent_usd),
+  };
+}
+
 export interface TokenUsageNodeRow {
+  turnCosts?: TurnCosts | null;
   node_id: string;
   alias: string | null;
   input_tokens: number;
@@ -105,9 +131,11 @@ export interface RawTokenUsageResponse {
   by_model?: unknown;
   by_department?: unknown;
   windows?: unknown;
+  turn_costs?: unknown;
 }
 
 export interface NormalizedTokenUsage {
+  turnCosts: TurnCosts | null;
   networkId: string | null;
   sinceHours: number;
   note: string | null;
@@ -336,6 +364,14 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
     .filter((x): x is TokenUsageNodeRow => x !== null)
     .sort((a, b) => b.total_tokens - a.total_tokens || b.cache_read_tokens - a.cache_read_tokens);
 
+  const detail = safe.turn_costs as { totals?: unknown; nodes?: unknown } | undefined;
+  const byNode = new Map(nodes.map(node => [node.node_id, node]));
+  if (Array.isArray(detail?.nodes)) {
+    for (const row of detail.nodes) {
+      const node = typeof row?.node_id === 'string' ? byNode.get(row.node_id) : undefined;
+      if (node) node.turnCosts = readTurnCosts(row);
+    }
+  }
   const aggregated = nodes.reduce<TokenUsageTotals>(
     (acc, n) => ({
       input_tokens: acc.input_tokens + n.input_tokens,
@@ -406,6 +442,7 @@ export function normalizeTokenUsageResponse(raw: RawTokenUsageResponse | null | 
   const totalTurns = nodes.reduce((sum, n) => sum + n.turns, 0);
 
   return {
+    turnCosts: readTurnCosts(detail?.totals),
     networkId: typeof safe.network_id === 'string' ? safe.network_id : null,
     sinceHours: typeof safe.since_hours === 'number' && Number.isFinite(safe.since_hours) ? safe.since_hours : 24,
     note: typeof safe.note === 'string' && safe.note.trim() ? safe.note.trim() : null,
