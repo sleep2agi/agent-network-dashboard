@@ -1,6 +1,7 @@
 export type Usage = {
   has_turn_usage: boolean;
   turn_count: number;
+  cache_hit_ratio?: number | null;
   uncached_input_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens?: number;
@@ -42,24 +43,30 @@ export function usageLabels(u: Usage, zh: boolean) {
   const counts = zh
     ? [`输入 ${input}（含缓存命中 ${u.cache_read_tokens}${writeLabel}）`, `输出 ${u.output_tokens}（含思考 ${u.reasoning_tokens}）`]
     : [`Input ${input} (incl. ${u.cache_read_tokens} cached${writeLabel})`, `Output ${u.output_tokens} (incl. ${u.reasoning_tokens} reasoning)`];
-  return { summary: `${total} Token${cached} · ${fees[0]}${partial}`, counts, fees };
+  const hit = u.cache_hit_ratio;
+  const hitRate = typeof hit === 'number' && hit >= 0 && hit <= 1
+    ? `${zh ? '缓存命中' : 'Cache hit'} ${Math.round(hit * 100)}%` : null;
+  const tokens = `${total} Token${cached}`;
+  return { hitRate, tokens, partial, summary: `${tokens} · ${fees[0]}${partial}`, counts, fees };
 }
 
 type Identity = { network_id?: string; node_id?: string; from_node_id?: string; session_key?: string };
 export type UsageMessage = Identity & {
-  id: string; type?: string; status?: string; task_id?: string; from_alias?: string;
+  id: string; late?: boolean | number; type?: string; status?: string; task_id?: string; from_alias?: string;
   meta?: (Identity & { attachments?: unknown; status?: string }) | null; meta_json?: string | null;
 };
 
-// The feed is chronological, not a single chat. Only a reply with an explicit
-// session identity can select a session; aliases are display labels only.
+// The feed is chronological. Prefer the explicit session on older adapters.
+// The Hub can also resolve a single session from its verified task reference.
+// Neither a display alias nor a transport id is a session identifier.
 export function usageTargets(messages: UsageMessage[], network: string) {
   const turns = new Map<string, string>();
-  let session: { path: string; alias?: string; revision: string } | undefined;
+  let session: { path: string; alias?: string; revision: string; viaTask?: boolean } | undefined;
   if (!network || network === 'all') return { turns, session };
   const latest = new Map<string, string>();
+  const taskPath = (task: string) => `/api/hub/tasks/${task}/token-usage?network_id=${encodeURIComponent(network)}`;
   for (const m of messages) {
-    if (m.type !== 'reply' || (m.network_id && m.network_id !== network)) continue;
+    if (m.type !== 'reply' || m.late || (m.network_id && m.network_id !== network)) continue;
     let meta = m.meta;
     if (!meta && m.meta_json) {
       try { meta = JSON.parse(m.meta_json); } catch { /* old text metadata */ }
@@ -67,15 +74,24 @@ export function usageTargets(messages: UsageMessage[], network: string) {
     const status = m.status ?? meta?.status;
     if (status && !['completed', 'replied', 'done', 'success'].includes(status)) continue;
     if (meta?.network_id && meta.network_id !== network) continue;
-    if (m.task_id && /^[A-Za-z0-9_-]{1,128}$/.test(m.task_id)) latest.set(m.task_id, m.id);
+    const task = typeof m.task_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(m.task_id) ? m.task_id : undefined;
+    if (task) latest.set(task, m.id);
     const node = m.node_id ?? m.from_node_id ?? meta?.node_id ?? meta?.from_node_id;
     const key = m.session_key ?? meta?.session_key;
     session = undefined;
     if (typeof node === 'string' && node && typeof key === 'string' && key.trim()) {
       const query = new URLSearchParams({ network_id: network, node_id: node, session_key: key });
       session = { path: `/api/hub/sessions/token-usage?${query}`, alias: m.from_alias, revision: m.id };
+    } else if (task && m.network_id === network && !key && !m.meta_json) {
+      session = { path: taskPath(task) + '&include_session=1', alias: m.from_alias, revision: m.id, viaTask: true };
     }
   }
-  for (const [task, id] of latest) turns.set(id, `/api/hub/tasks/${task}/token-usage?network_id=${encodeURIComponent(network)}`);
+  for (const [task, id] of latest) turns.set(id, taskPath(task));
   return { turns, session };
+}
+
+// Never substitute the task amount for an unavailable session total.
+export function replyAmounts(data: (Usage & { ok: boolean; session_usage?: Usage }) | null) {
+  if (!data?.ok || data.has_turn_usage !== true) return {};
+  return { task: data, session: data.session_usage?.has_turn_usage === true ? data.session_usage : undefined };
 }

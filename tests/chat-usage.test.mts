@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { usageLabels, usageTargets, type Usage } from '../app/messages/chat-usage';
+import { replyAmounts, usageLabels, usageTargets, type Usage } from '../app/messages/chat-usage';
 import { proxyChatUsage } from '../app/api/hub/chat-usage';
 
 const usage: Usage = {
@@ -49,7 +49,7 @@ function check(r: Response, status: number) {
 test('both endpoints authenticate and forward only requested scope', async () => {
   for (const task of ['t1', undefined]) {
     check(await proxyChatUsage(req(), task, async () => Response.json({}, { status: 401 })), 401);
-    const r = await proxyChatUsage(req(), task, allow, async path => Response.json({ ok: true, path, network_id: 'net', node_id: 'n1', session_key: 'a&b' }));
+    const r = await proxyChatUsage(req(), task, allow, async path => Response.json({ ok: true, path, task_id: task, network_id: 'net', node_id: 'n1', session_key: 'a&b' }));
     check(r, 200);
     assert.equal((await r.json()).path, task ? '/api/tasks/t1/token-usage?network_id=net' : '/api/sessions/token-usage?network_id=net&node_id=n1&session_key=a%26b');
   }
@@ -66,4 +66,40 @@ test('old Hub is quiet; explicit denials remain denials', async () => {
     check(r, status === 403 ? 403 : 200);
     if (status !== 403) assert.equal((await r.json()).has_turn_usage, false);
   }
+});
+
+test('logical task IDs on real replies bind one session read without an alias or transport fallback', () => {
+  const m = { id: 'delivery', type: 'reply', task_id: 't1', network_id: 'net', from_alias: 'same' };
+  const url = '/api/hub/tasks/t1/token-usage?network_id=net';
+  const { turns, session } = usageTargets([m, { ...m, id: 'late', late: 1 }], 'net');
+  assert.deepEqual([...turns], [['delivery', url]]);
+  assert.deepEqual(session, { path: url + '&include_session=1', viaTask: true, alias: 'same', revision: 'delivery' });
+  for (const invalid of [{ ...m, task_id: undefined }, { ...m, task_id: '../bad' },
+    { ...m, network_id: 'other' }, { ...m, late: true }]) {
+    assert.equal(usageTargets([invalid], 'net').turns.size, 0);
+    assert.equal(usageTargets([invalid], 'net').session, undefined);
+  }
+  assert.equal(usageTargets([m], 'all').session, undefined);
+  assert.equal(usageTargets([m, { ...m, id: 'old', task_id: undefined }], 'net').session, undefined);
+});
+
+test('missing or mixed session never reuses the task total; cache percentage comes from Hub', () => {
+  const u = { ...usage, ok: true };
+  assert.equal(replyAmounts(u).session, undefined);
+  assert.equal(replyAmounts({ ...u, session_usage: { ...usage, has_turn_usage: false } }).session, undefined);
+  assert.equal(replyAmounts({ ...u, session_usage: { ...usage, turn_count: 3 } }).session?.turn_count, 3);
+  assert.equal(replyAmounts({ ...u, ok: false }).task, undefined);
+  assert.equal(usageLabels({ ...u, cache_hit_ratio: 0.4 }, true)?.hitRate, '缓存命中 40%');
+  assert.equal(usageLabels({ ...u, cache_hit_ratio: 0 }, false)?.hitRate, 'Cache hit 0%');
+  assert.equal(usageLabels({ ...u, cache_hit_ratio: 9 }, false)?.hitRate, null);
+});
+
+test('forward the session opt-in only once and fail closed on unidentified tasks', async () => {
+  for (const flag of ['&include_session=1', '&include_session=1&include_session=1']) {
+    const r = await proxyChatUsage(req('network_id=net' + flag + '&unsafe=1'), 't1', allow, async path =>
+      Response.json({ ok: true, network_id: 'net', task_id: 't1', path }));
+    check(r, 200);
+    assert.equal((await r.json()).path, '/api/tasks/t1/token-usage?network_id=net' + (flag.split('&').length === 2 ? flag : ''));
+  }
+  check(await proxyChatUsage(req(), 't1', allow, async () => Response.json({ ok: true, network_id: 'net' })), 502);
 });
