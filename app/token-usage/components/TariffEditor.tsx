@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/app/lib/ui-lang';
-import { parseRates, pricingPath, type Period, type Rule, type Tariff } from '@/app/lib/turn-tariff';
+import { manualModelId, parseRates, pricingPath, type Period, type Rule, type Tariff } from '@/app/lib/turn-tariff';
 
 type Node = { node_id: string; alias: string | null; network_id?: string };
 type Models = { models: string[]; configured: string[] };
@@ -74,6 +74,7 @@ function ModelPicker({ path, select }: { path: string; select: (model: string) =
   const t = useT();
   const [data, setData] = useState<Models>();
   const [typed, setTyped] = useState('');
+  const modelId = manualModelId(typed);
   const [error, setError] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
@@ -96,13 +97,16 @@ function ModelPicker({ path, select }: { path: string; select: (model: string) =
         </button>)}
       </div>
     </div>}
-    <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (typed.trim()) select(typed.trim()); }}>
+    <form className="space-y-2" onSubmit={e => { e.preventDefault(); if (modelId) select(modelId); }}>
       <label htmlFor="extra-model">{t('其他模型 ID', 'Another model ID')}</label>
       <div className="flex gap-2">
-        <input id="extra-model" className={field} value={typed} maxLength={100} autoComplete="off"
+        <input id="extra-model" aria-invalid={!!typed.trim() && !modelId} className={field} value={typed} maxLength={100} autoComplete="off"
           onChange={e => setTyped(e.target.value)} placeholder={t('填写上报的完整 ID', 'Exact reported ID')} />
-        <button className={action + ' shrink-0'} disabled={!typed.trim() || typed.trim().toLowerCase() === 'unknown'}>{t('继续', 'Continue')}</button>
+        <button className={action + ' shrink-0'} disabled={!modelId}>{t('继续', 'Continue')}</button>
       </div>
+      {typed.trim() && !modelId && <p className="text-xs text-[var(--fg-muted)]" role="status">
+        {t('请填具体模型 ID，不能使用 unknown。', 'Enter a specific model ID instead of unknown.')}
+      </p>}
     </form>
   </>;
 }
@@ -118,6 +122,7 @@ function Editor({ url, busy, setBusy, reload, done }: {
   const [ids, setIds] = useState<number[]>([]);
   const next = useRef(0);
   const [stale, setStale] = useState(false);
+  const pendingSave = useRef<AbortController | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     read<Tariff>(url, abort.signal).then(data => {
@@ -128,7 +133,11 @@ function Editor({ url, busy, setBusy, reload, done }: {
       setIds(data.rule?.periods.map((_, i) => i) ?? []);
       next.current = data.rule?.periods.length ?? 0;
     }).catch(() => { if (!abort.signal.aborted) setStale(true); });
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      pendingSave.current?.abort();
+      pendingSave.current = null;
+    };
   }, [url]);
   if (stale) return <div className="space-y-3">
     <p role="alert">{state ? t('费率已变更，为避免覆盖，请重新读取。', 'Rates have changed. Reload before editing.')
@@ -143,18 +152,29 @@ function Editor({ url, busy, setBusy, reload, done }: {
   </div>;
 
   async function save() {
-    if (busy || !state || preview === undefined) return;
+    if (busy || pendingSave.current || !state || preview === undefined) return;
+    const saveRequest = new AbortController();
+    pendingSave.current = saveRequest;
+    const timeout = window.setTimeout(() => saveRequest.abort(), 15000);
     setBusy(true);
     setFailure('');
     try {
       const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ revision: state.revision, rule: preview }), signal: AbortSignal.timeout(15000) });
+        body: JSON.stringify({ revision: state.revision, rule: preview }), signal: saveRequest.signal });
+      if (pendingSave.current !== saveRequest) return;
       if (res.status === 409) { setStale(true); return; }
       if (!res.ok || (await res.json()).revision !== state.revision + 1) throw Error();
-      setSaved(true);
+      if (pendingSave.current === saveRequest) setSaved(true);
     } catch {
+      if (pendingSave.current !== saveRequest) return;
       setFailure(t('未确认保存结果，请重新读取费率并检查权限。', 'Could not confirm the update. Reload and check your permissions.'));
-    } finally { setBusy(false); }
+    } finally {
+      window.clearTimeout(timeout);
+      if (pendingSave.current === saveRequest) {
+        pendingSave.current = null;
+        setBusy(false);
+      }
+    }
   }
   const rule = state.rule;
   return <form className="space-y-4" onSubmit={e => {
@@ -162,7 +182,8 @@ function Editor({ url, busy, setBusy, reload, done }: {
     if (preview !== undefined) return;
     const draft = parseRates(new FormData(e.currentTarget), ids);
     if (typeof draft === 'string') {
-      setFailure(draft === 'hours' ? t('时段不能重叠，开始和结束不得相同。', 'Choose non-overlapping hours with different endpoints.')
+      setFailure(draft === 'full-day' ? t('全天同价请填写常规单价，并移除该时段。', 'For all-day pricing, use the base rates and remove this time window.')
+        : draft === 'hours' ? t('时段不能重叠，开始和结束不得相同。', 'Choose non-overlapping hours with different endpoints.')
         : t('请填写全部单价，免费项目填 0。', 'Fill in every price. Enter 0 for free usage.'));
       return;
     }

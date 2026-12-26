@@ -111,3 +111,17 @@ test('mixed session estimates keep their native currency and omit unknown rates'
   assert.equal(usageLabels({ ...mixed, pricing_status: 'unknown' }, true)?.summary,
     '260 Token（含缓存 80） · 实付 $1.25');
 });
+
+test('micro prices use one bound for each currency, including estimates and equivalents', () => {
+  const tiny = { ...usage, actual_cost_usd: 3e-7, estimated_cost_usd: 3e-7, estimated_cost_cny: 3e-7,
+    api_equivalent_usd: 3e-7, api_equivalent_cny: 3e-7 };
+  for (const zh of [true, false]) {
+    const result = usageLabels(tiny, zh)!;
+    assert.deepEqual(result.fees.map(fee => fee.split(' ').at(-1)),
+      ['<$0.000001', '<$0.000001', '<¥0.000001', '<¥0.000001', '<$0.000001']);
+    assert.doesNotMatch(result.fees.join(' '), /≈/);
+    assert.doesNotMatch(result.summary, /≈/);
+    assert.match(usageLabels({ ...usage, estimated_cost_cny: 1e-6 }, zh)!.summary, /≈ ¥0\.000001/);
+    assert.match(usageLabels({ ...usage, api_equivalent_usd: 0 }, zh)!.summary, /≈ \$0\.00/);
+  }
+});

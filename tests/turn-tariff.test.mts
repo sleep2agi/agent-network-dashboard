@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRates, pricingPath } from '../app/lib/turn-tariff';
+import { manualModelId, parseRates, pricingPath } from '../app/lib/turn-tariff';
 import { proxyPrice } from '../app/api/hub/token-usage/price';
 
 const origin = 'https://dashboard.example';
@@ -8,6 +8,11 @@ const path = origin + pricingPath('demo', 'one', 'acme/text + tool');
 const yes = async () => true;
 const put = (url: string, headers = {}, body = '{}') => new Request(url, {
   method: 'PUT', headers: { origin, 'Content-Type': 'application/json', ...headers }, body,
+});
+
+test('model entry rejects empty IDs and the unknown placeholder but keeps exact model names', () => {
+  for (const id of ['', ' ', ' UnKnOwN ', 'x'.repeat(101)]) assert.equal(manualModelId(id), null);
+  assert.equal(manualModelId('  My-Model/1  '), 'My-Model/1');
 });
 
 test('time windows can cross midnight or touch an endpoint; blanks and overlaps do not become zeroes', () => {
@@ -24,6 +29,9 @@ test('time windows can cross midnight or touch an endpoint; blanks and overlaps 
     f.set('3-start', hour);
     assert.equal(parseRates(f, [0, 3]), 'hours');
   }
+  fill({ '0-start': '0', '0-end': '24' });
+  assert.equal(parseRates(f, [0]), 'full-day');
+  fill({ '0-start': '22', '0-end': '6' });
   for (const v of ['', ' ', '-1', 'Infinity', '1e10']) {
     f.set('0-cache', v);
     assert.equal(parseRates(f, [0]), 'rates');
