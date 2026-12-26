@@ -6,9 +6,9 @@ import { manualModelId, parseRates, pricingPath, type Period, type Rule, type Ta
 
 type Node = { node_id: string; alias: string | null; network_id?: string };
 type Models = { models: string[]; configured: string[] };
-const field = 'block w-full min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-base text-[var(--fg)]';
-const action = 'min-h-10 rounded-lg bg-[var(--accent)] px-3 text-sm font-medium text-[var(--accent-fg)] disabled:opacity-50';
-const ghost = 'min-h-10 text-sm font-medium text-[var(--accent-text)]';
+const field = 'block min-h-11 w-full min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-base text-[var(--fg)]';
+const action = 'min-h-11 min-w-11 rounded-lg bg-[var(--accent)] px-3 text-sm font-medium text-[var(--accent-fg)] disabled:opacity-50';
+const ghost = 'min-h-11 min-w-11 text-sm font-medium text-[var(--accent-text)]';
 
 async function read<T,>(url: string, signal: AbortSignal) {
   const res = await fetch(url, { cache: 'no-store', signal });
@@ -118,6 +118,7 @@ function Editor({ url, busy, setBusy, reload, done }: {
   const [state, setState] = useState<Tariff>();
   const [failure, setFailure] = useState('');
   const [preview, confirm] = useState<Rule | null>();
+  const [currency, setCurrency] = useState<Rule['currency']>('USD');
   const [saved, setSaved] = useState(false);
   const [ids, setIds] = useState<number[]>([]);
   const next = useRef(0);
@@ -129,6 +130,7 @@ function Editor({ url, busy, setBusy, reload, done }: {
       if (!Number.isSafeInteger(data.revision) || data.revision < 0 ||
           (data.rule !== null && !Array.isArray(data.rule?.periods))) throw Error();
       if (abort.signal.aborted) return;
+      setCurrency(data.rule?.currency ?? 'USD');
       setState(data);
       setIds(data.rule?.periods.map((_, i) => i) ?? []);
       next.current = data.rule?.periods.length ?? 0;
@@ -177,6 +179,7 @@ function Editor({ url, busy, setBusy, reload, done }: {
     }
   }
   const rule = state.rule;
+  const original = rule?.currency === currency ? rule : null;
   return <form className="space-y-4" onSubmit={e => {
     e.preventDefault();
     if (preview !== undefined) return;
@@ -193,7 +196,11 @@ function Editor({ url, busy, setBusy, reload, done }: {
     <fieldset disabled={preview !== undefined} className="min-w-0 space-y-4" hidden={preview === null}>
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 sm:grid-cols-2">
         <label>{t('币种', 'Currency')}
-          <select className={field + ' !px-1.5 !text-sm'} name="currency" defaultValue={rule?.currency ?? 'USD'}>
+          <select className={field + ' !px-1.5 !text-sm'} name="currency" value={currency}
+            onChange={e => {
+              setCurrency(e.target.value === 'CNY' ? 'CNY' : 'USD');
+              setFailure('');
+            }}>
             <option value="USD">USD · $</option><option value="CNY">CNY · ¥</option>
           </select>
         </label>
@@ -205,18 +212,18 @@ function Editor({ url, busy, setBusy, reload, done }: {
         </label>
       </div>
       <div className="space-y-2">
-        <p className="font-medium">{t('每百万 Token 单价', 'Rates per million tokens')}</p>
-        <Rates value={rule?.base} />
+        <p className="font-medium">{t('每百万 Token 单价', 'Rates per million tokens')} · {currency}</p>
+        <Rates currency={currency} value={original?.base} />
       </div>
       {ids.map((id, i) => {
         const period = rule?.periods[id];
         return <section key={id} className="space-y-2 rounded-lg bg-[var(--bg-elevated)] p-2 sm:p-3" aria-label={t('分时费率', 'Time rates')}>
           <div className="flex flex-wrap items-center justify-between gap-1">
             <Hours id={id} period={period} />
-            <button type="button" className={ghost + ' min-w-9 text-xl'} aria-label={t(`移除 ${i + 1}`, `Remove ${i + 1}`)}
+            <button type="button" className={ghost + ' text-xl'} aria-label={t(`移除 ${i + 1}`, `Remove ${i + 1}`)}
               onClick={() => setIds(ids.filter(n => n !== id))}>×</button>
           </div>
-          <Rates prefix={id + '-'} value={period} />
+          <Rates prefix={id + '-'} currency={currency} value={original?.periods[id]} />
         </section>;
       })}
       {preview === undefined && ids.length < 12 && <button type="button" className={ghost} onClick={() => setIds([...ids, next.current++])}>
@@ -225,6 +232,9 @@ function Editor({ url, busy, setBusy, reload, done }: {
       {!!ids.length && <p className="text-xs text-[var(--fg-muted)]">{t('北京时间，可跨午夜。到结束整点恢复常规价格。', 'UTC+8, including start and excluding end. Overnight windows are supported.')}</p>}
     </fieldset>
     <div className="[@media(min-height:760px)]:sticky bottom-0 space-y-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] py-3">
+      {rule && !original && preview !== null && <p role="status" className="text-sm font-medium">
+        {rule.currency} → {currency} · {t('单价按币种分别填写，不自动换算。', 'Enter separate rates for each currency. No conversion.')}
+      </p>}
       <p className="text-xs leading-5 text-[var(--fg-muted)]">{preview === null
         ? t('移除自定义费率后，使用内置单价。无可用单价时显示未知。', 'Restore built-in prices. Missing prices will be shown as unknown.')
         : t('仅影响此节点和模型的新记录，历史金额不变。', 'Only future records for this node and model change.')}</p>
@@ -243,14 +253,19 @@ function Editor({ url, busy, setBusy, reload, done }: {
   </form>;
 }
 
-function Rates({ prefix = '', value }: { prefix?: string; value?: Rule['base'] }) {
+function Rates({ prefix = '', currency, value }: {
+  prefix?: string; currency: Rule['currency']; value?: Rule['base'];
+}) {
   const t = useT();
+  // Preserve unsaved edits, including explicit zeroes, only within their own currency and window.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const labels = { input: t('未命中输入', 'Uncached'), cache: t('缓存读取', 'Cache read'), output: t('输出', 'Output') };
   return <div className="grid grid-cols-3 gap-2">
     {(['input', 'cache', 'output'] as const).map(k =>
       <label key={k} className="text-xs leading-6 text-[var(--fg-muted)]">{labels[k]}
         <input className={field} type="number" inputMode="decimal" min={0} max={1e9} step="any" required
-          name={prefix + k} defaultValue={value?.[k]} placeholder="—" />
+          name={prefix + k} value={drafts[currency + k] ?? value?.[k] ?? ''} placeholder="—"
+          onChange={e => setDrafts({ ...drafts, [currency + k]: e.target.value })} />
       </label>)}
   </div>;
 }
