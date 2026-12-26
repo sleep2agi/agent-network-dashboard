@@ -16,6 +16,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import touch from '../touch.module.css';
+import { MIN_ZOOM, MAX_ZOOM, stepZoom } from './step-zoom';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -324,8 +326,6 @@ function keepEdge(from: string, to: string): boolean {
 }
 // 缩放范围：之前 0.62–2.4 太窄（自动取景后就剩 1.6× 可用），
 // admin 反馈「滚轮能滚动的幅度太少」。放到 0.25–8，并让每格滚轮快一点。
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 8;
 // 聚焦部门时的取景保底倍率：低于它就看不出「只看这个部门」的实感。
 const FOCUS_ZOOM = 1.35;
 // 镜头转向的固定时长：巡礼切层/跳转都在这个时间内停稳，可被测。
@@ -1250,12 +1250,12 @@ export default function Legion3DPage() {
   }, [toolsOpen]);
 
   useEffect(() => {
-    const wide = window.matchMedia('(min-width: 640px)');
+    const wide = window.matchMedia('(min-width: 1600px)');
     const onBreakpoint = () => {
       const active = document.activeElement;
       if (wide.matches && active === toolsToggleRef.current) {
         toolbarRef.current?.querySelector<HTMLButtonElement>('[data-testid="legion-3d-spin"]')?.focus();
-      } else if (!wide.matches && active?.closest('#legion-3d-more-tools')) {
+      } else if (!wide.matches && active?.closest('#legion-3d-options')) {
         toolsToggleRef.current?.focus();
       }
       setToolsOpen(false);
@@ -3630,7 +3630,20 @@ export default function Legion3DPage() {
     } catch { /* ignore */ }
   }, []);
 
+  function zoomStep(direction: 1 | -1) {
+    introRef.current = zoomAnimRef.current = null;
+    lastInteract.current = performance.now();
+    fitPending.current = false;
+    userAdjusted.current = true;
+    const view = viewRef.current;
+    view.zoom = stepZoom(view.zoom, direction);
+    setZoomPct(Math.round(view.zoom * 100));
+    persistView();
+  }
+
   const resetView = useCallback(() => {
+    introRef.current = zoomAnimRef.current = null;
+    if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
     sharedLock.current = false;
     try { localStorage.removeItem(`legion3d-view:${networkId}`); } catch { /* ignore */ }
     yawTarget.current = null;
@@ -3640,7 +3653,7 @@ export default function Legion3DPage() {
     fitPending.current = true;
     userAdjusted.current = false;
     lastInteract.current = performance.now();
-  }, []);
+  }, [networkId]);
 
   const toggleFullscreen = useCallback(async () => {
     const el = wrapRef.current;
@@ -3887,8 +3900,8 @@ export default function Legion3DPage() {
       case 'ArrowRight': e.preventDefault(); v.yaw += 0.12; userAdjusted.current = true; break;
       case 'ArrowUp': e.preventDefault(); v.pitch = Math.min(1.45, v.pitch + 0.08); userAdjusted.current = true; break;
       case 'ArrowDown': e.preventDefault(); v.pitch = Math.max(0.12, v.pitch - 0.08); userAdjusted.current = true; break;
-      case '+': case '=': e.preventDefault(); v.zoom = Math.min(MAX_ZOOM, v.zoom * 1.1); userAdjusted.current = true; setZoomPct(Math.round(v.zoom * 100)); persistView(); break;
-      case '-': e.preventDefault(); v.zoom = Math.max(MIN_ZOOM, v.zoom / 1.1); userAdjusted.current = true; setZoomPct(Math.round(v.zoom * 100)); persistView(); break;
+      case '+': case '=': e.preventDefault(); zoomStep(1); break;
+      case '-': e.preventDefault(); zoomStep(-1); break;
       case 'Enter': {
         // 焦点还在节点列表里时，回车只负责「选中」（按钮自身行为），
         // 不要在列表里按一下就跳走；再按一次才打开（见列表项的 onClick）。
@@ -4663,16 +4676,47 @@ export default function Legion3DPage() {
       <div
         ref={toolbarRef}
         data-testid="legion-3d-toolbar"
-        // 窄屏单行横向滚动：两行工具条会占掉约 90px 高度（实测 390 下顶部合计 ~300px，
-        // 视口的 35%），收成一行可以多给画布 ~50px，且不隐藏任何功能。
-        // flex 子项默认会收缩：只写 nowrap 会把按钮压到 48px、标签折成两行（实拍）。
-        // 用 [&>*]:shrink-0 保持自然宽度，整行横向滚动。
-        className="pointer-events-auto flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [&>*]:shrink-0 sm:flex-wrap sm:justify-end sm:gap-1 sm:overflow-visible sm:pb-0"
+        className={`${touch.targets} pointer-events-auto flex flex-wrap items-center gap-1 sm:justify-end`}
         onKeyDown={e => {
           // Enter activates the focused control, even when a node is selected.
           if (e.key === 'Enter') e.stopPropagation();
         }}
       >
+        <button type="button" aria-label="放大" onClick={() => zoomStep(1)} className={touch.step}>＋</button>
+        <button type="button" aria-label="缩小" onClick={() => zoomStep(-1)} className={touch.step}>－</button>
+        <button type="button" onClick={resetView} className="rounded-lg px-2 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
+          重置视角
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setToolsOpen(false);
+            setListOpen(v => {
+              const next = !v;
+              if (!next) applyDepthPreview(null);
+              if (next) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="option"]')?.focus());
+              return next;
+            });
+          }}
+          aria-expanded={listOpen}
+          aria-controls="legion-3d-node-list"
+          data-testid="legion-3d-list-toggle"
+          className="rounded-lg px-2 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]"
+        >
+          {listOpen ? '收起列表' : '节点列表'}
+        </button>
+        <button
+          ref={toolsToggleRef}
+          type="button"
+          onClick={() => { setToolsOpen(v => !v); setListOpen(false); }}
+          aria-expanded={toolsOpen}
+          aria-controls="legion-3d-options legion-3d-more-tools"
+          data-testid="legion-3d-tools-toggle"
+          className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/85 px-2 py-1.5 text-xs text-[var(--fg)] hover:bg-[var(--hover-tint)] min-[1600px]:hidden"
+        >
+          {toolsOpen ? '收起操作' : '更多操作'}
+        </button>
+        <div id="legion-3d-options" className={touch.panel} data-open={toolsOpen}>
         <button
           type="button"
           onClick={() => { if (!reducedMotion) setSpin(v => !v); }}
@@ -4693,13 +4737,6 @@ export default function Legion3DPage() {
           className={`min-h-11 rounded-lg px-2.5 py-1.5 text-xs transition-colors sm:min-h-0 ${flow && !reducedMotion ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]' : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]'} focus-visible:outline-2 focus-visible:outline-[var(--accent-text)] max-sm:order-last`}
         >
           {reducedMotion ? '光流静止' : flow ? '光流开启' : '光流暂停'}
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          className="max-sm:order-last rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
-        >
-          重置视角
         </button>
         <button
           type="button"
@@ -4741,36 +4778,6 @@ export default function Legion3DPage() {
           className={`rounded-lg px-2.5 py-1.5 text-xs transition-colors sm:px-2 ${presenting ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]' : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
         >
           演示模式
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setToolsOpen(false);
-            setListOpen(v => {
-              const next = !v;
-              // 收起列表时清掉层级预览：角标不能留在屏幕上却没有对应来源。
-              if (!next) applyDepthPreview(null);
-              if (next) requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="option"]')?.focus());
-              return next;
-            });
-          }}
-          aria-expanded={listOpen}
-          aria-controls="legion-3d-node-list"
-          data-testid="legion-3d-list-toggle"
-          className="rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
-        >
-          {listOpen ? '收起列表' : '节点列表'}
-        </button>
-        <button
-          ref={toolsToggleRef}
-          type="button"
-          onClick={() => { setToolsOpen(v => !v); setListOpen(false); }}
-          aria-expanded={toolsOpen}
-          aria-controls="legion-3d-more-tools"
-          data-testid="legion-3d-tools-toggle"
-          className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/85 px-2.5 py-1.5 text-xs text-[var(--fg)] hover:bg-[var(--hover-tint)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] min-[1600px]:hidden"
-        >
-          {toolsOpen ? '收起操作' : '更多操作'}
         </button>
         <div
           id="legion-3d-more-tools"
@@ -4876,6 +4883,7 @@ export default function Legion3DPage() {
         <Link href="/legion/org" data-testid="legion-3d-org" className="flex min-h-11 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] sm:min-h-0">组织 3D</Link>
         <p className="col-span-3 px-2 py-1 text-[11px] text-[var(--fg-muted)] min-[1600px]:hidden">净屏后轻点画布恢复，也可按 Esc。</p>
         </div>
+        </div>
         <Link
           href={focus ? `/legion?focus=${encodeURIComponent(layout.nodes.find(n => n.id === focus)?.label || '')}` : '/legion'}
           data-testid="legion-3d-2d"
@@ -4940,7 +4948,7 @@ export default function Legion3DPage() {
 
       {/* 底部左：图例与操作提示 */}
       <div ref={footerRef} className={`pointer-events-none absolute bottom-4 left-4 space-y-1 text-[11px] text-[var(--fg-dim)] ${cleanView ? 'invisible' : 'visible'} ${selectedNode ? 'hidden sm:block' : ''} [@media(max-height:420px)]:hidden`}>
-        <div className={tightHeight ? "flex flex-nowrap items-center gap-x-2 overflow-x-auto" : "flex flex-wrap items-center gap-x-3 gap-y-1"}>
+        <div className={`${touch.targets} flex flex-wrap items-center gap-x-2 gap-y-1`}>
           {/* 图例即筛选：点一下只看这个状态，再点取消（Esc 也能清）。 */}
           {([
             ['working', '运行中', 'var(--success)'],
@@ -4951,17 +4959,13 @@ export default function Legion3DPage() {
           ] as const).map(([key, label, color]) => {
             const active = statusOnly === key;
             return (
-              /* 触控命中区：外观只有 21px 高（底部图例要紧凑），但手机拇指点不准。
-                 用与 HealthBanner 相同的做法 —— 透明 ::before 撑开 ±4px/±3px，
-                 命中高度 21 → 29px（越过 WCAG 2.2 SC 2.5.8 的 24px），像素外观不变。
-                 水平只扩 3px：相邻药丸间距 12px，不会互相吞掉点击。 */
               <button
                 key={key}
                 type="button"
                 onClick={() => setStatusOnly(active ? null : key)}
                 aria-pressed={active}
                 data-testid={`legion-3d-filter-${key}`}
-                className={`pointer-events-auto inline-flex relative items-center gap-1.5 rounded px-1 py-0.5 transition-colors before:absolute before:inset-y-[-4px] before:inset-x-[-3px] before:content-[''] ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
+                className={`pointer-events-auto inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors ${active ? 'bg-[var(--accent)]/15 text-[var(--fg)]' : 'hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'}`}
               >
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
                 {label}
