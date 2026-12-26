@@ -13,6 +13,7 @@ import {
   computeHeatmapLevel,
   formatHourBucketDisplay,
   formatSharePct,
+  tokenUsageSegments,
   formatTokensCompact,
   formatTokensExact,
   formatUsd,
@@ -24,6 +25,20 @@ import {
 } from './token-usage';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+test('ring preserves tiny slices, true shares and empty totals', () => {
+  const ring = (input_tokens: number, output_tokens: number, cache_read_tokens: number) =>
+    Object.values(tokenUsageSegments({ input_tokens, output_tokens, cache_read_tokens,
+      total_tokens: input_tokens + output_tokens + cache_read_tokens, cost_usd: 0 }));
+  assert.deepEqual(ring(300, 100, 600).map(s => [s.start, s.length, s.share]),
+    [[0, 30, '30%'], [30, 10, '10%'], [40, 60, '60%']]);
+  const tiny = ring(1, 0, 9999);
+  assert.equal(tiny[0].length, 0.01);
+  assert.deepEqual(tiny.map(s => s.share), ['<0.1%', '0%', '99.9%']);
+  assert.equal(ring(1, 0, 999)[2].share, '99.9%');
+  assert.equal(ring(0, 0, 10)[2].share, '100%');
+  assert.ok(ring(0, 0, 0).every(s => s.length === 0 && s.start === 0 && s.share === '0%'));
+});
 const readRepoFile = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 describe('buildTokenUsageHubPath (proxy query sanitizer)', () => {

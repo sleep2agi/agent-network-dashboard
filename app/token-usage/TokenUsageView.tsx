@@ -11,6 +11,8 @@ import {
   formatTokensCompact,
   formatTokensExact,
   normalizeTokenUsageResponse,
+  tokenUsageSegments,
+  type TokenUsageTotals,
   TOKEN_USAGE_WINDOWS,
   type RawTokenUsageResponse,
   type TokenUsageWindowKey,
@@ -23,6 +25,40 @@ import { TurnAmounts } from './components/TurnAmounts';
 import { TopNodesTable } from './components/TopNodesTable';
 
 const TariffEditor = lazy(() => import('./components/TariffEditor'));
+
+function UsageRing({ totals }: { totals: TokenUsageTotals }) {
+  const t = useT();
+  const { input, output, cache } = tokenUsageSegments(totals);
+  const parts = [
+    { ...input, label: t('输入', 'Input'), color: 'var(--info)' },
+    { ...output, label: t('输出', 'Output'), color: 'var(--warning)' },
+    { ...cache, label: t('缓存读取', 'Cache read'), color: 'var(--tok-mint)' },
+  ];
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3" data-testid="kpi-usage-ring">
+      <svg aria-hidden="true" viewBox="0 0 64 64" className="size-14 shrink-0 -rotate-90" fill="none" strokeWidth="9">
+        <circle cx="32" cy="32" r="26" stroke="var(--tok-grid)" />
+        {parts.map(({ label, color, start, length }) => length > 0 && (
+          <circle key={label} cx="32" cy="32" r="26" pathLength="100" stroke={color}
+            strokeDasharray={`${length} 100`} strokeDashoffset={-start} />
+        ))}
+      </svg>
+      <dl className="min-w-0 flex-1 basis-32 space-y-1 text-xs tabular-nums">
+        {parts.map(({ label, color, value, share }) => (
+          <div key={label} className="flex flex-wrap items-center justify-between gap-x-1">
+            <dt className="flex items-center gap-1 text-[var(--fg-muted)]">
+              <span className="size-2 rounded-full" style={{ backgroundColor: color }} />{label}
+            </dt>
+            <dd className="ml-auto" title={formatTokensExact(value)}>
+              {formatTokensCompact(value)}
+              <span className="inline-block min-w-12 text-right text-[var(--fg-muted)]">{share}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 interface FetchError extends Error {
   status?: number;
@@ -313,17 +349,7 @@ export function TokenUsageView() {
               >
                 {formatTokensCompact(usage.totals.total_tokens)}
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-[var(--fg-dim)]">
-                <span>
-                  {t('输入', 'In')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.input_tokens)}</strong>
-                </span>
-                <span>
-                  {t('输出', 'Out')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.output_tokens)}</strong>
-                </span>
-                <span>
-                  {t('缓存', 'Cache')} <strong className="font-medium text-[var(--fg-muted)]">{formatTokensCompact(usage.totals.cache_read_tokens)}</strong>
-                </span>
-              </div>
+              <UsageRing totals={usage.totals} />
             </div>
 
             {/* KPI 2: Cache Read (Included in Total, shows share of total) */}

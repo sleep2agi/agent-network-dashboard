@@ -77,6 +77,20 @@ export interface TokenUsageTotals {
   cost_usd: number;
 }
 
+// Geometry uses raw counts, never the rounded percentages shown in the legend.
+export function tokenUsageSegments(totals: TokenUsageTotals) {
+  const { input_tokens, output_tokens, cache_read_tokens, total_tokens } = totals;
+  const percent = (value: number) => total_tokens > 0 ? (value / total_tokens) * 100 : 0;
+  const segment = (value: number, preceding: number) => ({
+    value, start: percent(preceding), length: percent(value), share: formatSharePct(value, total_tokens),
+  });
+  return {
+    input: segment(input_tokens, 0),
+    output: segment(output_tokens, input_tokens),
+    cache: segment(cache_read_tokens, input_tokens + output_tokens),
+  };
+}
+
 export interface TokenUsageCoverage {
   reporting_nodes: number;
   capable_nodes: number;
@@ -513,6 +527,7 @@ export function formatSharePct(part: number, whole: number): string {
   const pct = (part / whole) * 100;
   if (pct < 0.1) return '<0.1%';
   if (pct >= 99.95) return '99.9%';
+  if (pct >= 99.5) return `${pct.toFixed(1)}%`;
   if (pct >= 10) return `${Math.round(pct)}%`;
   return `${pct.toFixed(1)}%`;
 }
