@@ -26,6 +26,34 @@ import { TopNodesTable } from './components/TopNodesTable';
 
 const TariffEditor = lazy(() => import('./components/TariffEditor'));
 
+function ExactUsage({ totals }: { totals: TokenUsageTotals }) {
+  const t = useT();
+  const rows = [
+    [t('总数', 'Total'), totals.total_tokens],
+    [t('输入', 'Input'), totals.input_tokens],
+    [t('输出', 'Output'), totals.output_tokens],
+    [t('缓存读取', 'Cache read'), totals.cache_read_tokens],
+  ] as const;
+  return (
+    <details className="group mt-2 border-t border-[var(--border)] text-xs" data-testid="kpi-exact-usage">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-[var(--accent-text)] focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+        {t('精确明细', 'Exact counts')}
+        <svg aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" viewBox="0 0 16 16" fill="none">
+          <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      <dl className="space-y-2 tabular-nums">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 first:font-semibold">
+            <dt className="text-[var(--fg-muted)]">{label}</dt>
+            <dd className="ml-auto min-w-0 text-right [overflow-wrap:anywhere]">{formatTokensExact(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
 function UsageRing({ totals }: { totals: TokenUsageTotals }) {
   const t = useT();
   const { input, output, cache } = tokenUsageSegments(totals);
@@ -350,6 +378,7 @@ export function TokenUsageView() {
                 {formatTokensCompact(usage.totals.total_tokens)}
               </div>
               <UsageRing totals={usage.totals} />
+              <ExactUsage totals={usage.totals} />
             </div>
 
             {/* KPI 2: Cache Read (Included in Total, shows share of total) */}
