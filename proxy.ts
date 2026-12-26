@@ -70,6 +70,7 @@ export const config = {
     '/admin',
     '/scheduled-tasks',
     '/token-usage',
+    '/quota',
     '/legion', '/legion/:path*',
     '/org', '/org/:path*',
     '/studio', '/studio/:path*',
