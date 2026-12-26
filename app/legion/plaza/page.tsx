@@ -12,6 +12,7 @@ import { useAvatarsVersion } from '../../lib/avatars';
 import type { Session, Health } from '../../components/types';
 import { LegionChat } from '../LegionChat';
 import { PlazaScene } from './PlazaScene';
+import { rosterPage } from './roster-page';
 import { PlazaPerspective } from './PlazaPerspective';
 import { plazaAgentSnapshots, type PlazaNodeMetadata as NodeMetadata } from './plaza-perspective-metadata';
 
@@ -51,11 +52,14 @@ function Roster({ platform, networkId, onChat }: { platform: PlazaDepartment; ne
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const agents = platform.agents.filter(a => `${a.alias} ${a.node_id} ${a.owner ?? ''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  const pageCount = Math.max(1, Math.ceil(agents.length / 24));
-  const currentPage = Math.min(page, pageCount - 1);
-  const shown = agents.slice(currentPage * 24, (currentPage + 1) * 24);
-  const picked = platform.agents.find(a => a.node_id === selected);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const { agents, pageCount, currentPage, shown, picked } = rosterPage(platform.agents, query, page, selected);
+  // Forget the ID too, so clearing a filter or paging back cannot reopen the old chat target.
+  if (selected !== null && !picked) setSelected(null);
+  function search(value: string) {
+    setQuery(value);
+    setPage(0);
+  }
   // One scoped snapshot per resource, never a request per node. SWR shares it across departments.
   const nodes = useSWR<{ ok: boolean; nodes: NodeMetadata[] }>(scopedUrl('/api/hub/nodes', networkId), legionFetcher, { refreshInterval: 15000, shouldRetryOnError: false });
   const status = useSWR<{ ok: boolean; sessions: Session[] }>(scopedUrl('/api/hub/status', networkId), legionFetcher, { refreshInterval: 15000, shouldRetryOnError: false });
@@ -68,7 +72,7 @@ function Roster({ platform, networkId, onChat }: { platform: PlazaDepartment; ne
     <p className="text-xs text-[var(--fg-muted)]">{platform.people.length} 名成员 · {platform.agents.length} 个 Agent</p>
     {platform.people.length > 0 && <p className="text-xs text-[var(--fg-muted)] break-words">成员：{platform.people.map(p => p.display_name || p.username).join('、')}</p>}
     <label className="block text-xs text-[var(--fg-muted)]">查找节点
-      <input value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} placeholder="别名、节点 ID、负责人" className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]" />
+      <input ref={searchRef} value={query} onChange={e => search(e.target.value)} placeholder="别名、节点 ID、负责人" className="mt-1 min-h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]" />
     </label>
     {metadataError && <p role="alert" className="text-xs text-[var(--warning)]">{metadataError.status === 401 ? '会话过期，请重新登录。' : `节点属性读取失败：${metadataError.message}`}
       <button className={`${control} ml-1 underline`} onClick={() => { void nodes.mutate(); void status.mutate(); void health.mutate(); }}>重试属性</button></p>}
@@ -86,7 +90,11 @@ function Roster({ platform, networkId, onChat }: { platform: PlazaDepartment; ne
         </button>;
       })}
     </div>
-    {!agents.length && <p className="py-5 text-sm text-[var(--fg-muted)]">{query ? '没有匹配的节点' : '该部门暂无 Agent'}</p>}
+    {!agents.length && <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <p role="status" className="text-sm text-[var(--fg-muted)]">{query ? '没有匹配的节点' : '该部门暂无 Agent'}</p>
+      {query && <button type="button" className={`${control} bg-[var(--bg-elevated)] text-[var(--accent-text)]`}
+        onClick={() => { search(''); searchRef.current?.focus(); }}>清空搜索</button>}
+    </div>}
     {pageCount > 1 && <nav className="flex items-center justify-between text-xs" aria-label="节点分页">
       <button type="button" className={control} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button>
       <span>{currentPage + 1} / {pageCount} · 共 {agents.length} 个</span>
