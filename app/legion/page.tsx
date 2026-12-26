@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { departmentLabels } from './department-labels';
+import { rosterNotice } from './roster-notice';
 import touch from './touch.module.css';
 import useSWR from 'swr';
 import Link from 'next/link';
@@ -1011,6 +1012,7 @@ export default function LegionPage() {
   // 页面会误显示「军团还没有成员」。
   const loading = !networkReady || (people.isLoading && !people.data) || hierarchy.isLoading;
   const error = legionReadError(people.error, hierarchy.error);
+  const notice = rosterNotice(layout.stats, loading, Boolean(error || !networkId));
 
   return (
     <div ref={pageRef} data-legion-root className={`min-h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))] bg-[var(--bg)] text-[var(--fg)] ${isFullscreen ? 'h-[100dvh] overflow-auto' : ''}`}>
@@ -1041,10 +1043,9 @@ export default function LegionPage() {
                 匹配 {matched.size} 个节点
               </p>
             )}
-            {!loading && !error && layout.stats.people === 0 && layout.stats.groups > 0 && (
+            {notice?.inline && (
               <p role="status" className="mt-1 text-[11px] text-[var(--fg-muted)]" data-testid="legion-empty-members">
-                已有 {layout.stats.groups} 个部门，还没有成员加入 —— 成员绑定 Agent 后会自动出现在环上。
-                <span className="text-[var(--fg-dim)]">绑定在客户端完成；本页会自动刷新，不用手动重载。</span>
+                {notice.message}
               </p>
             )}
             {hierarchy.data === null && (
@@ -1301,11 +1302,11 @@ export default function LegionPage() {
           </div>
         ) : networkReady && !networkId ? (
           <NetworkRequiredNotice />
-        ) : !error && layout.stats.people === 0 && layout.stats.orphans === 0 && layout.stats.groups === 0 ? (
+        ) : notice && !notice.inline ? (
           <EmptyState
             variant="nodes"
             title="军团还没有成员"
-            sub="成员加入网络并绑定 Agent 后，这里会自动长出编制。"
+            sub={notice.message}
           />
         ) : error ? null : (
           <div className={`grid gap-4 ${cleanView ? 'lg:grid-cols-1' : 'lg:grid-cols-[1fr_280px]'}`}>

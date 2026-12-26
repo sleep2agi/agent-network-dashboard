@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import touch from '../touch.module.css';
+import { rosterNotice } from '../roster-notice';
 import { MIN_ZOOM, MAX_ZOOM, stepZoom } from './step-zoom';
 import useSWR from 'swr';
 import Link from 'next/link';
@@ -4241,7 +4242,8 @@ export default function Legion3DPage() {
   const fatal = readError?.status === 401 ? 'login'
     : networkReady && !networkId ? 'no-network'
     : readError ? 'error' : null;
-  const isEmpty = !loading && !fatal && people.data != null && layout.nodes.length <= 1;
+  const notice = rosterNotice(layout.stats, loading || (!demo && !people.data), Boolean(fatal));
+  const isEmpty = !loading && !fatal && people.data != null && layout.nodes.length <= 1 && notice?.inline === false;
 
   const path = useMemo(() => {
     if (!selectedNode) return [] as string[];
@@ -4660,10 +4662,9 @@ export default function Legion3DPage() {
               className="text-[var(--fg-muted)] hover:text-[var(--fg)]">✕</button>
           </p>
         )}
-        {!loading && layout.stats.people === 0 && layout.stats.groups > 0 && (
+        {notice?.inline && (
           <p role="status" className="mt-1 text-[11px] text-[var(--fg-muted)]" data-testid="legion-3d-empty-members">
-            已有 {layout.stats.groups} 个部门，还没有成员加入 —— 成员绑定 Agent 后会自动出现在环上。
-            <span className="text-[var(--fg-dim)]">绑定在客户端完成；本页会自动刷新，不用手动重载。</span>
+            {notice.message}
           </p>
         )}
         {hierarchy.data === null && (
@@ -5290,7 +5291,7 @@ export default function Legion3DPage() {
           <div className="pointer-events-auto"><EmptyState
             variant="nodes"
             title="军团还没有成员"
-            sub="成员加入网络并绑定 Agent 后，这里会自动长出三维编制。"
+            sub={notice.message}
             cta={{ label: '去部门列表', href: '/org' }}
           /></div>
         </div>
