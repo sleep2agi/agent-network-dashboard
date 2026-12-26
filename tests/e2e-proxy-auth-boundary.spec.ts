@@ -44,6 +44,7 @@ const CASES: Array<{ path: string; label: string }> = [
   { path: '/admin',           label: '/admin page' },
   { path: '/scheduled-tasks', label: '/scheduled-tasks page' },
   { path: '/token-usage',     label: '/token-usage page' },
+  { path: '/quota',           label: '/quota token usage shortcut' },
   { path: '/legion',          label: '/legion 2D page' },
   { path: '/org',             label: '/org page' },
   { path: '/studio',          label: '/studio page' },
