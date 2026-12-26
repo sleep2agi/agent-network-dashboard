@@ -15,6 +15,21 @@ test('model entry rejects empty IDs and the unknown placeholder but keeps exact 
   assert.equal(manualModelId('  My-Model/1  '), 'My-Model/1');
 });
 
+test('review needs a complete set of prices for the selected currency, including overnight zeroes', () => {
+  const fields = new FormData();
+  for (const [k, v] of Object.entries({ billing_mode: 'api', input: '1.5', cache: '0', output: '3',
+    '2-start': '22', '2-end': '6', '2-input': '0.6', '2-output': '1.25' })) fields.set(k, v);
+  for (const currency of ['USD', 'CNY']) {
+    fields.set('currency', currency);
+    fields.set('2-cache', '');
+    assert.equal(parseRates(fields, [2]), 'rates');
+    fields.set('2-cache', '0');
+    assert.deepEqual(parseRates(fields, [2]), { currency, billing_mode: 'api',
+      base: { input: 1.5, cache: 0, output: 3.0 },
+      periods: [{ start: 22, end: 6, input: 0.6, cache: 0, output: 1.25 }] });
+  }
+});
+
 test('time windows can cross midnight or touch an endpoint; blanks and overlaps do not become zeroes', () => {
   const f = new FormData();
   const fill = (values: Record<string, string>) => Object.entries(values).forEach(([k, v]) => f.set(k, v));
