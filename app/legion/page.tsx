@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import touch from './touch.module.css';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -126,6 +127,15 @@ export default function LegionPage() {
   const [shareInfo, setShareInfo] = useState('');
   // 窄屏把「次要操作」收进「更多」：390 宽下工具栏会折成两行，把图往下压掉 100 多像素。
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileToolsOpen) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !moreRef.current?.parentElement?.contains(event.target)) setMobileToolsOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [mobileToolsOpen]);
   // 大网络里节点列表很长：只列部门/圆心，键盘找部门时不用滚过几十个成员。
   const [listDeptsOnly, setListDeptsOnly] = useState(false);
   // `.540`：2D 军团首帧渲染 2350 个 SVG 元素要 4–11s（交互并不慢，悬停 16.5ms/帧）。
@@ -1075,7 +1085,13 @@ export default function LegionPage() {
               );
             })()}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex flex-wrap items-center gap-2" onKeyDown={e => {
+            if (mobileToolsOpen && e.key === 'Escape') {
+              e.stopPropagation();
+              setMobileToolsOpen(false);
+              moreRef.current?.focus();
+            }
+          }}>
             {/* 同 /requirements：外框 38px 高但只有输入框本体可点，窄屏要瞄准 20px 高的一条。 */}
             <div
               className="cursor-text rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-1.5"
@@ -1113,17 +1129,18 @@ export default function LegionPage() {
             <button
               type="button"
               data-testid="legion-more-tools"
+              ref={moreRef}
               aria-expanded={mobileToolsOpen}
               aria-controls="legion-more-tools-panel"
               onClick={() => setMobileToolsOpen(v => !v)}
-              className="rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)] sm:hidden"
+              className="min-h-11 min-w-11 rounded-lg px-2.5 py-1.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] lg:hidden"
             >
               {mobileToolsOpen ? '收起操作' : '更多操作'}
             </button>
             <span
               id="legion-more-tools-panel"
-              // contents 让这些按钮仍按原来的 flex 排列；移动端收起时整块隐藏。
-              className={mobileToolsOpen ? 'contents' : 'hidden sm:contents'}
+              className={touch.panel} data-open={mobileToolsOpen}
+              onClick={e => { if ((e.target as Element).closest('button,a')) setMobileToolsOpen(false); }}
             >
             {/* `.541`：删掉 `.534` 加的这枚按钮 —— 页面里本来就有「3D 视图」链接
                 （`data-testid="legion-3d-link"`，还带 focus 上下文），我当时 grep 时
@@ -1743,14 +1760,14 @@ export default function LegionPage() {
                 </g>
               </svg>
 
-              <div className={`absolute bottom-3 left-3 flex items-center gap-1 rounded-lg bg-[var(--bg)]/80 p-1 backdrop-blur ${cleanView ? 'hidden' : ''}`}>
+              <div className={`${touch.zoom} ${touch.targets} absolute bottom-3 left-3 flex items-center gap-1 rounded-lg bg-[var(--bg)]/80 p-1 backdrop-blur ${cleanView ? 'hidden' : ''}`}>
                 <button type="button" onClick={() => zoomBy(1.2)} aria-label="放大" className="rounded px-2 py-1 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]">＋</button>
                 <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="缩小" className="rounded px-2 py-1 text-xs text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]">－</button>
                 <button type="button" onClick={reset} aria-label="重置视图" className="rounded px-2 py-1 text-[11px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]">重置</button>
                 <span className="px-1 text-[11px] tabular-nums text-[var(--fg-muted)]">{Math.round(view.k * 100)}%</span>
               </div>
 
-              <div data-role="legion-status-legend" className="absolute right-3 top-3 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bg)]/80 px-2 py-1 text-[11px] text-[var(--fg-muted)] backdrop-blur">
+              <div data-role="legion-status-legend" className={`${touch.targets} absolute right-3 top-3 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bg)]/80 px-2 py-1 text-[11px] text-[var(--fg-muted)] backdrop-blur`}>
                 {/* 和 3D 页、导出图用同一套中文图例（之前这里是 working/idle/offline，
                     同一张图在页面上是英文、导出后是中文）。 */}
                 {([

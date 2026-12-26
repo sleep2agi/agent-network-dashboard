@@ -1,0 +1,44 @@
+.panel { display: contents; }
+.step {
+  display: none;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  border-radius: 0.5rem;
+}
+.step:hover { background: var(--hover-tint); }
+
+@media (any-pointer: coarse), (width < 64rem) {
+  .targets button, .panel :is(button, a, label) {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .step { display: block; }
+}
+
+/* Keep zoom above the shell navigation in short landscape windows. */
+@media (min-width: 640px) and (max-width: 1023px) and (max-height: 680px) {
+  .zoom { top: 0.75rem; bottom: auto; }
+}
+
+@media (width < 64rem) {
+  .panel { display: none; }
+  .panel[data-open='true'] {
+    position: absolute;
+    z-index: 10;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(22rem, 100%);
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--bg-secondary);
+  }
+  .panel > [role='group'] { display: contents; }
+  .panel > a { display: flex; align-items: center; justify-content: center; }
+}
