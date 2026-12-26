@@ -26,6 +26,29 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+test('compact counts carry to the next unit at the rounded tenth', () => {
+  for (const [value, expected] of [
+    [999_499, '999K'], [999_500, '999.5K'], [999_949, '999.9K'],
+    [999_950, '1M'], [999_999, '1M'], [1_000_000, '1M'],
+    [999_949_999, '999.9M'], [999_950_000, '1B'],
+    [999_999_999, '1B'], [1_000_000_000, '1B'],
+  ] as const) {
+    assert.equal(formatTokensCompact(value), expected, String(value));
+  }
+});
+
+test('a rounded 1M still uses the original denominator for the ring and exact counts', () => {
+  const totals = { input_tokens: 100, output_tokens: 1, cache_read_tokens: 999_898,
+    total_tokens: 999_999, cost_usd: 0 };
+  const { input, output, cache } = tokenUsageSegments(totals);
+  assert.equal(formatTokensCompact(totals.total_tokens), '1M');
+  assert.equal(formatTokensExact(totals.total_tokens), '999,999');
+  assert.equal(input.length, (100 / 999_999) * 100);
+  assert.equal(output.share, '<0.1%');
+  assert.equal(cache.share, '99.9%');
+  assert.equal(formatTokensExact(cache.value), '999,898');
+});
+
 test('ring preserves tiny slices, true shares and empty totals', () => {
   const ring = (input_tokens: number, output_tokens: number, cache_read_tokens: number) =>
     Object.values(tokenUsageSegments({ input_tokens, output_tokens, cache_read_tokens,

@@ -490,13 +490,16 @@ export function formatTokensCompact(value: number): string {
   const n = nonNegNum(value);
   if (n === 0) return '0';
   if (n < 1_000) return String(Math.round(n));
-  if (n < 1_000_000) {
-    const v = n / 1_000;
-    return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/\.?0+$/, '')}K`;
-  }
-  if (n < 1_000_000_000) {
-    const v = n / 1_000_000;
-    return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/\.?0+$/, '')}M`;
+  for (const [unit, suffix] of [[1_000, 'K'], [1_000_000, 'M']] as const) {
+    if (n >= unit * 1_000) continue;
+    const v = n / unit;
+    // Keep a decimal near rollover. Round raw counts once so 999,950 carries exactly.
+    if (v >= 999.5) {
+      const tenths = Math.round(n / (unit / 10));
+      if (tenths === 10_000) return suffix === 'K' ? '1M' : '1B';
+      return `${tenths / 10}${suffix}`;
+    }
+    return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/\.?0+$/, '')}${suffix}`;
   }
   const v = n / 1_000_000_000;
   return `${v >= 100 ? v.toFixed(0) : v.toFixed(2).replace(/\.?0+$/, '')}B`;
