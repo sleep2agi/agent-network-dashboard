@@ -32,10 +32,10 @@ function UsageRing({ totals }: { totals: TokenUsageTotals }) {
   const parts = [
     { ...input, label: t('输入', 'Input'), color: 'var(--info)' },
     { ...output, label: t('输出', 'Output'), color: 'var(--warning)' },
-    { ...cache, label: t('缓存读取', 'Cache read'), color: 'var(--tok-mint)' },
+    { ...cache, label: t('缓存读取', 'Cache read'), color: 'var(--tok-cache-mark)' },
   ];
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3" data-testid="kpi-usage-ring">
+    <div className="tok-usage-ring mt-3 flex flex-wrap items-center gap-3" data-testid="kpi-usage-ring">
       <svg aria-hidden="true" viewBox="0 0 64 64" className="size-14 shrink-0 -rotate-90" fill="none" strokeWidth="9">
         <circle cx="32" cy="32" r="26" stroke="var(--tok-grid)" />
         {parts.map(({ label, color, start, length }) => length > 0 && (
