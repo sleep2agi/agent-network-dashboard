@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { departmentLabels } from './department-labels';
 import touch from './touch.module.css';
 import useSWR from 'swr';
 import Link from 'next/link';
@@ -910,6 +911,10 @@ export default function LegionPage() {
 
   const baseRadius = scene2d.baseRadius;
   const nodeScale = scene2d.nodeScale;
+  const groupLabels = useMemo(() => departmentLabels(layout.nodes
+    .filter(node => node.kind === 'group')
+    .map(({ id, label, parentId }) => ({ id, label, parentId, radius: scene2d.metrics.get(id)?.r ?? 7 * nodeScale }))),
+  [layout.nodes, scene2d.metrics, nodeScale]);
   // Offset only department text; keep the node coordinates and hit areas intact.
   useEffect(() => {
     const svg = svgRef.current;
@@ -1664,7 +1669,7 @@ export default function LegionPage() {
                                 className="fill-[var(--fg)]"
                                 style={{ fontSize: Math.min(10, Math.max(7.5, r * 0.4)) * labelScale }}
                               >
-                                {node.label.slice(0, r >= 24 ? 4 : r >= 12 ? 3 : 2)}
+                                {groupLabels.get(node.id)}
                               </text>
                             )}
                             {/* 部门不再画「N 人 · M Agent」：多层部门时这行字会压进圆心
@@ -1817,7 +1822,7 @@ export default function LegionPage() {
               {selectedNode ? (
                 <>
                   <div className="mt-2 flex items-start gap-2">
-                    <p className="min-w-0 truncate text-sm font-semibold text-[var(--fg)]">{selectedNode.label}</p>
+                    <p className={`min-w-0 text-sm font-semibold text-[var(--fg)] ${selectedNode.kind === 'group' ? '[overflow-wrap:anywhere]' : 'truncate'}`}>{selectedNode.label}</p>
                     <button
                       type="button"
                       onClick={() => {
