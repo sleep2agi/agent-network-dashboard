@@ -54,6 +54,73 @@ export function DepartmentGoal({ id, name }: { id: string; name: string }) {
   </>;
 }
 
+type Change = {
+  id: string; action: 'create' | 'update' | 'clear'; actor_user_id: string; created_at: string;
+  before_goal: string | null; after_goal: string | null; before_doc_len: number; after_doc_len: number;
+};
+
+function GoalHistory({ network, scope }: { network: string; scope: string }) {
+  const zh = useIsZh();
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Change[]>([]);
+  const [next, setNext] = useState<number | null>(0);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'unsupported' | 'error'>('idle');
+  const actions = zh ? { create: '新建', update: '更新', clear: '清空' } : { create: 'Created', update: 'Updated', clear: 'Cleared' };
+  const empty = zh ? '未设置' : 'Not set';
+
+  async function load() {
+    if (next === null || status === 'loading') return;
+    setStatus('loading');
+    try {
+      const query = new URLSearchParams({ network_id: network, limit: '10', offset: String(next) });
+      const page = await request(`/api/hub/org-goals/${encodeURIComponent(scope)}/history?${query}`);
+      if (!page) { setStatus('unsupported'); return; }
+      if (page.scope_id !== scope || page.offset !== next || !Array.isArray(page.history) ||
+          (page.next_offset !== null && (!Number.isSafeInteger(page.next_offset) || page.next_offset <= next))) {
+        throw new Error('invalid_history');
+      }
+      // A new event can shift the offset between pages.
+      setRows(prev => Array.from(new Map([...prev, ...page.history].map(row => [row.id, row])).values()));
+      setNext(page.next_offset);
+      setStatus('idle');
+    } catch {
+      setStatus('error');
+    }
+  }
+
+  return <div className="mt-1 text-xs">
+    <button type="button" className={`${button} text-[var(--fg-muted)]`} aria-expanded={open} onClick={() => {
+      setOpen(!open);
+      if (!open && next === 0 && status === 'idle') void load();
+    }}>{zh ? '变更记录' : 'Change history'} {open ? '▴' : '▾'}</button>
+    {open && <div className="max-h-80 overflow-y-auto border-t border-[var(--border)] px-2" aria-busy={status === 'loading'}>
+      <ol className="divide-y divide-[var(--border)]">
+        {rows.map(row => {
+          const stamp = row.created_at.replace(' ', 'T').replace(/(T\d\d:\d\d:\d\d)$/, '$1Z');
+          return <li key={row.id} className="space-y-1 py-3 leading-relaxed">
+            <div className="flex flex-wrap items-baseline gap-x-2 text-[var(--fg-muted)]">
+              <strong className="text-[var(--fg)]">{actions[row.action]}</strong>
+              <span>{row.actor_user_id}</span>
+              <time dateTime={stamp} className="ml-auto tabular-nums">{new Date(stamp).toLocaleString(zh ? 'zh-CN' : 'en-US')}</time>
+            </div>
+            {row.before_goal !== row.after_goal && <p>
+              <span className="text-[var(--fg-muted)]">{row.before_goal || empty}</span> → {row.after_goal || empty}
+            </p>}
+            <p className="text-[var(--fg-muted)]">{zh ? '文档字数' : 'Document characters'} · {row.before_doc_len} → {row.after_doc_len}</p>
+          </li>;
+        })}
+      </ol>
+      <div role="status" className="py-2 text-[var(--fg-muted)]">
+        {status === 'unsupported' ? (zh ? 'Hub 升级至 0.9.21+ 后可查看变更记录' : 'Upgrade Hub to 0.9.21+ to view change history.')
+          : status === 'loading' ? (zh ? '加载中…' : 'Loading…')
+          : status === 'error' ? <button type="button" className={button} onClick={load}>{zh ? '加载失败，点击重试' : 'Could not load. Retry'}</button>
+          : next !== null ? <button type="button" className={button} onClick={load}>{zh ? '加载更多' : 'Load more'}</button>
+          : !rows.length && (zh ? '暂无变更记录' : 'No changes yet')}
+      </div>
+    </div>}
+  </div>;
+}
+
 export function GoalCard({ scope = 'root', name }: { scope?: string; name?: string }) {
   const context = useContext(Goals);
   const zh = useIsZh();
@@ -69,7 +136,6 @@ export function GoalCard({ scope = 'root', name }: { scope?: string; name?: stri
   if (!data || data.scope_id !== scope) return null;
   const parents = data.ancestors.filter(a => a.goal);
   const editable = data.viewer_can?.edit === true;
-  if (!editable && !data.goal && !data.doc && !parents.length) return null;
   const count = [...(draft?.goal.trim() ?? '')].length;
   const length = [...(draft?.doc ?? '')].length;
   const invalid = count > 200 || length > 20000;
@@ -131,6 +197,7 @@ export function GoalCard({ scope = 'root', name }: { scope?: string; name?: stri
         <button className={button} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? (zh ? '收起' : 'Collapse') : (zh ? '展开详情' : 'Show details')}</button>
         {expanded && <div className="max-h-96 overflow-auto border-t border-[var(--border)] pt-2"><CommentMarkdown text={data.doc} /></div>}
       </>}
+      <GoalHistory key={path} network={context.network} scope={scope} />
     </>}
   </section>;
 }

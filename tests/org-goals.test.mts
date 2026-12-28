@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { proxyGoals } from '../app/api/hub/org-goals/proxy';
+import { proxyGoalHistory, proxyGoals } from '../app/api/hub/org-goals/proxy';
 
 const allow = async () => null;
 const req = (body?: unknown, query = 'network_id=net_1&ignored=yes') =>
@@ -9,6 +9,47 @@ const check = (res: Response, status: number) => {
   assert.equal(res.status, status);
   assert.equal(res.headers.get('cache-control'), 'private, no-store');
 };
+
+test('history authenticates first, rejects writes, ambiguous targets and invalid pagination', async () => {
+  const deny = async () => Response.json({}, { status: 401 });
+  check(await proxyGoalHistory(req(), '..', deny), 401);
+  check(await proxyGoalHistory(req({ goal: 'x' }), 'root', allow), 405);
+  check(await proxyGoalHistory(req(), '../team', allow), 400);
+  for (const extra of ['network_id=b', 'offset=-1', 'limit=1.5', 'limit=1&limit=2', 'offset=9007199254740992']) {
+    check(await proxyGoalHistory(req(undefined, `network_id=a&${extra}`), 'team', allow), 400);
+  }
+});
+
+test('history forwards only paging arguments for the exact root or department', async () => {
+  for (const scope of ['root', 'team_2']) {
+    const page = { ok: true, network_id: 'net_1', scope_id: scope, offset: 10, limit: 10, history: [{ id: '12' }], next_offset: 20 };
+    const res = await proxyGoalHistory(req(undefined, 'network_id=net_1&offset=10&limit=10&admin=1'), scope, allow, async (path, init) => {
+      assert.equal(path, `/api/networks/net_1/org-goals/${scope}/history?limit=10&offset=10`);
+      assert.equal(init?.method, 'GET');
+      assert.equal(init?.redirect, 'manual');
+      return Response.json(page);
+    });
+    check(res, 200);
+    assert.deepEqual(await res.json(), page);
+  }
+});
+
+test('history degrades on legacy Hub but preserves permission and service errors', async () => {
+  for (const status of [404, 405, 501]) {
+    const res = await proxyGoalHistory(req(), 'root', allow, async () => new Response('missing', { status }));
+    check(res, 200);
+    assert.deepEqual(await res.json(), { ok: true, supported: false });
+  }
+  for (const status of [401, 403, 503]) {
+    check(await proxyGoalHistory(req(), 'root', allow, async () => Response.json({ ok: false }, { status })), status);
+  }
+});
+
+test('history rejects a mismatched Hub network or scope', async () => {
+  for (const [network_id, scope_id] of [['other', 'root'], ['net_1', 'team']]) {
+    check(await proxyGoalHistory(req(), 'root', allow, async () => Response.json({ ok: true, network_id, scope_id, history: [] })), 502);
+  }
+});
 
 test('all routes authenticate before validation or forwarding', async () => {
   const deny = async () => Response.json({}, { status: 401 });
