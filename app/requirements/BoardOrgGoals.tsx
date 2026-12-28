@@ -63,7 +63,7 @@ function GoalBar({ network, data, project }: { network: string; data: GoalCatalo
         className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-[var(--hover-tint)] focus-visible:outline-2 focus-visible:outline-[var(--hl)]">
         <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
           <span className="shrink-0 text-xs font-medium text-[var(--hl)]">{title}</span>
-          <span className="truncate text-sm">{summary}</span>
+          {!open && <span className="truncate text-sm">{summary}</span>}
         </span>
         {rows.length > 1 && <span className="shrink-0 text-xs text-[var(--fg-muted)]">{zh ? '共 ' + rows.length + ' 项' : rows.length + ' goals'}</span>}
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" className={open ? 'rotate-180' : ''}>

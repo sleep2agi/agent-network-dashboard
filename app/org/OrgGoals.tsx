@@ -115,6 +115,9 @@ export function GoalCard({ scope = 'root', name }: { scope?: string; name?: stri
       <label className="block">{zh ? '阶段重点' : 'Priorities'} · Markdown · {length}/20000
         <textarea rows={6} className={field} aria-invalid={length > 20000} value={draft.doc} onChange={e => setDraft({ ...draft, doc: e.target.value })} />
       </label>
+      <p className="text-[var(--fg-muted)]">{zh
+        ? '保存后，本网络所有成员都能在「需求」页查看目标和重点方向。'
+        : 'Everyone in this network can read the goal and priorities in Requirements after you save.'}</p>
       {invalid && <p role="alert">{zh ? '字数超出限制，请精简后保存。' : 'Shorten the text before saving.'}</p>}
       {message && <p role="alert">{message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
