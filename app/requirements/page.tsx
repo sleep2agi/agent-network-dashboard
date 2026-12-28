@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { EmptyState } from '../components/EmptyState';
 import { createLoadGate, initialPagingState, requirementsPaging } from '../lib/requirements-paging';
-import { ProjectFilter } from './ProjectFilter';
+import { ProjectFilter, useProjectCatalog } from './ProjectFilter';
+import { BoardOrgGoals } from './BoardOrgGoals';
 import { CreateRequirement } from './CreateRequirement';
 import { TagChip, TagPicker, useRequirementTags } from './TagFilter';
 import { ownerRefFor, useCurrentUserId } from '../lib/current-user';
@@ -371,7 +372,8 @@ function RequirementsContent({ networkId }: { networkId: string }) {
   const pendingUrls = useRef(new Set<string>());
   const [projectSupported, setProjectSupported] = useState<boolean | null>(null);
   const [projectRefresh, setProjectRefresh] = useState(0);
-  const [projectCatalog, setProjectCatalog] = useState<Array<{ id: string; name: string }>>([]);
+  const { catalog, requestKey, retry } = useProjectCatalog(networkId, projectRefresh);
+  const projectCatalog = catalog.status === 'ready' ? catalog.projects : [];
   const [peopleQuery, setPeopleQuery] = useState('');
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveError, setMoveError] = useState('');
@@ -1116,6 +1118,8 @@ function RequirementsContent({ networkId }: { networkId: string }) {
           </div>
         </div>
 
+        <BoardOrgGoals key={requestKey} networkId={networkId} catalog={catalog} projectId={project} />
+
         {/* Status tabs */}
         <div role="group" aria-label="状态筛选，数量为当前已加载结果" className="mb-4 flex flex-wrap items-center gap-1.5">
           {COLUMNS.map(col => {
@@ -1289,11 +1293,10 @@ function RequirementsContent({ networkId }: { networkId: string }) {
         </div>
         <div className={mobileFiltersOpen || extraFiltersActive ? 'contents' : 'hidden sm:contents'} data-testid="requirements-mobile-filter-panel">
         <ProjectFilter
-          networkId={networkId}
+          catalog={catalog}
           value={project}
           supported={projectSupported}
-          refreshKey={projectRefresh}
-          onCatalog={setProjectCatalog}
+          retry={retry}
           onChange={value => setParam({ project_id: value, q: qInput, tag: tagInput })}
         />
 

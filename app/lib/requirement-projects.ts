@@ -4,6 +4,8 @@ export interface RequirementProject {
   sort?: number;
   archived?: boolean;
   parent_id?: string | null;
+  /** Root to nearest goal. A display hint, never a permission. */
+  orgGoalScopeIds?: string[];
 }
 
 export interface ProjectOption {

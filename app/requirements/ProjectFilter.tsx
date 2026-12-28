@@ -3,23 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { projectNetworkMismatch, projectOptions, type RequirementProject } from '../lib/requirement-projects';
+import { readGoalCatalog, type GoalCatalog } from '../lib/board-org-goals';
 
-type Catalog =
+export type Catalog =
   | { status: 'loading' }
-  | { status: 'ready'; projects: RequirementProject[] }
+  | { status: 'ready'; projects: RequirementProject[]; goals?: GoalCatalog }
   | { status: 'failed'; code: number }
   | { status: 'mismatch'; echoed: string };
 const LOADING: Catalog = { status: 'loading' };
 
-export function ProjectFilter({ networkId, value, supported, refreshKey, onChange, onCatalog }: {
-  networkId: string;
-  value: string;
-  supported: boolean | null;
-  refreshKey: number;
-  onChange: (value: string) => void;
-  /** 汇总面板要按项目分组，需要项目名；这里把读到的目录同步一份出去，避免再发一次请求。 */
-  onCatalog?: (projects: RequirementProject[]) => void;
-}) {
+// Shared by the project filter, summaries, bulk actions and organization goals.
+export function useProjectCatalog(networkId: string, refreshKey: number) {
   const [retry, setRetry] = useState(0);
   const requestKey = JSON.stringify([networkId, refreshKey, retry]);
   const [response, setResponse] = useState<{ key: string; catalog: Catalog } | null>(null);
@@ -47,7 +41,7 @@ export function ProjectFilter({ networkId, value, supported, refreshKey, onChang
         // keep silent success; different = never show it as this network.
         const echoed = projectNetworkMismatch(data, networkId);
         if (echoed) { setCatalog({ status: 'mismatch', echoed }); return; }
-        setCatalog({ status: 'ready', projects: data.projects });
+        setCatalog({ status: 'ready', projects: data.projects, goals: readGoalCatalog(data, networkId) });
       } catch {
         if (!controller.signal.aborted) setCatalog({ status: 'failed', code: 502 });
       }
@@ -56,8 +50,16 @@ export function ProjectFilter({ networkId, value, supported, refreshKey, onChang
     return () => controller.abort();
   }, [networkId, requestKey]);
 
-  const readyProjects = catalog.status === 'ready' ? catalog.projects : null;
-  useEffect(() => { if (readyProjects && onCatalog) onCatalog(readyProjects); }, [readyProjects, onCatalog]);
+  return { catalog, requestKey, retry: () => setRetry(n => n + 1) };
+}
+
+export function ProjectFilter({ catalog, value, supported, onChange, retry }: {
+  catalog: Catalog;
+  value: string;
+  supported: boolean | null;
+  onChange: (value: string) => void;
+  retry: () => void;
+}) {
   const options = useMemo(() => catalog.status === 'ready' ? projectOptions(catalog.projects) : [], [catalog]);
   const selected = options.find(p => p.id === value);
   const unknown = value && value !== 'none' && !selected;
@@ -107,7 +109,7 @@ export function ProjectFilter({ networkId, value, supported, refreshKey, onChang
         {hint}
         {catalog.status === 'failed' && catalog.code === 401 && <>{' '}<Link href="/login" className="underline">重新登录</Link></>}
         {(catalog.status === 'failed' || catalog.status === 'mismatch') && (
-          <button type="button" onClick={() => setRetry(n => n + 1)} className="ml-2 inline-flex min-h-11 items-center underline sm:min-h-0">重试项目列表</button>
+          <button type="button" onClick={retry} className="ml-2 inline-flex min-h-11 items-center underline sm:min-h-0">重试项目列表</button>
         )}
       </p>
     </div>
