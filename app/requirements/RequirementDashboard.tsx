@@ -9,6 +9,7 @@ import { loadDashboard, periods, states, type DashboardData, type Day, type Peri
 import { REQUIREMENT_COLUMN_LABEL } from '../lib/status';
 import { useProjectCatalog } from './ProjectFilter';
 import { useRequirementPeople } from './ResponsibilityFilter';
+import TaskNodeUsage from './TaskNodeUsage';
 import css from './RequirementDashboard.module.css';
 
 function setParam(key: string, value: string) {
@@ -88,7 +89,7 @@ function Results({ network, project, period, refresh, ...labels }: Scope & Label
     <>
       {result.refresh !== refresh ? <p role="status">{data ? '正在更新，暂时显示上次统计…' : '正在加载仪表盘…'}</p>
         : result.error ? <p role="alert">{result.error}</p> : null}
-      {data && <Overview data={data} period={period} project={project} {...labels} />}
+      {data && <Overview data={data} period={period} project={project} network={network} refresh={refresh} {...labels} />}
     </>
   );
 }
@@ -96,7 +97,7 @@ function Results({ network, project, period, refresh, ...labels }: Scope & Label
 const number = new Intl.NumberFormat('zh-CN');
 const dateTime = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const titles = { today: '今天完成', week: '本周完成', month: '本月完成', all: '累计完成' };
-function Overview({ data, period, project, names, projectNames, back }: Labels & { data: DashboardData; period: Period; project: string }) {
+function Overview({ data, period, project, names, projectNames, back, network, refresh }: Labels & Scope & { data: DashboardData }) {
   const [more, setMore] = useState(false);
   const t = data.totals;
   const who = (p?: { kind: string; id: string } | null) => p ? names.get(`${p.kind}:${p.id}`) || p.id : '未记录完成者';
@@ -149,6 +150,7 @@ function Overview({ data, period, project, names, projectNames, back }: Labels &
           id: p.project_id || 'none', label: p.project_id ? projectNames.get(p.project_id) || p.project_id : '无项目', n: p.n,
         }))} onPick={id => setParam('project_id', id === project ? '' : id)} />
       </div>
+      <TaskNodeUsage network={network} refresh={refresh} />
       <div className={css.wideHeat}><DayChart days={data.daily.slice(-(51 * 7 + elapsedDays))} heat /></div>
       <div className={css.narrowHeat}><DayChart days={data.daily.slice(-(11 * 7 + elapsedDays))} heat /></div>
       {data.tags.length > 0 && <section className={`${css.card} ${css.tags}`}>
