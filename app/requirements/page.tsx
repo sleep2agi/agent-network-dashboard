@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { EmptyState } from '../components/EmptyState';
 import { createLoadGate, initialPagingState, requirementsPaging } from '../lib/requirements-paging';
@@ -217,7 +218,7 @@ function TimelineView({ rows }: { rows: Requirement[] }) {
 
 /** 汇总条：已加载需求的分布（状态 / 负责人 / 逾期）。
  *  和 APP 的「仪表盘」对齐的是"一眼看出这堆卡长什么样"，但这里只统计**已加载**的
- *  页（Hub 列表没有聚合接口），所以面板上必须写清分母，不能让人当成全网总量。 */
+ *  页（区别于仪表盘的全量统计），所以面板上必须写清分母，不能让人当成全网总量。 */
 function SummaryPanel({ rows, labelFor, projects, onPickOwner, onPickProject }: {
   rows: Requirement[];
   labelFor: (person?: RequirementPerson | null) => string;
@@ -320,6 +321,44 @@ function SummaryPanel({ rows, labelFor, projects, onPickOwner, onPickProject }: 
       <p className="mt-2 text-[11px] text-[var(--fg-dim)]" data-testid="summary-scope">基于已加载的 {rows.length} 条（不是全网总量）；左侧数值是完成/总数。</p>
     </section>
   );
+}
+
+const Dashboard = dynamic(() => import('./RequirementDashboard'), {
+  loading: () => <p role="status" className="p-6">正在加载仪表盘…</p>,
+});
+
+function ViewTabs({ view, onChange }: { view: string; onChange: (view: string) => void }) {
+  return (
+    <div role="group" aria-label="视图切换" className="flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border)] p-0.5">
+      {Object.entries({ list: '列表', board: '看板', timeline: '时间线', dashboard: '仪表盘' }).map(([key, label]) => {
+        const value = key === 'list' ? '' : key;
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === value}
+            data-testid={`requirements-view-${key}`}
+            onClick={() => onChange(value)}
+            className={`whitespace-nowrap rounded px-2.5 py-1 text-xs transition-colors ${view === value ? 'bg-[var(--bg-elevated)] text-[var(--fg)]' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'}`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RequirementsView({ networkId }: { networkId: string }) {
+  const search = useSearchParams();
+  if (search.get('view') !== 'dashboard') return <RequirementsContent networkId={networkId} />;
+  const changeView = (view: string) => {
+    const url = new URL(window.location.href);
+    if (view) url.searchParams.set('view', view);
+    else url.searchParams.delete('view');
+    window.history.replaceState(null, '', url);
+  };
+  return <Dashboard networkId={networkId}><ViewTabs view="dashboard" onChange={changeView} /></Dashboard>;
 }
 
 function RequirementsContent({ networkId }: { networkId: string }) {
@@ -1070,23 +1109,7 @@ function RequirementsContent({ networkId }: { networkId: string }) {
                 void load();
               }}
             />
-            <div role="group" aria-label="视图切换" className="flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border)] p-0.5">
-              {[{ key: '', label: '列表', test: 'list' }, { key: 'board', label: '看板', test: 'board' }, { key: 'timeline', label: '时间线', test: 'timeline' }].map(option => {
-                const active = timeline ? option.key === 'timeline' : (option.key === 'board') === board;
-                return (
-                  <button
-                    key={option.test}
-                    type="button"
-                    aria-pressed={active}
-                    data-testid={`requirements-view-${option.test}`}
-                    onClick={() => setParam({ view: option.key })}
-                    className={`whitespace-nowrap rounded px-2.5 py-1 text-xs transition-colors ${active ? 'bg-[var(--bg-elevated)] text-gray-100' : 'text-[var(--fg-muted)] hover:text-gray-200'}`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
+            <ViewTabs view={timeline ? "timeline" : board ? "board" : ""} onChange={view => setParam({ view })} />
             <button
               type="button"
               aria-pressed={summaryOpen}
@@ -1984,7 +2007,7 @@ export default function RequirementsPage() {
   return (
     <Suspense fallback={<div className="min-h-screen bg-[var(--bg)]" />}>
       {/* A new network owns new rows, cursors, capabilities and catalog reads. */}
-      <RequirementsContent key={networkId} networkId={networkId} />
+      <RequirementsView key={networkId} networkId={networkId} />
     </Suspense>
   );
 }
