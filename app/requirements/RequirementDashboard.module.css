@@ -14,6 +14,13 @@
 }
 .header, .toolbar, .notes { flex-wrap: wrap; margin-bottom: 16px; }
 .header h1 { font-size: 20px; font-weight: 650; }
+/* The shell's collapsed navigation occupies the top left corner. */
+@media (max-width: 1023px) {
+  .header { padding-left: 52px; min-height: 44px; }
+}
+@media (max-width: 359px) {
+  .header button { padding-inline: 6px; }
+}
 .toolbar { margin-bottom: 18px; }
 .page button:enabled, .actions select { cursor: pointer; }
 .page :is(button, a, select):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; z-index: 1; }
@@ -87,7 +94,7 @@
 .heat { grid-template-rows: repeat(7, auto); gap: 3px; padding: 5px 0; }
 .heat button { aspect-ratio: 1; border-radius: 3px; background: color-mix(in srgb, var(--accent) calc(100% * var(--level)), var(--bg-elevated)); }
 .heat button[aria-pressed=true] { outline: 1px solid var(--fg); outline-offset: 1px; }
-.narrowHeat { display: none; }
+.narrowHeat, .mobileMore { display: none; }
 .tags table { table-layout: fixed; width: 100%; font-size: 13px; text-align: center; }
 .tags td, .tags th { overflow-wrap: anywhere; text-align: center; padding: 8px 0; }
 .tags th { font-weight: 500; color: var(--fg-muted); }
@@ -117,6 +124,8 @@
   .spark { height: 45px; width: 36%; bottom: 24px; }
   .card h2 { font-size: 14px; }
   .row time, .tags table { font-size: 12px; }
+  .recent[data-expanded=false] .row:nth-of-type(n+4) { display: none; }
+  .recent .mobileMore { display: block; }
   .bars { min-height: 140px; }
   .reading button { height: 40px; width: 40px; }
 }

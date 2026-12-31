@@ -104,7 +104,8 @@ function Overview({ data, period, project, names, projectNames, back }: Labels &
   const days = period === 'week' ? (new Date().getDay() + 6) % 7 + 1 : period === 'month' ? new Date().getDate() : 14;
   const spark = data.daily.slice(-days);
   const max = Math.max(1, ...spark.map(d => d.n));
-  const today = data.daily.at(-1)!;
+  // Monday at the top, with no synthetic days after today in the final column.
+  const elapsedDays = (new Date(data.daily.at(-1)!.date + 'T12:00:00').getDay() + 6) % 7 + 1;
   const lastWeek = data.daily.slice(-days - 7, -7).reduce((sum, d) => sum + d.n, 0);
   const comparison = period === 'today' ? `昨天 ${data.daily.at(-2)!.n} 件` : period === 'week' ? `上周同期 ${lastWeek} 件`
     : period === 'month' ? '1 日至今天' : '全部时间';
@@ -129,7 +130,7 @@ function Overview({ data, period, project, names, projectNames, back }: Labels &
       </section>
       <div className={css.pair}>
         <DayChart days={data.daily.slice(-30)} />
-        <section className={`${css.card} ${css.recent}`}>
+        <section className={`${css.card} ${css.recent}`} data-expanded={more}>
           <h2>最近完成 <small>{periods[period]} · 共 {t.done} 件</small></h2>
           {recent.map(r => (
             <Link className={css.row} key={r.id} href={`/requirements/${encodeURIComponent(r.id)}?from=${encodeURIComponent(back)}`}>
@@ -139,7 +140,7 @@ function Overview({ data, period, project, names, projectNames, back }: Labels &
             </Link>
           ))}
           {!recent.length && <p>{periods[period]}暂无完成记录</p>}
-          {data.recent.length > 5 && <button type="button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? '收起' : `显示更多（${data.recent.length} 条）`}</button>}
+          {data.recent.length > 3 && <button className={data.recent.length <= 5 ? css.mobileMore : undefined} type="button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? '收起' : `显示更多（${data.recent.length} 条）`}</button>}
         </section>
       </div>
       <div className={css.columns}>
@@ -148,8 +149,8 @@ function Overview({ data, period, project, names, projectNames, back }: Labels &
           id: p.project_id || 'none', label: p.project_id ? projectNames.get(p.project_id) || p.project_id : '无项目', n: p.n,
         }))} onPick={id => setParam('project_id', id === project ? '' : id)} />
       </div>
-      <div className={css.wideHeat}><DayChart days={data.daily.slice(-364)} heat /></div>
-      <div className={css.narrowHeat}><DayChart days={data.daily.slice(-84)} heat /></div>
+      <div className={css.wideHeat}><DayChart days={data.daily.slice(-(51 * 7 + elapsedDays))} heat /></div>
+      <div className={css.narrowHeat}><DayChart days={data.daily.slice(-(11 * 7 + elapsedDays))} heat /></div>
       {data.tags.length > 0 && <section className={`${css.card} ${css.tags}`}>
         <h2>标签状态 <small>当前未归档 · 多个标签分别计入</small></h2>
         <table>
@@ -185,11 +186,12 @@ function Ranking({ title, items, period, onPick }: {
 }
 
 function DayChart({ days, heat = false }: { days: Day[]; heat?: boolean }) {
-  const [index, setIndex] = useState(days.length - 1);
+  const [selection, setIndex] = useState<number | null>(null);
+  const index = Math.min(selection ?? days.length - 1, days.length - 1);
   const max = Math.max(1, ...days.map(day => day.n));
   const selected = days[index];
   const format = (day: Day) => `${day.date} · ${day.n} 件`;
-  const title = heat ? `近 ${days.length / 7} 周活跃` : '近 30 天完成趋势';
+  const title = heat ? `近 ${Math.ceil(days.length / 7)} 周活跃` : '近 30 天完成趋势';
   return (
     <section className={`${css.card} ${css.chart}`}>
       <h2>{title}<small>共 {number.format(days.reduce((sum, d) => sum + d.n, 0))} 件</small></h2>
@@ -205,7 +207,7 @@ function DayChart({ days, heat = false }: { days: Day[]; heat?: boolean }) {
               setIndex(next);
               event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
             }}
-            style={{ '--level': d.n / max } as CSSProperties}><i /></button>
+            style={{ '--level': heat && d.n ? Math.ceil(4 * d.n / max) / 4 : d.n / max } as CSSProperties}><i /></button>
         ))}
       </div>
       {!heat && <div className={css.axis}>{[0, 7, 14, 21, 29].map(i => <small key={i}>{days[i].date.slice(5).replace('-', '/')}</small>)}</div>}
