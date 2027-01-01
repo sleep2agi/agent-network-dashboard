@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 import "./themes.css";
 import { DEFAULT_STYLE, DEFAULT_THEME, MODES, STYLES } from "./lib/theme-model";

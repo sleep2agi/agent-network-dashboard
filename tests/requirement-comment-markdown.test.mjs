@@ -25,7 +25,7 @@ check('page imports the component',
 // 复用本仓已有的渲染器，而不是自己拼 HTML。
 check('component uses react-markdown + remark-gfm',
   body.includes("from 'react-markdown'") && body.includes("from 'remark-gfm'")
-  && body.includes('<ReactMarkdown remarkPlugins={[remarkGfm]}'));
+  && body.includes('<ReactMarkdown remarkPlugins={[remarkGfm'));
 check('no raw HTML injection surface', !body.includes('dangerouslySetInnerHTML') && !/from ['"]rehype-raw['"]/.test(body));
 check('external links open in a new tab with noopener',
   body.includes("target=\"_blank\"") && body.includes('rel="noopener noreferrer"'));

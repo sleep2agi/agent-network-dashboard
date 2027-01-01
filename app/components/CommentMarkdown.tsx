@@ -17,6 +17,7 @@
 
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MARKDOWN_MATH_REMARK_PLUGINS, MARKDOWN_REHYPE_PLUGINS, normalizeMathDelimiters } from '../lib/markdown-math';
 
 const COMPONENTS: Components = {
   p: ({ children }) => <p className="my-1 whitespace-pre-wrap break-words leading-relaxed">{children}</p>,
@@ -64,9 +65,12 @@ const COMPONENTS: Components = {
 
 export default function CommentMarkdown({ text }: { text: string }) {
   if (!text) return null;
+  const normalizedText = normalizeMathDelimiters(text);
   return (
     <div className="mt-1 break-words text-sm text-[var(--fg-muted)]" data-testid="requirement-comment-markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, ...MARKDOWN_MATH_REMARK_PLUGINS]} rehypePlugins={MARKDOWN_REHYPE_PLUGINS} components={COMPONENTS}>
+        {normalizedText}
+      </ReactMarkdown>
     </div>
   );
 }

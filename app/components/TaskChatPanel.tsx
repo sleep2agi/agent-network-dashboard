@@ -522,7 +522,7 @@ function IconQuestion() {
 // blockquotes via react-markdown + GFM. Earlier hand-rolled parser only did
 // code blocks + bold; tables / headings showed as raw `|---|` text.
 import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS, normalizeMathDelimiters } from '../lib/markdown-math';
 import { ChatTable } from './ChatTable';
 import { tableSize, tableSource } from '../lib/chat-table';
 import tableStyles from './ChatTable.module.css';
@@ -589,15 +589,17 @@ function buildMdComponents(text: string, onImageClick?: (url: string) => void) {
 }
 
 const MarkdownContent = memo(function MarkdownContent({ text, onImageClick }: { text: string; onImageClick?: (url: string) => void }) {
-  const components = useMemo(() => buildMdComponents(text, onImageClick), [text, onImageClick]);
+  const normalizedText = useMemo(() => normalizeMathDelimiters(text), [text]);
+  const components = useMemo(() => buildMdComponents(normalizedText, onImageClick), [normalizedText, onImageClick]);
   if (!text) return <span className="text-[var(--fg-dim)] italic">无内容</span>;
   return (
     <div className="break-words leading-relaxed">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+        rehypePlugins={MARKDOWN_REHYPE_PLUGINS}
         components={components}
       >
-        {text}
+        {normalizedText}
       </ReactMarkdown>
     </div>
   );

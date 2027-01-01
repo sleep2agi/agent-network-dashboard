@@ -2414,3 +2414,28 @@ html[data-legion-present='1'] .anet-health-banner {
   .tok-heat-cell:hover,
   .tok-heat-cell[data-active="true"] { transform: none; }
 }
+
+/* LaTeX math (KaTeX) inside chat bubbles and markdown comments:
+   keep wide display equations horizontally scrollable on narrow/mobile screens
+   instead of overflowing the bubble, and use theme tokens for error fallback. */
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  margin: 0.5rem 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.katex-display > .katex {
+  white-space: nowrap;
+}
+
+.katex {
+  font-size: 1.02em;
+  max-width: 100%;
+}
+
+.katex-error {
+  color: var(--fg-muted) !important;
+}
