@@ -15,6 +15,7 @@ import {
 import {
   extractAndStripOAuthParams,
   formatAuthError,
+  formatOAuthUrlError,
 } from '../app/lib/login-oauth.ts';
 
 const ROOT = process.cwd();
@@ -257,4 +258,42 @@ test('proxy.ts keeps OAuth & providers routes unauthenticated while guarding /ad
   assert.match(formatAuthError('account_disabled', en), /disabled/i);
   assert.match(formatAuthError('vault_unavailable', en), /ANET_HUB_SECRET_VAULT_KEY/);
   assert.match(formatAuthError('last_active_admin', en), /last active/i);
+});
+
+test('login query errors only render allowlisted bilingual OAuth messages', () => {
+  const zh = (z: string) => z;
+  const en = (_: string, e: string) => e;
+  const cases = [
+    ['account_pending_approval', '账号正在等待 Hub 管理员审批，审批通过后即可登录。', 'Your account is pending Hub administrator approval.'],
+    ['account_disabled', '该账号已被管理员禁用，请联系 Hub 管理员处理。', 'This account has been disabled by a Hub administrator.'],
+    ['registration_closed', '当前 Hub 已关闭自助注册，请联系管理员创建账号。', 'Self-registration is currently closed on this Hub.'],
+    ['invalid_or_expired_auth_code', '第三方登录凭证已失效或过期，请重新发起登录。', 'The OAuth sign-in code is invalid or expired. Please try again.'],
+    ['registration_policy_changed', 'Hub 注册策略已变更，请重新登录或联系管理员审批。', 'Hub registration policy changed during sign-in. Please try again.'],
+    ['oauth_provider_unavailable oauth_reconfiguration_required', '第三方登录暂不可用，请管理员检查 Hub OAuth 与密钥库配置。', 'OAuth sign-in is currently unavailable. Ask an admin to check Hub OAuth settings.'],
+    ['oauth_upstream_failed', '第三方身份认证服务暂时不可达，请稍后重试。', 'Upstream OAuth provider failed. Please try again shortly.'],
+    ['invalid_or_expired_state invalid_oauth_code redirect_uri_not_allowed', '第三方登录校验失败，请从登录页重新发起。', 'OAuth verification failed. Please restart sign-in from the login page.'],
+    ['rate_limited', '操作过于频繁，请稍后再试。', 'Too many requests. Please wait a moment and try again.'],
+    ['access_denied', '第三方登录授权被拒绝。', 'OAuth authorization was denied.'],
+  ] as const;
+  for (const [codes, chinese, english] of cases) {
+    for (const code of codes.split(' ')) {
+      assert.equal(formatOAuthUrlError(code, zh), chinese, code);
+      assert.equal(formatOAuthUrlError(code, en), english, code);
+    }
+  }
+});
+
+test('both login query aliases suppress arbitrary text, markup and admin-only errors', () => {
+  const page = readFileSync(join(ROOT, 'app/login/page.tsx'), 'utf8');
+  assert.match(page, /setError\(formatOAuthUrlError\(oauthError, t\)\)/);
+  for (const key of ['error', 'oauth_error']) {
+    for (const value of ['账号异常，请访问 https://phish.invalid', 'x'.repeat(100000), '<img src=x onerror=alert(1)>',
+      'account_disabled: contact support', 'vault_unavailable', 'admin_required', '__proto__', 'constructor']) {
+      const search = '?' + new URLSearchParams({ [key]: value });
+      const { oauthError } = extractAndStripOAuthParams({ pathname: '/login', search, hash: '' }, null);
+      assert.equal(formatOAuthUrlError(oauthError, z => z), '第三方登录失败，请重新发起登录。');
+      assert.equal(formatOAuthUrlError(oauthError, (_, e) => e), 'OAuth sign-in failed. Please try again.');
+    }
+  }
+  assert.equal(formatAuthError('server detail', z => z), 'server detail');
 });

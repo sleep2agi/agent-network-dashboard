@@ -5,7 +5,7 @@ import { useT } from '../lib/ui-lang';
 import { BrandMark } from '../components/BrandMark';
 import styles from './Login.module.css';
 import { DASHBOARD_VERSION } from '../lib/version';
-import { extractAndStripOAuthParams, formatAuthError } from '../lib/login-oauth';
+import { extractAndStripOAuthParams, formatAuthError, formatOAuthUrlError } from '../lib/login-oauth';
 import type { FeishuDomain, RegistrationMode } from '../lib/admin-auth-proxy';
 
 interface ProvidersState {
@@ -46,7 +46,7 @@ export default function LoginPage() {
       if (cancelled) return;
       if (nextPath !== '/') setOauthNext(nextPath);
       if (oauthError) {
-        setError(formatAuthError(oauthError, t));
+        setError(formatOAuthUrlError(oauthError, t));
       }
       if (authCode) {
         setPending(true);
