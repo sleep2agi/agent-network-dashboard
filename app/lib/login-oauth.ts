@@ -61,8 +61,7 @@ export function extractAndStripOAuthParams(
 
 export type TranslateFn = (zh: string, en: string) => string;
 
-export function formatAuthError(code: unknown, t: TranslateFn): string {
-  const key = typeof code === 'string' ? code.trim() : '';
+function knownOAuthError(key: unknown, t: TranslateFn): string | undefined {
   switch (key) {
     case 'account_pending_approval':
       return t(
@@ -107,6 +106,25 @@ export function formatAuthError(code: unknown, t: TranslateFn): string {
         '第三方登录校验失败，请从登录页重新发起。',
         'OAuth verification failed. Please restart sign-in from the login page.',
       );
+    case 'rate_limited':
+      return t(
+        '操作过于频繁，请稍后再试。',
+        'Too many requests. Please wait a moment and try again.',
+      );
+  }
+}
+
+// Query parameters are public input. Never use the server error formatter's raw fallback.
+export function formatOAuthUrlError(code: unknown, t: TranslateFn): string {
+  if (code === 'access_denied') return t('第三方登录授权被拒绝。', 'OAuth authorization was denied.');
+  return knownOAuthError(code, t) ?? t('第三方登录失败，请重新发起登录。', 'OAuth sign-in failed. Please try again.');
+}
+
+export function formatAuthError(code: unknown, t: TranslateFn): string {
+  const key = typeof code === 'string' ? code.trim() : '';
+  const known = knownOAuthError(key, t);
+  if (known !== undefined) return known;
+  switch (key) {
     case 'vault_unavailable':
       return t(
         'Hub 密钥库未就绪（请确认已配置 64 位十六进制 ANET_HUB_SECRET_VAULT_KEY 环境变量）。',
@@ -132,11 +150,6 @@ export function formatAuthError(code: unknown, t: TranslateFn): string {
       return t(
         '密码不符合复杂度要求（至少 8 位且满足 Hub 安全校验）。',
         'Password does not meet Hub strength requirements.',
-      );
-    case 'rate_limited':
-      return t(
-        '操作过于频繁，请稍后再试。',
-        'Too many requests. Please wait a moment and try again.',
       );
     default:
       return key || t('操作失败，请重试', 'Please try again');
