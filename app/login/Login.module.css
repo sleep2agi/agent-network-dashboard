@@ -43,6 +43,57 @@
 .field button:hover { color: var(--fg); }
 .card button:not(:disabled) { cursor: pointer; }
 .card p[role="alert"] { color: var(--danger); margin-top: 16px; overflow-wrap: anywhere; }
+.notice {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--col-inset);
+  color: var(--fg);
+  font-size: calc(.8125rem * var(--font-scale, 1));
+  line-height: 1.5;
+}
+.oauthDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 12px;
+  color: var(--fg-dim);
+  font-size: calc(.75rem * var(--font-scale, 1));
+}
+.oauthDivider::before, .oauthDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.oauthList {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.oauthBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--col-inset);
+  color: var(--fg);
+  font-size: calc(.875rem * var(--font-scale, 1));
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s;
+}
+.oauthBtn:hover {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+  text-decoration: none;
+}
 .submit, .mode {
   width: 100%;
   min-height: 44px;
