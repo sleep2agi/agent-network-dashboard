@@ -49,7 +49,7 @@ test('buildOAuthStartUrl enforces provider allowlist and blocks unsafe next path
   const req = new Request('http://localhost:3000/api/auth/oauth/github?next=/admin', {
     headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'dash.example.com' },
   });
-  const ok = buildOAuthStartUrl('github', req, { NEXT_PUBLIC_COMMHUB_URL: 'https://hub.example.com/' });
+  const ok = buildOAuthStartUrl('github', req, { NODE_ENV: 'test', NEXT_PUBLIC_COMMHUB_URL: 'https://hub.example.com/' });
   assert.equal(ok.ok, true);
   if (ok.ok) {
     const u = new URL(ok.location);
@@ -60,7 +60,7 @@ test('buildOAuthStartUrl enforces provider allowlist and blocks unsafe next path
   }
 
   const badNextReq = new Request('http://localhost:3000/api/auth/oauth/feishu?next=//evil.example/phish');
-  const clamped = buildOAuthStartUrl('feishu', badNextReq, { COMMHUB_URL: 'http://127.0.0.1:9200' });
+  const clamped = buildOAuthStartUrl('feishu', badNextReq, { NODE_ENV: 'test', COMMHUB_URL: 'http://127.0.0.1:9200' });
   assert.equal(clamped.ok, true);
   if (clamped.ok) {
     assert.equal(new URL(clamped.location).searchParams.get('next'), '/');
