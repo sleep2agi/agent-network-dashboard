@@ -84,6 +84,11 @@ async function login(context: Page['context'] extends () => infer C ? C : never)
 }
 
 async function mockHubEndpoints(page: Page) {
+  await page.route('**/api/hub/networks', route =>
+    route.fulfill({ json: { networks: [{ network_id: 'net_a', network_name: 'default' }] } }));
+  // The sidebar reads a network-scoped aggregate separately from /status.
+  await page.route('**/api/hub/overview?network_id=net_a', route =>
+    route.fulfill({ json: { ok: true, presence: 'ready', online: EXPECTED_ONLINE, total: FIXTURE_STATUS.sessions.length } }));
   await page.route('**/api/hub/status**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FIXTURE_STATUS) });
   });

@@ -1,5 +1,7 @@
 'use client';
 
+import { TaskOverview } from './TaskOverview';
+import styles from './Tasks.module.css';
 import { CommandEntry } from '../components/CommandEntry';
 import {
   Suspense,
@@ -20,7 +22,6 @@ import {
   TASK_STATUSES,
   STATUS_LABEL,
   STATUS_DOT_HEX,
-  STATUS_BAR_CLASS,
 } from '../lib/status';
 import {
   buildAliasUserMap,
@@ -314,16 +315,17 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
   tasksScoped.forEach((t) => {
     counts[t.status] = (counts[t.status] || 0) + 1;
   });
-  const total = tasksScoped.length || 1;
-  const bars = TASK_STATUSES.map((key) => ({ key, color: STATUS_BAR_CLASS[key] })).filter(
-    (b) => counts[b.key],
-  );
+  // Only show statuses present in this page, plus an active deep link.
+  // The server itself applies the status filter. Keep "All" available
+  // even when that filter returns zero rows.
+  const statuses = Array.from(new Set(['', ...TASK_STATUSES, 'queued', filterStatus, ...Object.keys(counts)]))
+    .filter(status => !status || counts[status] || status === filterStatus);
 
   return (
     <div
       data-testid="tasks-layout"
       data-selected-id={selectedId ?? ''}
-      className="min-h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))] max-lg:h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))] max-lg:overflow-hidden max-w-full overflow-x-hidden bg-[var(--bg)] text-[var(--fg)] flex"
+      className="h-full min-h-0 max-w-full overflow-hidden bg-[var(--bg)] text-[var(--fg)] flex"
     >
       {/* Rail — desktop always visible; on mobile it holds the whole
           page (detail becomes a full-screen overlay). No "toggle
@@ -334,13 +336,13 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
           layout showing "one thing twice". */}
       <aside
         data-testid="task-list-column"
-        className={`flex flex-col w-full sm:w-[380px] shrink-0 min-h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))] max-lg:h-full max-lg:min-h-0 max-lg:overflow-hidden sticky top-0 border-r border-[var(--border)] ${
+        className={`${styles.rail} flex-col shrink-0 h-full min-h-0 overflow-hidden bg-[var(--col-list)] border-r border-[var(--border)] ${
           selectedId && !isDesktop ? 'hidden' : 'flex'
         }`}
       >
-        <div className="px-4 py-3 border-b border-[var(--border)]">
+        <div className="px-4 pt-4 pb-2 border-b border-[var(--border)] max-h-[60%] overflow-y-auto shrink-0">
           <div className="flex items-center gap-3 mb-3">
-            <h1 className="text-xl font-semibold text-[var(--fg)] lg:ml-0 ml-10">任务</h1>
+            <h1 className="text-xl font-semibold text-[var(--fg)]">任务</h1>
             {(tasksScoped.length < count || totalSaturated) && (
               <span
                 className="text-xs bg-[var(--bg-elevated)] text-[var(--fg-muted)] px-2 py-0.5 rounded-full tabular-nums"
@@ -354,74 +356,47 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
             <div className="ml-auto"><CommandEntry /></div>
           </div>
 
-          {tasks.length > 0 && (
+          {(tasks.length > 0 || filterFrom || filterTo || filterStatus || filterDept) && (
             <>
-              {/* Status tab strip */}
-              <div className="anet-tabstrip-wrap mb-2">
-                <div className="anet-tabstrip flex flex-wrap gap-1 rounded-lg bg-[var(--bg-secondary)] p-1 overflow-x-auto scrollbar-thin">
-                  {['', ...TASK_STATUSES].map((s) => {
-                    const cnt = s === '' ? tasksScoped.length : counts[s] || 0;
-                    const isActive = filterStatus === s;
-                    return (
-                      <button
-                        key={s || 'all'}
-                        onClick={() => setFilterStatus(s)}
-                        disabled={cnt === 0 && s !== '' && !isActive}
-                        className={`px-2.5 py-1 rounded-lg text-xs transition-colors flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed ${
-                          isActive
-                            ? 'bg-[var(--bg-elevated)] text-[var(--fg)]'
-                            : 'text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]'
-                        }`}
-                      >
-                        {s && (
-                          <span
-                            aria-hidden
-                            className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: STATUS_DOT_HEX[s] || '#6b7280' }}
-                          />
-                        )}
-                        <span>{s ? (STATUS_LABEL[s] ?? s) : '全部'}</span>
-                        <span
-                          className={`text-[11px] tabular-nums ${
-                            isActive ? 'text-[var(--fg-muted)]' : 'text-[var(--fg-dim)]'
-                          }`}
-                        >
-                          {cnt}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div role="group" aria-label="任务状态" className={styles.filters}>
+                {statuses.map(status => (
+                  <button key={status || 'all'} type="button" aria-pressed={filterStatus === status}
+                    onClick={() => setFilterStatus(status)}>
+                    {status && <i aria-hidden style={{ background: STATUS_DOT_HEX[status] || 'var(--accent)' }} />}
+                    {status ? STATUS_LABEL[status] ?? status : '全部'}
+                    {(!filterStatus || status) && <span className="tabular-nums">{status ? counts[status] || 0 : tasksScoped.length}</span>}
+                  </button>
+                ))}
               </div>
 
               {/* From/To filters */}
               <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 focus-within:border-[var(--border-hover)]">
-                  <span className="text-[11px] uppercase tracking-wide text-[var(--fg-muted)]">发起人</span>
+                <div className="flex flex-1 min-w-0 items-center gap-2 rounded-xl bg-[var(--col-inset)] px-3 focus-within:ring-2 focus-within:ring-[var(--accent)]">
+                  <span className="shrink-0 text-xs text-[var(--fg-muted)]">发起人</span>
                   <input
                     type="text"
                     value={filterFrom}
                     onChange={(e) => setFilterFrom(e.target.value)}
                     placeholder="全部"
-                    aria-label="起始日期"
+                    aria-label="发起人"
                     data-testid="tasks-filter-from"
-                    className="w-16 bg-transparent text-xs text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus:outline-none"
+                    className="w-16 min-w-0 flex-1 h-11 sm:h-9 bg-transparent text-sm text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus-visible:outline-none!"
                   />
                 </div>
-                <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 focus-within:border-[var(--border-hover)]">
-                  <span className="text-[11px] uppercase tracking-wide text-[var(--fg-muted)]">接收方</span>
+                <div className="flex flex-1 min-w-0 items-center gap-2 rounded-xl bg-[var(--col-inset)] px-3 focus-within:ring-2 focus-within:ring-[var(--accent)]">
+                  <span className="shrink-0 text-xs text-[var(--fg-muted)]">接收方</span>
                   <input
                     type="text"
                     value={filterTo}
                     onChange={(e) => setFilterTo(e.target.value)}
                     placeholder="全部"
-                    aria-label="结束日期"
+                    aria-label="接收方"
                     data-testid="tasks-filter-to"
-                    className="w-16 bg-transparent text-xs text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus:outline-none"
+                    className="w-16 min-w-0 flex-1 h-11 sm:h-9 bg-transparent text-sm text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus-visible:outline-none!"
                   />
                 </div>
                 {deptChoices.length > 0 && (
-                  <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1">
+                  <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1">
                     <span className="text-[11px] uppercase tracking-wide text-[var(--fg-muted)]">部门</span>
                     <select
                       value={filterDept}
@@ -445,7 +420,7 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
                     onClick={clearAllFilters}
                     className="rounded px-2 py-0.5 text-[11px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--fg)]"
                   >
-                    Clear
+                    清除筛选
                   </button>
                 )}
               </div>
@@ -458,19 +433,6 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
                 </p>
               )}
 
-              {/* Status distribution bar (only when no status filter) */}
-              {!filterStatus && bars.length > 0 && (
-                <div className="flex h-1 rounded-full overflow-hidden bg-[var(--border)]">
-                  {bars.map((b) => (
-                    <div
-                      key={b.key}
-                      className={b.color}
-                      style={{ width: `${(counts[b.key] / total) * 100}%` }}
-                      title={`${b.key}: ${counts[b.key]}`}
-                    />
-                  ))}
-                </div>
-              )}
             </>
           )}
 
@@ -545,7 +507,7 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
       {selectedId && isDesktop && (
         <section
           data-testid="task-detail-column"
-          className="flex-1 min-w-0 min-h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))]"
+          className="flex-1 min-w-0 h-full min-h-0"
         >
           <TaskDetail taskId={selectedId} onClose={closeDetail} onRetried={fetchTasks} />
         </section>
@@ -553,7 +515,7 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
       {selectedId && !isDesktop && (
         <section
           data-testid="task-detail-mobile"
-          className="fixed inset-0 z-40 bg-[#0b0b0d]"
+          className="fixed inset-0 z-50 bg-[var(--bg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         >
           <TaskDetail taskId={selectedId} onClose={closeDetail} onRetried={fetchTasks} />
         </section>
@@ -561,15 +523,13 @@ function TasksViewInner({ initialSelectedId = null }: { initialSelectedId?: stri
       {!selectedId && isDesktop && (
         <section
           data-testid="task-detail-empty"
-          className="flex-1 min-w-0 min-h-[calc(100dvh-var(--health-banner-h,0px)-var(--shell-bottom-pad,0px))] flex flex-col items-center justify-center gap-2 px-6 text-center"
+          className={styles.overview}
         >
-          {/* `.577`：整块右侧区域此前只有一句灰字，1366 上看起来像"没加载出来"。
-              改为"标题 + 可执行提示 + 当前条数"，让这块空白说明自己在等什么。 */}
-          <p className="text-sm text-[var(--fg-muted)]">未选择任务</p>
-          <p className="text-xs text-[var(--fg-dim)]">从左侧点任意一条查看详情，或用 ↑ ↓ 键切换。</p>
-          <p className="text-xs text-[var(--fg-dim)]">
-            当前列表共 {tasksScoped.length} 条{totalSaturated ? `（服务端单次最多回 ${TASKS_PAGE_LIMIT} 条，实际可能更多）` : ''}
-          </p>
+          {tasksScoped.length > 0 ? (
+            <TaskOverview tasks={tasksScoped} totalSaturated={totalSaturated} limit={TASKS_PAGE_LIMIT} onSelect={selectTask} />
+          ) : <p className="mt-12 text-center text-sm text-[var(--fg-muted)]">
+            {loading ? '正在读取任务…' : '未选择任务'}
+          </p>}
         </section>
       )}
     </div>

@@ -66,6 +66,8 @@ async function login(context: Page['context'] extends () => infer C ? C : never)
 }
 
 async function mockHub(page: Page) {
+  await page.route('**/api/hub/networks', route =>
+    route.fulfill({ json: { networks: [{ network_id: 'net_x', network_name: 'default' }] } }));
   await page.route('**/api/hub/status**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HUB_STATUS) }));
   await page.route('**/api/hub/nodes**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HUB_NODES) }));
   await page.route('**/api/hub/health', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HUB_HEALTH) }));
@@ -144,7 +146,7 @@ test('batch 2 surfaces: messages bubbles + sidebar colors follow the theme', asy
     { name: 'bubble-in', sel: '[class*="bg-[var(--bubble-in)]"]', prop: 'backgroundColor', url: '/messages' },
     { name: 'bubble-out', sel: '[class*="bg-[var(--bubble-out)]"]', prop: 'backgroundColor', url: '/messages' },
     { name: 'secondary-text', sel: '[class*="text-[var(--fg-dim)]"]', prop: 'color', url: '/messages' },
-    { name: 'sidebar-hl', sel: '[class*="text-[var(--hl)]"], [class*="bg-[var(--hl)]"]', prop: 'backgroundColor', url: '/nodes/theme-probe-1' },
+    { name: 'sidebar-hl', sel: '[data-nav-item][data-nav-href="/nodes"][aria-current="page"]', prop: 'backgroundColor', url: '/nodes/theme-probe-1' },
   ] as const;
 
   const byTheme: Record<string, Record<string, string>> = { cyber: {}, light: {} };

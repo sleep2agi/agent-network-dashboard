@@ -1,0 +1,306 @@
+/* ANet client palettes (src/theme.ts and src/theme-styles.ts).
+   Mode and style are independent. Only the active style reaches the root.
+   Previews reuse these values without repainting the rest of the page. */
+:root {
+  --row-hover: var(--hover-tint);
+  --rail-active: var(--hover-tint-strong);
+  --tonal-bg: var(--bg-elevated);
+  --window-glow: none;
+  --sheet-shadow: 0 1px 3px rgb(0 0 0 / .05), 0 6px 20px rgb(0 0 0 / .04);
+}
+
+:root[data-theme="cyber"] {
+  --sheet-shadow: 0 2px 6px rgb(0 0 0 / .14);
+}
+
+:root[data-skin]:not([data-skin="slack"]) {
+  --col-chat: var(--bg);
+  --bubble-in: var(--bg-secondary);
+  --col-hairline: var(--border);
+  --hl: var(--accent);
+  --border-hover: color-mix(in srgb, var(--fg) 18%, var(--border));
+  --scrollbar: var(--border-hover);
+  --scrollbar-hover: var(--fg-dim);
+  --code-bg: var(--col-inset);
+}
+
+:root[data-skin]:not([data-skin="slack"], [data-skin="neutral"]) {
+  --window-glow: radial-gradient(ellipse var(--glow-size) at 8% 10%, var(--glow-start), var(--glow-middle) 40%, transparent 72%),
+                 radial-gradient(ellipse var(--glow-size) at 94% 92%, var(--glow-start), var(--glow-middle) 40%, transparent 72%);
+}
+
+:root[data-skin="slack"] { --accent-text: var(--accent); }
+
+/* Match the neutral client palette. */
+:root[data-theme="light"][data-skin="neutral"],
+[data-theme="light"] [data-swatch="neutral"] {
+  --bg: #f6f7f9;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #e9ebee;
+  --border: #e6e8ec;
+  --fg: #1d2026;
+  --fg-muted: #5d6470;
+  --fg-dim: #606772;
+  --accent: #375ada;
+  --accent-fg: #ffffff;
+  --accent-text: #3150c4;
+  --col-nav: #eef0f3;
+  --col-list: #fafafb;
+  --col-inset: #f1f2f5;
+  --row-hover: #f1f3f5;
+  --rail-active: #e8ecfc;
+  --tonal-bg: #eef1fd;
+  --bubble-out: #e8e8ed;
+  --menu-bg: #ffffff;
+}
+
+:root[data-theme="cyber"][data-skin="neutral"],
+[data-theme="cyber"] [data-swatch="neutral"] {
+  --bg: #111113;
+  --bg-secondary: #18181b;
+  --bg-elevated: #222227;
+  --border: #242428;
+  --fg: #ededef;
+  --fg-muted: #a1a1aa;
+  --fg-dim: #93939d;
+  --accent: #7c93ff;
+  --accent-fg: #0b0b0d;
+  --accent-text: #9aacff;
+  --col-nav: #0d0d0f;
+  --col-list: #111113;
+  --col-inset: #151518;
+  --row-hover: #1b1b1f;
+  --rail-active: #1a2140;
+  --tonal-bg: #1c2347;
+  --bubble-out: #2a2a2f;
+  --menu-bg: #1c1c20;
+}
+
+:root[data-theme="light"][data-skin="warm-glow"],
+[data-theme="light"] [data-swatch="warm-glow"] {
+  --bg: #faf6f0;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #ede5d9;
+  --border: #e8dfd3;
+  --fg: #1f1a15;
+  --fg-muted: #5b5248;
+  --fg-dim: #655b50;
+  --accent: #9a5510;
+  --accent-fg: #ffffff;
+  --accent-text: #85480b;
+  --col-nav: #f3ece2;
+  --col-list: #fdfaf6;
+  --col-inset: #f4ede3;
+  --row-hover: #f5efe6;
+  --rail-active: #f2e3ce;
+  --tonal-bg: #f7ecdd;
+  --bubble-out: #efe9df;
+  --menu-bg: #ffffff;
+  --glow-size: 75% 80%;
+  --glow-start: rgb(248 218 184 / .52);
+  --glow-middle: rgb(248 218 184 / .20);
+}
+
+:root[data-theme="cyber"][data-skin="warm-glow"],
+[data-theme="cyber"] [data-swatch="warm-glow"] {
+  --bg: #141210;
+  --bg-secondary: #1c1916;
+  --bg-elevated: #2a2520;
+  --border: #2d2722;
+  --fg: #f1ece6;
+  --fg-muted: #b0a79c;
+  --fg-dim: #998f84;
+  --accent: #f0b36a;
+  --accent-fg: #14110d;
+  --accent-text: #f5c589;
+  --col-nav: #100e0c;
+  --col-list: #141210;
+  --col-inset: #181512;
+  --row-hover: #221e1a;
+  --rail-active: #291f13;
+  --tonal-bg: #2e2214;
+  --bubble-out: #2c2722;
+  --menu-bg: #211d19;
+  --glow-size: 60% 65%;
+  --glow-start: rgb(255 190 130 / .09);
+  --glow-middle: rgb(255 190 130 / .03);
+}
+
+:root[data-theme="light"][data-skin="mist"],
+[data-theme="light"] [data-swatch="mist"] {
+  --bg: #f3f6fa;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #e1e8f2;
+  --border: #e1e7f0;
+  --fg: #18202c;
+  --fg-muted: #505d6e;
+  --fg-dim: #586577;
+  --accent: #23599c;
+  --accent-fg: #ffffff;
+  --accent-text: #1d4c87;
+  --col-nav: #e8eef5;
+  --col-list: #f7f9fc;
+  --col-inset: #edf1f7;
+  --row-hover: #ebf0f6;
+  --rail-active: #dde9f8;
+  --tonal-bg: #e6effa;
+  --bubble-out: #e5ebf4;
+  --menu-bg: #ffffff;
+  --glow-size: 70% 75%;
+  --glow-start: rgb(208 224 246 / .36);
+  --glow-middle: rgb(208 224 246 / .13);
+}
+
+:root[data-theme="cyber"][data-skin="mist"],
+[data-theme="cyber"] [data-swatch="mist"] {
+  --bg: #0f1318;
+  --bg-secondary: #161c23;
+  --bg-elevated: #212a35;
+  --border: #242d38;
+  --fg: #e9eff7;
+  --fg-muted: #9aa8ba;
+  --fg-dim: #8998ab;
+  --accent: #76b1f8;
+  --accent-fg: #091019;
+  --accent-text: #96c4fb;
+  --col-nav: #0b0f14;
+  --col-list: #0f1318;
+  --col-inset: #13181f;
+  --row-hover: #1a212a;
+  --rail-active: #152438;
+  --tonal-bg: #17273c;
+  --bubble-out: #252e3a;
+  --menu-bg: #1b222b;
+  --glow-size: 58% 62%;
+  --glow-start: rgb(130 175 240 / .07);
+  --glow-middle: rgb(130 175 240 / .02);
+}
+
+:root[data-theme="light"][data-skin="sage"],
+[data-theme="light"] [data-swatch="sage"] {
+  --bg: #f4f7f5;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #e1eae4;
+  --border: #e0e7e2;
+  --fg: #18221d;
+  --fg-muted: #4f5e56;
+  --fg-dim: #57665e;
+  --accent: #236b52;
+  --accent-fg: #ffffff;
+  --accent-text: #1b5742;
+  --col-nav: #e9efe9;
+  --col-list: #f8faf8;
+  --col-inset: #edf2ee;
+  --row-hover: #ebf1ed;
+  --rail-active: #dceee7;
+  --tonal-bg: #e6f3ee;
+  --bubble-out: #e5ede8;
+  --menu-bg: #ffffff;
+  --glow-size: 70% 75%;
+  --glow-start: rgb(204 228 214 / .32);
+  --glow-middle: rgb(204 228 214 / .11);
+}
+
+:root[data-theme="cyber"][data-skin="sage"],
+[data-theme="cyber"] [data-swatch="sage"] {
+  --bg: #101412;
+  --bg-secondary: #161c19;
+  --bg-elevated: #212b26;
+  --border: #242e29;
+  --fg: #eaf2ee;
+  --fg-muted: #9baba2;
+  --fg-dim: #87978e;
+  --accent: #6dc9a6;
+  --accent-fg: #09140f;
+  --accent-text: #8cd8bb;
+  --col-nav: #0c100e;
+  --col-list: #101412;
+  --col-inset: #131916;
+  --row-hover: #1a221e;
+  --rail-active: #13271f;
+  --tonal-bg: #152b22;
+  --bubble-out: #242e29;
+  --menu-bg: #1b221e;
+  --glow-size: 58% 62%;
+  --glow-start: rgb(120 190 155 / .06);
+  --glow-middle: rgb(120 190 155 / .02);
+}
+
+:root[data-theme="light"][data-skin="dusk"],
+[data-theme="light"] [data-swatch="dusk"] {
+  --bg: #f6f5f9;
+  --bg-secondary: #ffffff;
+  --bg-elevated: #e6e3f0;
+  --border: #e5e2ee;
+  --fg: #1e1b29;
+  --fg-muted: #59546b;
+  --fg-dim: #615c73;
+  --accent: #5b46b5;
+  --accent-fg: #ffffff;
+  --accent-text: #4c38a3;
+  --col-nav: #eceaf3;
+  --col-list: #faf9fc;
+  --col-inset: #f0eef5;
+  --row-hover: #efedf5;
+  --rail-active: #e6e1f8;
+  --tonal-bg: #eeebfa;
+  --bubble-out: #eae7f2;
+  --menu-bg: #ffffff;
+  --glow-size: 70% 75%;
+  --glow-start: rgb(222 214 244 / .34);
+  --glow-middle: rgb(222 214 244 / .12);
+}
+
+:root[data-theme="cyber"][data-skin="dusk"],
+[data-theme="cyber"] [data-swatch="dusk"] {
+  --bg: #121116;
+  --bg-secondary: #191820;
+  --bg-elevated: #262330;
+  --border: #282634;
+  --fg: #eeecf6;
+  --fg-muted: #a4a0b5;
+  --fg-dim: #938fa5;
+  --accent: #a995ff;
+  --accent-fg: #100d1c;
+  --accent-text: #bfb0ff;
+  --col-nav: #0e0d12;
+  --col-list: #121116;
+  --col-inset: #16151c;
+  --row-hover: #1e1c26;
+  --rail-active: #1f1b36;
+  --tonal-bg: #231e3c;
+  --bubble-out: #2a2736;
+  --menu-bg: #1e1d26;
+  --glow-size: 58% 62%;
+  --glow-start: rgb(168 148 232 / .07);
+  --glow-middle: rgb(168 148 232 / .02);
+}
+
+.anet-style-swatch {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, var(--col-nav) 26%, var(--col-list) 26% 52%, var(--bg-secondary) 52%);
+  position: relative;
+}
+.anet-style-swatch::before {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.anet-style-swatch svg { position: relative; color: var(--accent-fg); }
+
+.anet-mark {
+  display: inline-block;
+  flex: none;
+  background: center / contain no-repeat url('/brand/mark-dark.png');
+}
+.anet-mark[data-small="true"] { background-image: url('/brand/mark-small-dark.png'); }
+[data-theme="light"] .anet-mark { background-image: url('/brand/mark-light.png'); }
+[data-theme="light"] .anet-mark[data-small="true"] { background-image: url('/brand/mark-small-light.png'); }

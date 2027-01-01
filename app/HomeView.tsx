@@ -1,6 +1,6 @@
 'use client';
 
-import { startTransition, useState, useRef, memo, useEffect } from 'react';
+import { startTransition, useState, useRef, memo, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 
 import { TopoGraph } from './components/TopoGraph';
@@ -40,7 +40,7 @@ import { AgentCard } from './components/AgentCard';
 import { LoadingSkeleton } from './components/LoadingSkeleton';
 import { NodesEmptyState as EmptyState } from './components/EmptyState';
 import { CommandCenter, useCommandCenter } from './components/CommandCenter';
-import { useSessions, useHealth,  } from './lib/hooks';
+import { useSessions, useHealth } from './lib/hooks';
 import { useChatUnread } from './lib/chat-unread';
 import { isPinned, usePinVersion } from './lib/chat-pin';
 import { useSSE } from './lib/useSSE';
@@ -49,8 +49,19 @@ import { isOnline as presenceIsOnline, sseCountFor as presenceSseCountFor, prese
 import { useSWRConfig } from 'swr';
 
 import type { Session } from './components/types';
-import {useHomeCounts} from './HomeTaskStats';
+import { useHomeCounts } from './HomeTaskStats';
 import { useNetworkId } from './lib/network-context';
+import { useT } from './lib/ui-lang';
+import styles from './Home.module.css';
+
+const desktop = '(min-width: 1024px)';
+function subscribeViewport(onChange: () => void) {
+  const media = window.matchMedia(desktop);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+const isDesktop = () => window.matchMedia(desktop).matches;
+
 export default function HomeView({initialNetwork, initialSessions, initialCounts}: {initialNetwork: string; initialSessions: Session[] | null; initialCounts: {status:string;count:number}[] | null}) {
   const {networkId,ready} = useNetworkId();
   const seeded = !!initialNetwork && (!ready || networkId === initialNetwork);
@@ -67,7 +78,9 @@ export default function HomeView({initialNetwork, initialSessions, initialCounts
   const { sessions, hint: sessHint, error: sessError, isLoading } = useSessions({ lite: true, initial: seeded ? initialSessions : null });
   const { health } = useHealth();
   const {taskStats} = useHomeCounts(initialNetwork, initialCounts);
-  const [showTopo, setShowTopo] = useState(typeof window !== 'undefined' && window.innerWidth >= 1024);
+  const t = useT();
+  const wide = useSyncExternalStore(subscribeViewport, isDesktop, () => false);
+  const [showTopo, setShowTopo] = useState(true);
   const [mountTopo, setMountTopo] = useState(false);
   useEffect(() => {
     if (isLoading) return;
@@ -82,13 +95,10 @@ export default function HomeView({initialNetwork, initialSessions, initialCounts
   const [agentFilter, setAgentFilter] = useState<'all' | 'working' | 'idle' | 'offline'>('all');
   // 首页节点列表首屏限流（.516）：421 个节点原本一次全渲染 ⇒ 手机 docH 83,000px、
   // main 内 2962 个 div。这里按 60（桌面）/ 40（手机）一批渲染，其余点「显示更多」逐批展开。
-  // 初始值固定 60 而不是按宽度取，避免 SSR 与首帧不一致引发 hydration 警告；
-  // 窄屏在挂载后一次性下调到 40。
-  const [visibleCount, setVisibleCount] = useState(60);
-  const pageStep = () => (typeof window !== 'undefined' && window.innerWidth < 1024 ? 40 : 60);
-  useEffect(() => {
-    if (window.innerWidth < 1024) setVisibleCount(40);
-  }, []);
+  const pageSize = wide ? 60 : 40;
+  const [pages, setPages] = useState(1);
+  const visibleCount = pages * pageSize;
+  const listRef = useRef<HTMLDivElement>(null);
   // #84: last node.renamed event — passed to TopoGraph so an open chat
   // popover follows the rename instead of pointing at a dead alias. `ts`
   // makes the effect re-fire even when the same from/to repeats.
@@ -131,7 +141,9 @@ export default function HomeView({initialNetwork, initialSessions, initialCounts
   const lastOnlineRef = useRef<Map<string, number>>(new Map());
   const pinVersion = usePinVersion(); // R41 — MUST sit above the early return (the R29 #310 trap)
   void pinVersion; // re-sort when pins change (isPinned used in comparator)
-  if (isLoading) return <LoadingSkeleton />;
+  // A cold browser can start fetching before hydration, while the server
+  // has no network selection. Use the same skeleton tree in both cases.
+  if (isLoading || !mountTopo) return <LoadingSkeleton />;
 
   // #53: distinguish "we have the SSE map" from "we can't see it". The
   // per-node `isOnline` predicate below is fine for halo/legend rendering
@@ -170,155 +182,88 @@ export default function HomeView({initialNetwork, initialSessions, initialCounts
     return lastActivityAt(b.alias) - lastActivityAt(a.alias);
   });
 
+  const presenceKnown = presenceState === 'ready';
+  const graphVisible = presenceKnown && wide && showTopo;
+  const filters = [
+    { key: 'all', label: t('全部', 'All') },
+    { key: 'working', label: t('运行中', 'Working') },
+    { key: 'idle', label: t('空闲', 'Idle') },
+    { key: 'offline', label: t('离线', 'Offline') },
+  ] as const;
+  const statusFor = (s: Session) => !isOnline(s) ? 'offline' : s.status === 'working' ? 'working' : 'idle';
+  const currentFilter = presenceKnown ? agentFilter : 'all';
+  const filtered = currentFilter === 'all' ? sortedSessions : sortedSessions.filter(s => statusFor(s) === currentFilter);
+
   return (
     <div>
-
-
       {sessError && (
-        <div className="bg-red-900/20 border border-red-800/40 text-red-300 px-4 py-3 rounded-lg mb-6 text-sm flex items-center justify-between gap-3" role="alert">
+        <div className="bg-[var(--danger)]/10 text-[var(--danger)] px-4 py-3 rounded-xl mb-4 text-sm flex items-center justify-between gap-3" role="alert">
           <span className="min-w-0 truncate">{String(sessError)}</span>
-          {/* #17 M1: the hub-unreachable hint was inert text. The top
-              HealthBanner already turns the same condition into an
-              actionable "Open Settings →" link — this makes the Overview
-              banner consistent: one tap to the CommHub connection panel
-              instead of a dead-end instruction. */}
-          <Link href="/settings" className="shrink-0 text-xs font-medium text-red-300/90 underline-offset-2 hover:underline hover:text-red-200 whitespace-nowrap">
-            Check CommHub connection →
+          <Link href="/settings" className="shrink-0 text-xs font-medium underline-offset-2 hover:underline">
+            {t('检查连接', 'Check connection')} →
           </Link>
         </div>
       )}
-
-      {/* #217 M1: topology toggle is lg-only — on a 390px phone the
-          graph needed a 70vh cap (R41) just to stay scrollable, i.e.
-          it never really worked there. Desktop keeps the full feature;
-          mobile Overview loses its last piece of chrome. */}
-      {mountTopo && sessions.length > 0 && (
-        <div className="hidden lg:flex justify-center mb-4">
-          <button
-            onClick={() => setShowTopo(!showTopo)}
-            className="text-xs text-gray-500 hover:text-gray-300 border border-gray-700/50 px-4 py-1.5 rounded-lg transition-colors hover:border-gray-600 cursor-pointer"
-          >
-            {showTopo ? '隐藏拓扑' : '显示拓扑'}
-          </button>
-        </div>
-      )}
-
-      {showTopo && mountTopo && sessions.length > 0 && (
-        // #209 R41: mobile-only soft cap on the rendered TopoGraph.
-        // Default behaviour on desktop is unchanged (lg: drops the cap
-        // entirely). On phones the SVG card was free to claim ~600+ px
-        // of vertical real-estate, which on a 667-844 px viewport meant
-        // tapping "Show Topology" pushed the agent grid completely off
-        // screen. Capping to 70 vh with overflow-y-auto keeps the graph
-        // interactive (the SVG already does its own pan + zoom inside
-        // the viewport) while letting the page below stay reachable
-        // with a single ordinary scroll past the cap.
-        <div className="lg:max-h-none lg:overflow-visible max-h-[70vh] overflow-y-auto rounded-xl border border-transparent lg:border-0">
-          <MemoTopoGraph sessions={sessions} sseSessions={sseSessions} renameSignal={renameSignal} />
-        </div>
-      )}
-
-      {!mountTopo ? null : sessions.length === 0 && !sessError && presenceState === 'ready' ? (
-        // #53: only pitch "Spin up your first agent" when we actually
-        // know the fleet is empty. If presence is blind or still loading,
-        // suppress the empty state — HealthBanner already surfaces the
-        // real reason and the "first agent" CTA in that context would
-        // read as "the fleet died overnight", exactly the failure mode
-        // #53 was opened for.
-        <EmptyState
-          hint={sessHint}
-          taskHistoryCount={Object.values(taskStats).reduce((a, b) => a + b, 0)}
+      {sessions.length === 0 ? (
+        !sessError && presenceKnown && <EmptyState
+          hint={sessHint} taskHistoryCount={Object.values(taskStats).reduce((a, b) => a + b, 0)}
         />
-      ) : sessions.length === 0 && !sessError ? null : (() => {
-        const counts = {
-          all: sortedSessions.length,
-          working: sortedSessions.filter(s => isOnline(s) && s.status === 'working').length,
-          idle: sortedSessions.filter(s => isOnline(s) && s.status !== 'working').length,
-          offline: sortedSessions.filter(s => !isOnline(s)).length,
-        };
-        const filtered = sortedSessions.filter(s => {
-          if (agentFilter === 'all') return true;
-          if (agentFilter === 'offline') return !isOnline(s);
-          if (agentFilter === 'working') return isOnline(s) && s.status === 'working';
-          if (agentFilter === 'idle') return isOnline(s) && s.status !== 'working';
-          return true;
-        });
-        // Filter chip color keyed to status (round 34): working=green, idle=cyan,
-        // offline=gray, all=neutral. Inline hex dots avoid Tailwind v4 purge.
-        const chips: { key: typeof agentFilter; label: string; dot?: string }[] = [
-          { key: 'all',     label: '全部' },
-          { key: 'working', label: '运行中', dot: '#4ade80' },
-          { key: 'idle',    label: '空闲', dot: '#22d3ee' },
-          { key: 'offline', label: '离线', dot: '#6b7280' },
-        ];
-        return (
-          <>
-            <div className="mb-3 flex flex-wrap items-center gap-1">
-              {chips.map(c => (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => { setAgentFilter(c.key); setVisibleCount(pageStep()); }}
-                  disabled={counts[c.key] === 0 && c.key !== 'all'}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-                    agentFilter === c.key
-                      ? 'bg-[var(--accent)]/15 text-[var(--accent-text)]'
-                      : 'text-gray-500 hover:text-gray-200 hover:bg-[var(--hover-tint)]'
-                  }`}
-                >
-                  {c.dot && <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c.dot }} />}
-                  {/* #217 D5: counts dropped — the KPI cards directly above
-                      already carry 53/100/153; repeating them here doubled
-                      every number on the first screen. */}
-                  <span>{c.label}</span>
+      ) : (
+        <div className={styles.board} data-split={graphVisible}>
+          {graphVisible && <div className={styles.network}>
+            <MemoTopoGraph sessions={sessions} sseSessions={sseSessions} renameSignal={renameSignal} />
+          </div>}
+          <section className={styles.team} aria-labelledby="team-heading">
+            <header className={styles.teamHeader}>
+              <h2 id="team-heading">{t('团队成员', 'Team members')}</h2>
+              {wide && presenceKnown && <button type="button" aria-expanded={graphVisible} onClick={() => setShowTopo(!showTopo)}>
+                <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M13 4v16" />
+                  <path d={graphVisible ? 'm9 9-3 3 3 3' : 'm7 9 3 3-3 3'} />
+                </svg>
+                {graphVisible ? t('隐藏拓扑', 'Hide map') : t('显示拓扑', 'Show map')}
+              </button>}
+            </header>
+            <div className={styles.filters} role="group" aria-label={t('筛选成员', 'Filter members')}>
+              {filters.map(({key, label}) => (
+                <button key={key} type="button" aria-pressed={currentFilter === key}
+                  disabled={key !== 'all' && (!presenceKnown || !sortedSessions.some(s => statusFor(s) === key))}
+                  onClick={() => {
+                    setAgentFilter(key);
+                    setPages(1);
+                    listRef.current?.scrollTo(0, 0);
+                  }}>
+                  {label}
                 </button>
               ))}
             </div>
-            {/* Round 48: previous breakpoints had `lg:grid-cols-2 xl:grid-cols-3`
-                which kept lg (1024-1279px) at only 2 columns even though
-                each AgentCard is fine ≥260px wide. With the sidebar (208px),
-                main area at lg is ~816px so 3 cols at ~272px each fits.
-                xl breakpoint auto-inherits lg=3 cols; 2xl bumps to 4. */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4">
-              {filtered.slice(0, visibleCount).map(s => (
-                <AgentCard key={s.alias} session={s} hasSse={isOnline(s)} sseCount={presenceSseCountFor(s, sseSessions) ?? 0} onChat={cmd.openTab} unreadCount={unreadCount(s.alias)} />
-              ))}
+            <div className={styles.list} ref={listRef} data-testid="home-members">
+              <div className={styles.people}>
+                {filtered.slice(0, visibleCount).map(s => (
+                  <AgentCard key={s.alias} session={s} hasSse={isOnline(s)} presenceKnown={presenceKnown}
+                    sseCount={presenceSseCountFor(s, sseSessions) ?? 0} onChat={cmd.openTab} unreadCount={unreadCount(s.alias)} />
+                ))}
+              </div>
+              {filtered.length === 0 && (
+                <div className={styles.emptyFilter}>
+                  {t('没有符合条件的成员', 'No matching members')} <button onClick={() => setAgentFilter('all')}>{t('全部显示', 'Show all')}</button>
+                </div>
+              )}
+              {filtered.length > visibleCount && (
+                <div className={styles.more}>
+                  <button type="button" onClick={() => setPages(value => value + 1)}>
+                    {t(`显示更多（还有 ${filtered.length - visibleCount} 个）`, `Show more (${filtered.length - visibleCount} left)`)}
+                  </button>
+                  <span>{t('已显示', 'Showing')} {visibleCount} / {filtered.length}</span>
+                </div>
+              )}
             </div>
-            {filtered.length === 0 && (
-              <div className="mt-4 text-center text-xs text-gray-600">
-                没有符合「{agentFilter}」的 Agent —— <button onClick={() => setAgentFilter('all')} className="underline hover:text-gray-400">全部显示</button>
-              </div>
-            )}
-            {filtered.length > visibleCount && (
-              <div className="mt-3 flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setVisibleCount(v => v + pageStep())}
-                  className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--fg-muted)] transition-colors hover:bg-[var(--hover-tint)]"
-                >
-                  显示更多（还有 {filtered.length - visibleCount} 个）
-                </button>
-                <span className="text-[11px] text-[var(--fg-dim)]">
-                  已显示 {Math.min(visibleCount, filtered.length)} / {filtered.length}
-                </span>
-              </div>
-            )}
-          </>
-        );
-      })()}
-
-      {/* Round 111 (issue #82): dropped the license badge — "trial (12d
-          left)" read like a paywall countdown on an open-source dashboard
-          and Vincent flagged it as misleading more than once. The SSE /
-          polling dot stays: it's a real connection-status indicator, not
-          a sales surface. */}
-      {mountTopo && <div className="mt-8 text-center text-xs text-gray-600 flex items-center justify-center gap-2 flex-wrap">
-        {sseSupported && (
-          <>
-            <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-green-400' : 'bg-gray-600'}`} />
-            {sseConnected ? 'SSE live' : 'SWR polling'}
-          </>
-        )}
+          </section>
+        </div>
+      )}
+      {mountTopo && sseSupported && <div className={`${styles.live} mt-4 justify-center`}>
+        <i style={{ background: sseConnected ? 'var(--success)' : 'var(--fg-dim)' }} />
+        {sseConnected ? t('实时更新', 'Live updates') : t('定时刷新', 'Polling')}
       </div>}
 
       {/* Command Center (multi-tab chat) */}

@@ -391,39 +391,37 @@ export function computeTopoLayout<T extends TopoSessionInput>(input: {
     const ROW_STEP = labelBottomExt + onlineR + 16;
     const BAND_GAP = 16;
 
-    let currentBoxTop = gy0;
+    // Place small teams side by side. Reserving a full row for every
+    // two-person group forced auto-fit to shrink the entire graph.
+    const left = gx0 + cellW / 2 - GROUP_SIDE;
+    const right = TOPO_HUB_CX * 2 - left;
+    let boxX = left;
+    let boxY = gy0;
+    let rowHeight = 0;
     for (const band of bands) {
-      const firstRowY = currentBoxTop + GROUP_TOP;
+      const count = band.members.length;
+      const boxW = Math.max(152, (Math.min(count, cols) - 1) * cellW + 2 * GROUP_SIDE);
+      const boxH = GROUP_TOP + GROUP_BOTTOM + (Math.ceil(count / cols) - 1) * ROW_STEP;
+      if (boxX > left && boxX + boxW > right) {
+        boxX = left;
+        boxY += rowHeight + BAND_GAP;
+        rowHeight = 0;
+      }
       band.members.forEach((s, idx) => {
-        const rowInBand = Math.floor(idx / cols);
-        const colInBand = idx % cols;
         positions[s.alias] = {
-          x: gx0 + (colInBand + 0.5) * cellW,
-          y: firstRowY + rowInBand * ROW_STEP,
+          x: boxX + GROUP_SIDE + (idx % cols) * cellW,
+          y: boxY + GROUP_TOP + Math.floor(idx / cols) * ROW_STEP,
         };
       });
-      const pts = band.members.map(s => positions[s.alias]).filter(Boolean);
-      const xs = pts.map(p => p.x);
-      const ys = pts.map(p => p.y);
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
-      const boxX = minX - GROUP_SIDE;
-      const boxY = minY - GROUP_TOP;
-      const boxW = Math.max(152, maxX - minX + GROUP_SIDE * 2);
-      const boxH = maxY - minY + GROUP_TOP + GROUP_BOTTOM;
       groupBoxes.push({
-        key: band.isOrphan ? '其他' : band.members.length ? groupKeys[band.members[0].alias] : '',
+        key: band.isOrphan ? '其他' : groupKeys[band.members[0].alias],
         isOrphan: band.isOrphan,
-        count: band.members.length,
+        count,
         statuses: tally(band.members),
-        x: boxX,
-        y: boxY,
-        w: boxW,
-        h: boxH,
+        x: boxX, y: boxY, w: boxW, h: boxH,
       });
-      currentBoxTop = boxY + boxH + BAND_GAP;
+      rowHeight = Math.max(rowHeight, boxH);
+      boxX += boxW + BAND_GAP;
     }
 
     gridContentBottom = groupBoxes.length > 0
@@ -610,7 +608,9 @@ export function computeTopoLayout<T extends TopoSessionInput>(input: {
     treeConnectors = { lines: connectors, synthLabels: [], synthRoot: false };
   } else {
     // Ring layout:
-    // - Small fleets (online <= 8 && offline <= 4): preserve classic horseshoe polar ring.
+    // - Keep the horseshoe for a handful of connected nodes. Small mixed
+    //   teams share angular slots so two offline nodes cannot force a wide
+    //   empty outer ring and shrink every label.
     // - Larger fleets (N up to 500+): dynamically expand concentric 2π rings sized by
     //   strict diagonal bounding-box clearance (`hypot(boxW, boxH) + gap`) so neither
     //   node circles nor labels can ever collide on the same ring or across adjacent rings.
@@ -619,21 +619,28 @@ export function computeTopoLayout<T extends TopoSessionInput>(input: {
     const minClearDist = Math.ceil(Math.hypot(elemW, elemH) + 8);
     const startR = Math.max(155, TOPO_HUB_OUTER_R + elemH + 28);
 
-    if (online.length <= 6 && offline.length <= 4 && all.length <= 8) {
+    if (online.length <= 6 && offline.length === 0) {
       const onR = 205;
       online.forEach((s, index) => {
-        positions[s.alias] = horseshoePolarPoint(index, Math.max(online.length, 1), onR);
+        positions[s.alias] = horseshoePolarPoint(index, online.length, onR);
       });
       if (online.length > 0) tierRadii = [onR];
-      if (offline.length > 0) {
-        const spreadBase = online.length <= 2 ? Math.PI : Math.PI * 1.78;
-        const step = online.length > 1 ? spreadBase / (online.length - 1) : 0;
-        const offR = onR + minClearDist;
-        offline.forEach((s, index) => {
-          positions[s.alias] = horseshoePolarPoint(index, Math.max(offline.length, 1), offR, online.length > 0 ? step / 2 : 0);
-        });
-        offlineTierRadii = [offR];
-      }
+    } else if (all.length <= 12) {
+      // The shortest chord clears the full circle + label envelope.
+      // Moving any subset farther from the hub only increases clearance
+      // relative to that bound. Center the offline arc below the hub.
+      const slots = Math.max(2, all.length);
+      const inner = Math.max(startR, Math.ceil(minClearDist / (2 * Math.sin(Math.PI / slots))));
+      const outer = online.length ? inner + 24 : inner;
+      const rotation = offline.length ? Math.PI + (offline.length + 1) * Math.PI / slots : 0;
+      online.forEach((s, i) => {
+        positions[s.alias] = fullRingPolarPoint(i, slots, inner, rotation);
+      });
+      offline.forEach((s, i) => {
+        positions[s.alias] = fullRingPolarPoint(online.length + i, slots, outer, rotation);
+      });
+      if (online.length) tierRadii = [inner];
+      if (offline.length) offlineTierRadii = [outer];
     } else {
       const placedOnline = placeConcentricRings(online, startR, minClearDist, minClearDist, positions, 0);
       tierRadii = placedOnline.radii;

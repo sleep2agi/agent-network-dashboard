@@ -260,6 +260,39 @@ describe('#6465 / GH #116 TopoGraph 真实规模零重叠与面板安全取景�
     }
   }
 
+  test('small mixed rings keep both tiers readable for every offline split', () => {
+    for (let total = 1; total <= 12; total++) {
+      const nodes = Array.from({ length: total }, (_, i) => ({
+        alias: '小组成员-' + i, status: 'idle', isOnline: true,
+      }));
+      for (let live = 0; live <= total; live++) {
+        const online = nodes.slice(0, live);
+        const offline = nodes.slice(live).map(s => ({ ...s, isOnline: false, status: 'offline' }));
+        for (const scale of [0.7, 0.84, 1]) {
+          assertZeroOverlapAndSafeFraming({ online, offline }, 'ring', scale);
+        }
+        if (live && offline.length) {
+          const layout = computeTopoLayout({ online, offline, layout: 'ring', nodeScale: .84 });
+          const gap = layout.offlineTierRadii[0] - layout.tierRadii[0];
+          assert.ok(gap > 0 && gap < 50);
+        }
+      }
+    }
+  });
+
+  test('small teams share grid rows before fitting the overview', () => {
+    const online = Array.from({ length: 20 }, (_, index) => ({
+      alias: `${String.fromCharCode(65 + Math.floor(index / 2))}组-${index % 2}`,
+      status: 'idle', isOnline: true,
+    }));
+    const layout = computeTopoLayout({
+      online, offline: [], layout: 'grid', nodeScale: .84, isOnlineSession: () => true,
+    });
+    assert.equal(layout.groupBoxes.length, 10);
+    assert.ok(new Set(layout.groupBoxes.map(box => box.y)).size <= 5);
+    assertZeroOverlapAndSafeFraming({ online, offline: [] }, 'grid');
+  });
+
   test('N=500 在 S(0.7) 与 L(1.0) 节点尺寸档位下三模式同样保持 0 重叠与 0 面板碰撞', () => {
     const fleet500 = makeRealisticFleet(500);
     for (const scale of [0.7, 1.0]) {

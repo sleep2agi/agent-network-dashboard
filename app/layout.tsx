@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./themes.css";
+import { DEFAULT_STYLE, DEFAULT_THEME, MODES, STYLES } from "./lib/theme-model";
 import { AppShell } from "./components/AppShell";
 import { NetworkProvider } from "./lib/network-context";
 import { LangAttribute } from './components/LangAttribute';
@@ -82,21 +84,21 @@ export const viewport: Viewport = {
 // preventing a white flash on light/mint themes for users who already set it.
 const themeBootScript = `
 try {
-  var t = localStorage.getItem('anet-theme') || 'cyber';
+  var t, style;
+  try {
+    t = localStorage.getItem('anet-theme');
+    style = localStorage.getItem('anet-theme-style');
+  } catch (e) {}
+  if (!${JSON.stringify(MODES)}.includes(t)) t = '${DEFAULT_THEME}';
+  if (!${JSON.stringify(Object.keys(STYLES))}.includes(style)) style = '${DEFAULT_STYLE}';
   var el = document.documentElement;
-  // 「跟随系统」要在首帧前就解析掉，否则会先按默认深色画一帧再跳成浅色。
+  el.dataset.themeMode = t;
+  el.dataset.themeStyle = style;
+  el.dataset.skin = t === 'slack' ? 'slack' : style;
   if (t === 'system') {
-    t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'cyber' : 'light';
+    t = !window.matchMedia || window.matchMedia('(prefers-color-scheme: dark)').matches ? 'cyber' : 'light';
   }
-  // slack 是 light 主题上的皮肤：两头都要在首帧前设好，否则会先闪一下
-  // 普通浅色再切到 Slack 配色（applyTheme 的同一套约定）。
-  if (t === 'slack') {
-    el.setAttribute('data-theme', 'light');
-    el.setAttribute('data-skin', 'slack');
-  } else {
-    el.setAttribute('data-theme', t);
-    el.removeAttribute('data-skin');
-  }
+  el.dataset.theme = t === 'slack' ? 'light' : t;
   // 界面密度也要在首帧前生效，否则会先按标准行高画一帧再跳（列表会「抖一下」）。
   var f = localStorage.getItem('anet-font-scale');
   if (f === 'small' || f === 'large' || f === 'xlarge') {

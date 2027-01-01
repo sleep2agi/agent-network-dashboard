@@ -153,6 +153,8 @@ async function login(context: Page['context'] extends () => infer C ? C : never)
 }
 
 async function mockAll(page: Page) {
+  await page.route('**/api/hub/networks', route =>
+    route.fulfill({ json: { networks: [{ network_id: 'net_test', network_name: 'default' }] } }));
   // /api/hub/tasks — matches both list (no task_id) and single-task
   // fetch (?task_id=…). Route handler inspects the URL.
   await page.route('**/api/hub/tasks**', (route) => {

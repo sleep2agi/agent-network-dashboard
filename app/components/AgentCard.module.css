@@ -1,0 +1,70 @@
+.person, .person a, .avatar, .name, .state > span, .person button {
+  display: flex;
+  align-items: center;
+}
+.person {
+  min-width: 0;
+  border-radius: 14px;
+  padding: 0 2px 0 10px;
+  transition: background-color .15s;
+}
+.person:hover, .person:focus-within { background: var(--row-hover); }
+.person a {
+  min-width: 0;
+  flex: 1;
+  align-self: stretch;
+  gap: 11px;
+  padding-block: 11px;
+  border-radius: 10px;
+}
+.person a:focus-visible { outline-offset: 0; }
+.person button {
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--fg-dim);
+}
+.person button:hover { color: var(--fg); background: var(--bg-elevated); }
+.avatar { flex: none; position: relative; }
+.badge {
+  position: absolute;
+  right: -5px;
+  top: -4px;
+  padding: 1px 4px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: white;
+  line-height: 1.3;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--bg-secondary);
+}
+.badge[data-muted=true] { width: 9px; height: 9px; right: 0; top: 0; }
+.info { flex: 1; min-width: 0; }
+.name { gap: 5px; font-size: var(--regular); }
+.name strong { font-weight: 600; }
+.name strong, .detail { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.detail, .state { color: var(--fg-muted); font-size: var(--small); }
+.detail { margin-top: 2px; }
+.progress {
+  display: block;
+  height: 3px;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 6px;
+  background: var(--bg-elevated);
+}
+.progress > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.state { flex: none; font-variant-numeric: tabular-nums; max-width: 35%; overflow-wrap: anywhere; }
+.state > span { justify-content: flex-end; gap: 4px; }
+.state svg { flex: none; width: 14px; height: 14px; }
+.state > span + span { margin-top: 2px; color: var(--fg-dim); }
+.person[data-status=working] .state :first-child { color: var(--success); }
+.person[data-status=blocked] .state :first-child { color: var(--warning); }
+.person[data-status=error] .state :first-child { color: var(--danger); }
+@media (pointer: coarse), (max-width: 640px) {
+  .person button { width: 44px; min-height: 44px; }
+  .person { padding-right: 0; }
+}

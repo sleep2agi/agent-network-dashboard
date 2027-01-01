@@ -1,9 +1,13 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { useT } from '../lib/ui-lang';
+import { BrandMark } from '../components/BrandMark';
+import styles from './Login.module.css';
 import { DASHBOARD_VERSION } from '../lib/version';
 
 export default function LoginPage() {
+  const t = useT();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -13,6 +17,7 @@ export default function LoginPage() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending || !username.trim() || !password) return;
     setPending(true);
     setError('');
 
@@ -38,118 +43,60 @@ export default function LoginPage() {
         return;
       }
 
-      setError(data.error || 'Login failed');
+      setError(data.error || t('操作失败，请重试', 'Please try again'));
     } catch {
-      setError('Connection failed');
+      setError(t('连接失败，请检查网络后重试', 'Connection failed. Please try again.'));
     }
     setPending(false);
   };
 
+  const login = mode === 'login';
   return (
-    <main className="min-h-screen bg-[#0b0b0d] text-gray-100 flex items-center justify-center relative overflow-hidden px-4 py-10 sm:py-16">
-      {/* Subtle off-grid background — restraint over AI-glow.
-          Dark themes get a faint radial wash; light themes show a low-contrast
-          dotted grid for surface texture without noise. */}
-      <div className="absolute inset-0 pointer-events-none anet-login-bg" aria-hidden />
-      {/* Soft brand glow behind the card — adds depth to the flat near-black
-          field without competing with the form (design-polish #17 R1). */}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[460px] h-[460px] rounded-full bg-cyan-500/[0.045] blur-[110px] pointer-events-none" aria-hidden />
-
-      <div className="relative w-full max-w-sm">
-        <div className="text-center mb-7">
-          {/* Brand mark — uses the favicon 3-node mesh SVG which IS the
-              agent-network concept (nodes + edges). Replaces the previous
-              flat emerald square placeholder.
-              注意：登录页是**固定深色**的品牌屏（不跟随用主题），这里的颜色
-              写死是有意的 —— 换成 --accent-text 在浅色主题下会变成深青压在
-              深底上。scripts/check-accent-text-ratchet.mjs 对 app/login/**
-              做了豁免，新增前请先想清楚是不是还要固定深色。 */}
-          <div className="inline-flex items-center justify-center w-16 h-16 mb-4 rounded-2xl bg-[#161618] border border-[#26262b] anet-login-mark">
-            <svg className="w-9 h-9" viewBox="0 0 32 32" aria-hidden>
-              <circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.25" className="text-cyan-400 anet-login-mark-ring" />
-              <line x1="16" y1="10" x2="10" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.5" className="text-cyan-400 anet-login-mark-edge" />
-              <line x1="16" y1="10" x2="22" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.5" className="text-cyan-400 anet-login-mark-edge" />
-              <line x1="10" y1="20" x2="22" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.5" className="text-cyan-400 anet-login-mark-edge" />
-              <circle cx="16" cy="10" r="3" fill="currentColor" className="text-cyan-400 anet-login-mark-node-a" />
-              <circle cx="10" cy="20" r="3" fill="currentColor" className="text-green-400 anet-login-mark-node-b" />
-              <circle cx="22" cy="20" r="3" fill="currentColor" className="text-violet-400 anet-login-mark-node-c" />
+    <main className={styles.page}>
+      <div className={styles.card}>
+        <header>
+          <BrandMark size={64} />
+          <h1>{login ? t('连接你的工作区', 'Connect to your workspace') : t('创建 ANet 账号', 'Create your ANet account')}</h1>
+          <p>{login ? t('登录 ANet，继续和你的 Agent 协作。', 'Sign in to ANet to continue working with your agents.')
+            : t('使用用户名和密码注册。', 'Choose a username and password.')}</p>
+        </header>
+        <form onSubmit={submit} aria-busy={pending}>
+          <label htmlFor="username">{t('用户名', 'Username')}</label>
+          <div className={styles.field}>
+            <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
             </svg>
+            <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none"
+              value={username} onChange={e => setUsername(e.target.value)} placeholder={t('输入用户名', 'Enter your username')} />
           </div>
-          <h1 className="text-[22px] sm:text-2xl font-semibold text-white tracking-tight">Agent Network</h1>
-          <p className="text-[12px] text-gray-400 mt-1.5 leading-snug">
-            {mode === 'login'
-              ? <>Welcome back · <span className="text-gray-500">Tasks · Mesh · Messages</span></>
-              : <>Create your account · <span className="text-gray-500">Free preview · no credit card</span></>}
-          </p>
-        </div>
-
-        {/* Mode toggle */}
-        <div className="flex rounded-lg border border-[#26262b] bg-[#161618] p-1 mb-4">
-          {(['login', 'register'] as const).map(m => (
-            <button key={m} type="button" onClick={() => { setMode(m); setError(''); }}
-              className={`flex-1 rounded-lg px-3 py-2 text-sm transition-colors ${mode === m ? 'bg-cyan-500/10 text-cyan-300' : 'text-gray-500 hover:text-gray-200'}`}>
-              {m === 'login' ? 'Sign in' : 'Register'}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={submit} className="border border-[#26262b] bg-[#161618]/80 backdrop-blur-sm rounded-xl p-6 shadow-2xl shadow-black/30">
-          <label htmlFor="username" className="block text-xs text-gray-500 mb-2 uppercase tracking-wider">
-            Username
-          </label>
-          <input id="username" type="text" value={username} onChange={e => setUsername(e.target.value)} autoFocus
-            placeholder="请输入用户名"
-            className="w-full bg-[#0e0e10] border border-[#26262b] rounded-lg px-4 py-3 text-base sm:text-sm text-white placeholder-gray-600 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/20 focus:outline-none transition-all mb-4" />
-
-          <label htmlFor="password" className="block text-xs text-gray-500 mb-2 uppercase tracking-wider">
-            Password
-          </label>
-          <div className="relative">
-            <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
-              placeholder="请输入密码"
-              className="w-full bg-[#0e0e10] border border-[#26262b] rounded-lg px-4 pr-11 py-3 text-base sm:text-sm text-white placeholder-gray-600 focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/20 focus:outline-none transition-all" />
-            <button
-              type="button"
-              onClick={() => setShowPassword(s => !s)}
-              tabIndex={-1}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute inset-y-0 right-0 flex items-center justify-center min-w-[44px] px-3 text-gray-600 hover:text-gray-300 transition-colors"
-            >
-              {showPassword ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              )}
-            </button>
-          </div>
-
-          {error && (
-            <div className="mt-3 text-sm text-red-300 bg-red-500/5 border border-red-500/10 rounded-lg px-3 py-2">{error}</div>
-          )}
-
-          <button type="submit" disabled={pending || !password || !username.trim()}
-            className="mt-5 w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:from-gray-800 disabled:to-gray-800 disabled:text-gray-600 text-white text-sm font-medium rounded-lg transition-all shadow-lg shadow-cyan-500/10 hover:shadow-cyan-500/20 disabled:shadow-none">
-            {pending && (
-              <svg aria-hidden className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" opacity="0.25" />
-                <path d="M4 12a8 8 0 018-8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+          <label htmlFor="password">{t('密码', 'Password')}</label>
+          <div className={styles.field}>
+            <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>
+            </svg>
+            <input id="password" name="password" type={showPassword ? 'text' : 'password'}
+              autoComplete={login ? 'current-password' : 'new-password'} value={password}
+              onChange={e => setPassword(e.target.value)} placeholder={t('输入密码', 'Enter your password')} />
+            <button type="button" onClick={() => setShowPassword(s => !s)}
+              aria-label={showPassword ? t('隐藏密码', 'Hide password') : t('显示密码', 'Show password')}>
+              <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+                {showPassword && <path d="M3 3l18 18"/>}
               </svg>
-            )}
-            <span>{pending ? (mode === 'login' ? 'Signing in…' : 'Registering…') : (mode === 'login' ? 'Sign in' : 'Create account')}</span>
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" className={styles.submit} disabled={pending || !password || !username.trim()}>
+            {pending ? (login ? t('登录中…', 'Signing in…') : t('注册中…', 'Registering…'))
+              : (login ? t('登录工作区', 'Sign in') : t('创建账号', 'Create account'))}
           </button>
         </form>
-
-        <p className="text-center text-[11px] text-gray-700 mt-6">
-          Sleep2AGI · Apache-2.0 · <a href="https://anet.sh" className="hover:text-gray-500 transition-colors">anet.sh</a>
-          <span className="mx-1 text-gray-800">·</span>
-          <span className="font-mono" title="@sleep2agi/agent-network-dashboard">v{DASHBOARD_VERSION}</span>
-        </p>
+        <button type="button" className={styles.mode} disabled={pending}
+          onClick={() => { setMode(login ? 'register' : 'login'); setShowPassword(false); setError(''); }}>
+          {login ? t('没有账号？注册', 'No account? Register') : t('已有账号？登录', 'Already registered? Sign in')}
+        </button>
+        <footer><a href="https://anet.sh">ANet Dashboard</a> · v{DASHBOARD_VERSION}</footer>
       </div>
     </main>
   );

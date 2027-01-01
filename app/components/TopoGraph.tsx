@@ -1,6 +1,8 @@
 'use client';
 
 import { FLEET_THRESHOLD, FLEET_WIDTH, layoutFleet } from '../lib/topology-fleet';
+import { useT } from '../lib/ui-lang';
+import { SESSION_STATUS_LABEL } from '../lib/status';
 import { FleetGuides, FleetInspector } from './TopologyFleet';
 import { useId, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
@@ -565,10 +567,31 @@ function buildFlowLinks(messages: MessageFlow[], tasks: TaskFlow[], positions: R
 
 export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProps) {
   const { hasUnread, unreadCount } = useChatUnread();
+  const t = useT();
   const theme = useTheme();
   const isLight = theme === 'light';
   const reducedMotion = useReducedMotion();
-  const pal = isLight ? LIGHT_PALETTE : DARK_PALETTE;
+  // Reuse the workspace surfaces for the map. Flow colours remain literal
+  // hex values because animated SVG filters also use their alpha variants.
+  const pal: Palette = useMemo(() => ({
+    ...(isLight ? LIGHT_PALETTE : DARK_PALETTE),
+    panelStops: ['var(--bg)', 'var(--col-list)', 'var(--bg)'],
+    radarStops: [
+      { color: 'var(--accent)', opacity: .10 },
+      { color: 'var(--accent)', opacity: .035 },
+      { color: 'var(--bg)', opacity: 0 },
+    ],
+    containerBg: 'var(--bg)',
+    containerBorder: 'var(--border)',
+    ringStroke: 'var(--border-hover)',
+    spokeStroke: { active: 'var(--accent)', idle: 'var(--border-hover)' },
+    nodeFill: { online: 'var(--bg-secondary)', offline: 'var(--bg-elevated)' },
+    legendBox: { fill: 'var(--bg-secondary)', stroke: 'var(--border)' },
+    labelBox: { fill: 'var(--bg-secondary)', stroke: 'var(--border)' },
+    legendText: 'var(--fg-muted)',
+    legendHeadline: 'var(--fg)',
+    topRailGradient: 'from-transparent via-[var(--accent)]/25 to-transparent',
+  }), [isLight]);
   const brand = useBrand();
   const isIntern = brand === 'intern';
   // v0.10.0 Hero 1+2 / §3.F — per-host health tier map. Composes
@@ -1925,7 +1948,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
 
               data-topo-section-kicker-breath="6s" attr surfaces the
               cadence for tests. */}
-          <div className="anet-topo-kicker-breath text-xs uppercase text-[var(--fg-dim)] group-hover:text-[var(--fg-muted)] tracking-widest group-hover:tracking-[0.13em] transition-[letter-spacing,color] duration-200 ease-out leading-tight font-medium" data-topo-section-kicker data-topo-section-kicker-hover-tracking="0.13em" data-topo-section-kicker-hover-color="text-[var(--fg-muted)]" data-topo-section-kicker-halo-layers="2" data-topo-section-kicker-breath="6s">网络拓扑</div>
+          <div className="anet-topo-kicker-breath text-xs uppercase text-[var(--fg-dim)] group-hover:text-[var(--fg-muted)] tracking-widest group-hover:tracking-[0.13em] transition-[letter-spacing,color] duration-200 ease-out leading-tight font-medium" data-topo-section-kicker data-topo-section-kicker-hover-tracking="0.13em" data-topo-section-kicker-hover-color="text-[var(--fg-muted)]" data-topo-section-kicker-halo-layers="2" data-topo-section-kicker-breath="6s">{t('网络拓扑', 'Topology')}</div>
           {/* Round 286 / Loop: title 'Command mesh' adopts tracking-tight
               (-0.025em) to complement R285 kicker tracking-widest. Wide
               eyebrow + tight headline is the conventional editorial
@@ -2026,7 +2049,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               sibling to R699 .anet-topo-kicker-breath guard).
               data-topo-section-title-breath="10s" attr surfaces the
               cadence for tests. */}
-          <h2 className="anet-topo-section-title-breath text-lg text-white font-semibold group-hover:font-bold leading-tight tracking-tight group-hover:tracking-tighter transition-[letter-spacing,font-weight] duration-200 ease-out" data-topo-section-title data-topo-section-title-hover-tracking="tracking-tighter" data-topo-section-title-hover-fw="700" data-topo-section-title-halo-layers="2" data-topo-section-title-breath="10s">消息网络</h2>
+          <h2 className="anet-topo-section-title-breath text-lg text-white font-semibold group-hover:font-bold leading-tight tracking-tight group-hover:tracking-tighter transition-[letter-spacing,font-weight] duration-200 ease-out" data-topo-section-title data-topo-section-title-hover-tracking="tracking-tighter" data-topo-section-title-hover-fw="700" data-topo-section-title-halo-layers="2" data-topo-section-title-breath="10s">{t('消息网络', 'Message network')}</h2>
           </div>
         </div>
         {/* Round 328 / Loop: chip-row strip wrapper gap 2 → 2.5
@@ -2176,6 +2199,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
 
               data-topo-chrome-layout-trailer-breath attr surfaces
               the cadence for tests. */}
+          <div data-topo-controls className="flex flex-wrap items-center justify-end gap-2">
           <div
             className="anet-topo-chrome-layout-trailer-breath mr-0.5 inline-flex rounded-lg border overflow-hidden"
             style={{ borderColor: pal.containerBorder, transition: 'border-color 200ms ease-out' }}
@@ -2325,7 +2349,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 filter: hoveredLayout === 'ring' ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined,
               }}
             >
-              环形
+              {t('环形', 'Ring')}
             </button>
             <button
               onClick={() => { popChrome('layout-grid'); selectLayout('grid'); }}
@@ -2378,7 +2402,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 filter: hoveredLayout === 'grid' ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined,
               }}
             >
-              网格
+              {t('网格', 'Grid')}
             </button>
             {/* #170 tree-view MVP — third segment in the layout control.
                Org-chart view: 总指挥/副指挥 root → teams → members.
@@ -2402,7 +2426,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 filter: hoveredLayout === 'tree' ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined,
               }}
             >
-              树形
+              {t('树形', 'Tree')}
             </button>
           </div>
           {drawnNodeCount > FLEET_THRESHOLD && layout !== 'tree' && (
@@ -2415,6 +2439,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
               {fleet ? '展开详情' : '分组总览'}
             </button>
           )}
+          </div>
+          <div data-topo-insights className="flex flex-wrap items-center gap-2">
           {/* R79: working + online count chips become hover affordances —
               extends R77's chip-hover pattern to status counts. Hover the
               working chip → setHoveredStatus('working') so the R55 dim
@@ -2706,7 +2732,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                       Hover-letter-spacing family extension (12 anchors
                       now): R344/R345/R347/R420/R427/R431/R432/R433/
                       R434/R517/R518 + R539 (this round). */}
-                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-working-chip-digit>{workingCount}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-working-chip-unit> 工作中</span>
+                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-working-chip-digit>{workingCount}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-working-chip-unit>{t(' 工作中', ' working')}</span>
                 </span>
                 <span
                   // Round 201 / Loop: online chip — mirror of the working
@@ -2802,7 +2828,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                   {/* R362 sibling — online-chip digit gains font-semibold. */}
                   {/* R539 sibling — online chip digit. Same idiom as
                       working chip above (group-hover:tracking-wide). */}
-                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-online-chip-digit>{onlineNodes.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-online-chip-unit>{fleet ? " 在线" : " online"}</span>
+                  <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-online-chip-digit>{onlineNodes.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-online-chip-unit>{t(' 在线', ' online')}</span>
                 </span>
               </>
             );
@@ -3019,7 +3045,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                     chip-row 'working / online / active links' unit
                     spans (chip-level font-medium R313). data-fleet-
                     pressure-kicker attr exposes the kicker for tests. */}
-                <span className="text-[11px] tracking-wide font-medium" data-fleet-pressure-kicker>{fleet ? "忙碌率" : "pressure"}</span>
+                <span className="text-[11px] tracking-wide font-medium" data-fleet-pressure-kicker>{t('忙碌率', 'Load')}</span>
                 {/* Round 374 / Loop: pressure-bar height h-1.5 → h-2
                     (6 → 8 px) — sibling visual-weight bump (8th anchor
                     in the family):
@@ -4281,7 +4307,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 {/* R362 sibling — active-links chip digit gains font-semibold. */}
                 {/* R539 sibling — active-links chip digit. Same idiom
                     as working + online above. */}
-                <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-active-links-chip-digit>{flowLinks.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-active-links-chip-unit>{fleet ? " 活跃连接" : flowLinks.length === 1 ? " active link" : " active links"}</span>
+                <span className="font-semibold transition-[font-weight,letter-spacing] duration-200 group-hover:font-bold group-hover:tracking-wide" data-active-links-chip-digit>{flowLinks.length}</span><span className="opacity-95 transition-[opacity,letter-spacing] duration-200 group-hover:opacity-100 group-hover:tracking-wide" data-active-links-chip-unit>{t(' 活跃连接', flowLinks.length === 1 ? ' active link' : ' active links')}</span>
                 {rel ? (() => {
                   // Round 161 / Loop: extend R160's recency-pip
                   // vocabulary up one scope — from per-flow row to
@@ -4363,6 +4389,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
             );
           })()}
           <FreshnessChip sessions={sessions} />
+          </div>
         </div>
       </div>
 
@@ -12033,8 +12060,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                   const cardW = isSmall ? 88 : 100;
                   const cardH = isSmall ? 36 : 42;
                   const cardTopY = isSmall ? -12 : -14;
-                  const aliasFs = isSmall ? 11 : 12;
-                  const subFs = isSmall ? 8 : 9;
+                  const aliasFs = isSmall ? 11 : session.alias.length <= 6 ? 15 : 12;
+                  const subFs = isSmall ? 9 : 12;
                   const subY = isSmall ? 15 : 17;
                   const dropY = isSmall ? 18 : 22;
                   const fullMax = isSmall ? 11 : 12;
@@ -12365,7 +12392,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                       <text
                         x="0" y="1" textAnchor="middle"
                         fill={status.text}
-                        fontSize={aliasFs} fontFamily="monospace" fontWeight="700"
+                        fontSize={aliasFs} fontFamily="inherit" fontWeight="700"
                         data-node-alias-text={session.alias}
                         data-node-alias-chat-target={chatAlias === session.alias ? 'true' : 'false'}
                         data-node-alias-hovered={hoveredAlias === session.alias ? 'true' : 'false'}
@@ -12525,7 +12552,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                       <text
                         x="0" y={subY} textAnchor="middle"
                         fill={status.primary}
-                        fontSize={subFs} fontFamily="monospace"
+                        fontSize={subFs} fontFamily="inherit"
                         fontWeight="500"
                         data-node-sub-text={session.alias}
                         data-node-sub-text-hovered={hoveredAlias === session.alias ? 'true' : 'false'}
@@ -12554,7 +12581,8 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                             : undefined,
                         }}
                       >
-                        {status.label}{isOnline && sseCountFor != null ? ` sse:${sseCountFor}` : ''}
+                        {t(isOnline ? SESSION_STATUS_LABEL[status.label] || status.label : '离线', status.label)}
+                        {isOnline && sseCountFor != null && sseCountFor > 1 ? ` ×${sseCountFor}` : ''}
                       </text>
                     </g>
                   ) : (
@@ -13223,7 +13251,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 same 11.96 ↔ 12.04 range, same opacity-axis siblings —
                 panels breathe both opacity AND font-size IN PHASE,
                 phase-locked across the pair via shared cadence. */}
-            <text x="13" y="21" fill={pal.legendHeadline} fontSize="12" fontFamily="monospace" fontWeight={pinnedStatus ? '800' : '700'} letterSpacing={hoveredPanel === 'legend' ? '0.4' : '0.3'} style={{ transition: 'fill 200ms ease-out, letter-spacing 200ms ease-out, font-weight 200ms ease-out, filter 200ms ease-out', filter: pinnedStatus ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined }} data-legend-panel-title data-legend-panel-title-fw={pinnedStatus ? '800' : '700'} data-legend-panel-title-active={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-glow={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-brightness={pinnedStatus ? '1.15' : '1'} data-legend-panel-title-breath={!reducedMotion && !pinnedStatus ? '8s' : 'off'} data-legend-panel-title-breath-axis-2={!reducedMotion && !pinnedStatus ? 'font-size' : 'off'} data-legend-panel-title-breath-axis-3={!reducedMotion && !pinnedStatus ? 'text-shadow' : 'off'} className={!reducedMotion && !pinnedStatus ? 'anet-topo-panel-title-glow-breath' : undefined}>{/* R730 — SVG <title> a11y child, screen readers read this as the panel's accessible name. */}<title>legend · status / vendor / runtime swatch panel</title>{fleet ? "节点状态" : "legend"}{!reducedMotion && !pinnedStatus && (
+            <text x="13" y="21" fill={pal.legendHeadline} fontSize="12" fontFamily="monospace" fontWeight={pinnedStatus ? '800' : '700'} letterSpacing={hoveredPanel === 'legend' ? '0.4' : '0.3'} style={{ transition: 'fill 200ms ease-out, letter-spacing 200ms ease-out, font-weight 200ms ease-out, filter 200ms ease-out', filter: pinnedStatus ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)` : undefined }} data-legend-panel-title data-legend-panel-title-fw={pinnedStatus ? '800' : '700'} data-legend-panel-title-active={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-glow={pinnedStatus ? 'true' : 'false'} data-legend-panel-title-brightness={pinnedStatus ? '1.15' : '1'} data-legend-panel-title-breath={!reducedMotion && !pinnedStatus ? '8s' : 'off'} data-legend-panel-title-breath-axis-2={!reducedMotion && !pinnedStatus ? 'font-size' : 'off'} data-legend-panel-title-breath-axis-3={!reducedMotion && !pinnedStatus ? 'text-shadow' : 'off'} className={!reducedMotion && !pinnedStatus ? 'anet-topo-panel-title-glow-breath' : undefined}>{/* R730 — SVG <title> a11y child, screen readers read this as the panel's accessible name. */}<title>legend · status / vendor / runtime swatch panel</title>{t('节点状态', 'Status')}{!reducedMotion && !pinnedStatus && (
               <animate attributeName="opacity" values="0.78;1;0.78" dur="8s" repeatCount="indefinite" />
             )}{!reducedMotion && !pinnedStatus && (
               <animate attributeName="font-size" values="11.96;12.04;11.96" dur="8s" repeatCount="indefinite" />
@@ -13351,7 +13379,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                 transition: 'fill 200ms ease-out, font-weight 200ms ease-out, letter-spacing 200ms ease-out, filter 200ms ease-out',
                 fontVariantNumeric: 'tabular-nums',
               }}
-            >{drawnNodeCount}<tspan opacity="0.7" data-legend-panel-count-unit>{fleet ? " 个节点" : drawnNodeCount === 1 ? " node" : " nodes"}</tspan></text>
+            >{drawnNodeCount}<tspan opacity="0.7" data-legend-panel-count-unit>{t(' 个节点', drawnNodeCount === 1 ? ' node' : ' nodes')}</tspan></text>
             {(() => {
               const idleCount = onlineNodes.length - workingCount;
               // R106: rows shift +8 px (was y0=24, 48, 72 → 32, 56, 80)
@@ -13959,7 +13987,7 @@ export function TopoGraph({ sessions, sseSessions, renameSignal }: TopoGraphProp
                         ? `drop-shadow(0 0 2px ${pal.legendAccent}80) drop-shadow(0 0 4px ${pal.legendAccent}40) brightness(1.15)`
                         : undefined,
                     }}
-                  >{fleet ? ({ working: '工作中', idle: '空闲', offline: '离线' }[row.key]) : row.label}</text>
+                  >{t({ working: '工作中', idle: '空闲', offline: '离线' }[row.key], row.label)}</text>
                   {/* R95: live count anchored to the right edge of the
                       panel (x=215, after the flow-arrow swatch). Same
                       counts the chip-row shows ("3 working" etc.) but

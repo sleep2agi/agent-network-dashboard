@@ -4,8 +4,9 @@ import useSWR from 'swr';
 import { chromeDeferMs, useDeferredKey } from '../lib/chrome-defer';
 import { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
-import { parseHubTime } from '../lib/time';
 import { presenceStatus, type SseSessionsMap } from '../lib/presence';
+import { BrandMark } from './BrandMark';
+import { useT } from '../lib/ui-lang';
 import { useIdle } from '../lib/use-idle';
 
 interface StatsResponse {
@@ -36,8 +37,9 @@ const fetcher = async (url: string) => {
  * Dismissible per-session (sessionStorage key `anet-hb-dismissed`).
  * Never blocks content; sits as a 28px-tall sticky strip above page.
  */
-export function HealthBanner() {
+export function HealthBanner({ onSearch }: { onSearch: () => void }) {
   // 失败任务横幅是次要信息：首屏先让节点列表拿到连接与主线程，task-stats 等 idle。
+  const t = useT();
   const idle = useIdle();
   const { data: stats, error: statsErr } = useSWR<StatsResponse>('/api/hub/stats', fetcher, {
     refreshInterval: 15000,
@@ -70,7 +72,7 @@ export function HealthBanner() {
 
   const [dismissed, setDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return sessionStorage.getItem('anet-hb-dismissed') === '1';
+    try { return sessionStorage.getItem('anet-hb-dismissed') === '1'; } catch { return false; }
   });
 
   // `.546`：横幅高度镜像成 --health-banner-h，页面用 100dvh - var(...) 派生最小高度。
@@ -90,7 +92,6 @@ export function HealthBanner() {
     bannerRo.current.observe(el);
   }, []);
 
-  if (dismissed) return null;
 
   // Determine current state — priority: red > presence-blind > amber > empty > green
   const hubDown = (statsErr && healthErr) || (health && health.ok === false);
@@ -113,39 +114,57 @@ export function HealthBanner() {
 
   if (hubDown) {
     kind = 'red';
-    message = 'CommHub unreachable — agents may be offline';
-    cta = { label: 'Open Settings', href: '/settings' };
+    message = t('无法连接 CommHub，节点可能已离线', 'CommHub unreachable — agents may be offline');
+    cta = { label: t('打开设置', 'Open Settings'), href: '/settings' };
   } else if (presenceBlind) {
     // #53: red (not amber) because the visible count in the header/
     // sidebar/topology is now unreliable; user sees "0 online" but
     // hub reports live SSE connections. Point at Settings so an
     // admin can re-scope the network or refresh their v3 token.
     kind = 'red';
-    message = `Unable to read presence — hub reports ${health?.sse_connections ?? '?'} live SSE, but the session map is missing (auth or network scope)`;
-    cta = { label: 'Open Settings', href: '/settings' };
+    message = t(
+      `暂时读不到节点在线状态。Hub 报告 ${health?.sse_connections ?? '?'} 个实时连接，请检查登录和网络权限。`,
+      `Unable to read presence — hub reports ${health?.sse_connections ?? '?'} live SSE, but the session map is missing (auth or network scope)`,
+    );
+    cta = { label: t('打开设置', 'Open Settings'), href: '/settings' };
   } else if (failed > 0) {
     kind = 'amber';
-    message = failedIsLowerBound
-      ? `近 24 小时 ≥${failed} 个任务失败`
-      : `近 24 小时 ${failed} 个任务失败`;
-    cta = { label: '查看失败', href: '/tasks?status=failed' };
+    const count = failedIsLowerBound ? `≥${failed}` : failed;
+    message = t(`近 24 小时 ${count} 个任务失败`, `${count} failed tasks in the last 24 hours`);
+    cta = { label: t('查看失败', 'View failures'), href: '/tasks?status=failed' };
   } else if (fleetEmpty) {
     // Round 70 — was "All systems go" before, which is misleading when
     // the fleet is empty. Reuses the green palette (it's not a failure
     // state) but with onboarding copy + CTA-less for restraint.
     kind = 'green';
-    message = 'Waiting for first agent';
+    message = t('等待首个节点接入', 'Waiting for first agent');
     cta = null;
   } else {
     kind = 'green';
-    message = 'All systems go';
+    message = t('所有服务正常', 'All systems go');
     cta = null; // green = no CTA, the banner can be auto-dismissed by user
   }
 
-  // Green state is the calm default — only show it if we haven't yet
-  // confirmed at least one stats response, otherwise it's noise.
-  // (When CommHub returns data, kind stays 'green' and this passes.)
-  if (kind === 'green' && !stats) return null;
+  // The desktop rail already carries live presence. Keep the mobile
+  // menu in its own row even after an alert has been dismissed so it
+  // never obscures the back button or the first input.
+  if (dismissed || (kind === 'green' && !fleetEmpty)) {
+    return (
+      <div ref={attachBanner} data-app-shell-nav="mobile-header"
+        className="anet-health-banner h-12 shrink-0 flex items-center justify-between pl-14 pr-1 bg-[var(--col-list)] border-b border-[var(--col-line)] lg:hidden">
+        <Link className="inline-flex items-center gap-2 font-semibold text-sm" href="/" aria-label={t('ANet 首页', 'ANet home')}>
+          <BrandMark size={22} />ANet
+        </Link>
+        <button type="button" onClick={onSearch} aria-haspopup="dialog"
+          className="flex items-center gap-1.5 h-11 px-3 text-xs text-[var(--fg-muted)] rounded-xl hover:bg-[var(--hover-tint)]">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+            <circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5" strokeLinecap="round"/>
+          </svg>
+          {t('全局搜索', 'Search all')}
+        </button>
+      </div>
+    );
+  }
 
   const styles = {
     red:   'bg-red-500/8   border-red-500/25   text-red-300',
@@ -163,11 +182,11 @@ export function HealthBanner() {
     <div
       ref={attachBanner}
       role="status"
-      className={`anet-health-banner sticky top-0 z-30 border-b ${styles} pl-14 pr-3 sm:pl-14 sm:pr-6 lg:px-6 py-1.5 text-[12px] flex items-center justify-between gap-3 backdrop-blur-sm`}
+      className={`anet-health-banner sticky top-0 z-30 min-h-12 lg:min-h-0 shrink-0 border-b ${styles} pl-14 pr-3 sm:pl-14 sm:pr-6 lg:px-6 py-1.5 text-[12px] flex items-center justify-between gap-3 backdrop-blur-sm`}
     >
       <div className="flex items-center gap-2 min-w-0">
         <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} aria-hidden />
-        <span className="truncate">{message}</span>
+        <span className="leading-snug sm:truncate" title={message}>{message}</span>
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {cta && (
@@ -200,7 +219,7 @@ export function HealthBanner() {
             setDismissed(true);
             try { sessionStorage.setItem('anet-hb-dismissed', '1'); } catch {}
           }}
-          aria-label="关闭提示条"
+          aria-label={t('关闭提示条', 'Dismiss alert')}
           className="opacity-60 hover:opacity-100 leading-none px-1.5 text-base relative rounded-md hover:bg-[var(--hover-tint)] before:absolute before:inset-y-[-10px] before:inset-x-[-8px] before:content-['']"
         >
           ×

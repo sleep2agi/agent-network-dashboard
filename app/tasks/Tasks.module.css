@@ -1,0 +1,61 @@
+.rail { width: 100%; }
+@media (min-width: 768px) {
+  .rail { width: clamp(340px, 29vw, 400px); }
+}
+.overview {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 56px) clamp(16px, 3vw, 44px);
+  background-image: var(--window-glow);
+}
+.summary { width: min(100%, 720px); margin: auto; font-size: calc(14px * var(--font-scale, 1)); }
+.summary header, .summary button, .metrics, .metrics span { display: flex; align-items: center; }
+.summary header, .metrics { flex-wrap: wrap; gap: 10px 20px; }
+.summary header { justify-content: space-between; margin-bottom: 20px; }
+.summary h2 { font-size: calc(24px * var(--font-scale, 1)); font-weight: 650; }
+.summary h3 { font-size: calc(16px * var(--font-scale, 1)); font-weight: 600; margin-bottom: 10px; }
+.summary header span, .summary p, .metrics { color: var(--fg-muted); font-size: calc(13px * var(--font-scale, 1)); }
+.card {
+  margin-bottom: 18px;
+  border-radius: 18px;
+  background: var(--bg-secondary);
+  box-shadow: var(--sheet-shadow);
+  padding: 20px;
+}
+.track { height: 8px; display: flex; gap: 2px; overflow: hidden; border-radius: 10px; margin-bottom: 14px; }
+.metrics span { gap: 7px; }
+.metrics i { height: 8px; width: 8px; border-radius: 50%; }
+.metrics strong { font-size: calc(16px * var(--font-scale, 1)); color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.summary button {
+  gap: 12px;
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  padding: 11px 8px;
+  border-radius: 12px;
+}
+.summary button:hover { background: var(--row-hover); }
+.summary p { text-align: center; line-height: 2; }
+.summary kbd { padding: 2px 6px; border-radius: 5px; background: var(--bg-secondary); border: 1px solid var(--border); }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.filters button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+  font-size: calc(12px * var(--font-scale, 1));
+  padding: 0 10px;
+  color: var(--fg-muted);
+  background: var(--col-inset);
+  border-radius: 10px;
+}
+.filters button[aria-pressed=true] {
+  background: var(--rail-active);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.filters button:hover { color: var(--fg); background: var(--bg-elevated); }
+.filters i { width: 7px; height: 7px; border-radius: 50%; }
+@media (max-width: 640px) {
+  .filters button { min-height: 44px; }
+}

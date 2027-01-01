@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import { useT } from './lib/ui-lang';
+import styles from './Home.module.css';
 import {useStats,useTaskStats} from './lib/hooks';
 import {useNetworkId} from './lib/network-context';
 export type Counts = {status:string;count:number}[] | null;
@@ -29,28 +31,23 @@ export function useHomeCounts(initialNetwork:string,initialCounts:Counts){
 
  return {taskStats,taskStatsReady,fallbackError};
 }
-export function HomeTaskStats({network,counts}:{network:string;counts:Counts}){
-const {taskStats,taskStatsReady,fallbackError}=useHomeCounts(network,counts);
-return (
-      <section className="mb-4 sm:mb-6 flex items-center justify-between rounded-lg bg-[var(--bg-secondary)] px-4 py-2.5 text-xs">
-          <div className="text-gray-400 tabular-nums">
-            {taskStatsReady ? (
-              <>
-                <span className={taskStats['running'] ? 'text-green-400' : 'text-gray-500'}>{taskStats['running'] || 0} 运行中</span>
-                <span className="text-gray-600"> &middot; </span>
-                <span className={taskStats['failed'] ? 'text-red-400' : 'text-gray-500'}>{taskStats['failed'] || 0} 失败</span>
-              </>
-            ) : (
-              // 读不到 ≠ 没有：占位而不是把整条藏起来，也不再显示 0。
-              // 失败与加载分开写：失败后继续显示"读取中"等于宣称一件没发生的事。
-              // 用 token 色而不是 text-gray-500：命名调色板类有 ratchet（不走 token、换主题不变色）。
-              <span className="text-[var(--fg-dim)]">{fallbackError ? '统计暂不可用' : '统计读取中…'}</span>
-            )}
-          </div>
-          {/* 命中区：链接外观只有 16px 高（与左侧计数同行，保持紧凑），
-              手机拇指点不准。透明 ::before 上下各扩 4px ⇒ 命中 24px（WCAG 2.2 SC 2.5.8 AA），
-              像素外观不变。做法与 HealthBanner / 军团图例一致。 */}
-          <Link href="/tasks" prefetch={false} className="relative text-[var(--accent-text)] hover:opacity-80 before:absolute before:inset-y-[-4px] before:inset-x-[-4px] before:content-['']">查看全部 →</Link>
-      </section>
-);
+export function HomeTaskStats({ network, counts }: { network: string; counts: Counts }) {
+  const { taskStats, taskStatsReady, fallbackError } = useHomeCounts(network, counts);
+  const t = useT();
+  return (
+    <div className={styles.tasks}>
+      <div>
+        <span className="font-medium text-[var(--fg)]">{t('任务', 'Tasks')}</span>
+        {taskStatsReady ? <>
+          <span><i style={{ background: 'var(--success)' }} />{taskStats.running || 0} {t('运行中', 'running')}</span>
+          <span><i style={{ background: taskStats.failed ? 'var(--danger)' : 'var(--fg-dim)' }} />{taskStats.failed || 0} {t('失败', 'failed')}</span>
+        </> : <span>{fallbackError ? t('统计暂不可用', 'Counts unavailable') : t('统计读取中…', 'Loading…')}</span>}
+      </div>
+      <Link href="/tasks" prefetch={false}>{t('查看全部', 'View all')}
+        <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 12h16m-6-6 6 6-6 6" />
+        </svg>
+      </Link>
+    </div>
+  );
 }

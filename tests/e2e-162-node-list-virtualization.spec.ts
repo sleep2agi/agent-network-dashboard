@@ -24,6 +24,8 @@ async function login(page: Page) {
 }
 
 async function mockFleet(page: Page) {
+  await page.route('**/api/hub/networks', route =>
+    route.fulfill({ json: { networks: [{ network_id: 'net_virtual', network_name: 'default' }] } }));
   let statusRead = 0;
   await page.route('**/api/hub/status**', route => route.fulfill({
     status: 200,

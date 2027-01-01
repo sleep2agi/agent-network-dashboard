@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { HealthBanner } from './HealthBanner';
+import { useT } from '../lib/ui-lang';
 import UpdateBanner from './UpdateBanner';
 import dynamic from 'next/dynamic';
 // 命令面板只在 ⌘K 时才需要。静态 import 会把它和它的索引逻辑塞进**每个页面**的首屏包，
@@ -14,7 +15,6 @@ const CommandPalette = dynamic(() => import('./CommandPalette').then(m => m.Comm
   loading: () => null,
 });
 import { HelpOverlay } from './HelpOverlay';
-import { ServersDrawer } from './ServersDrawer';
 import { MobileNav } from './MobileNav';
 import { useRadiusTier } from '../lib/useRadiusTier';
 import { useIdle } from '../lib/use-idle';
@@ -24,6 +24,7 @@ const NO_SHELL_PATHS = ['/login'];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const t = useT();
   // 小控件圆角（item=8）：客户端按渲染高度定义，CSS 选不到，只能在挂载后量一次。
   useRadiusTier();
   // 命令面板：idle 后挂载；若用户在这之前就按了 ⌘K / Ctrl+K，立刻挂载（行为不变）。
@@ -43,7 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [pathname]);
 
-  // `.556`：把内容区「底部让位」镜像成 --shell-bottom-pad（移动 80 / 桌面 0）。
+  // `.556`：把内容区「底部让位」镜像成 --shell-bottom-pad（移动 64 / 桌面 0）。
   // 只写变量，不改变任何布局；页面根用它把 100dvh 扣干净，移动端一屏页就不会多滚 80px。
   // 注意：/nodes 有专门的防自激高度逻辑（见 NodesView 注释），本变量不参与那段计算。
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -90,7 +91,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         data-testid="skip-to-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-[var(--bg-elevated)] focus:px-3 focus:py-2 focus:text-sm focus:text-[var(--fg)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
       >
-        跳到主内容
+        {t('跳到主内容', 'Skip to content')}
       </a>
       <Sidebar />
       {/* R25 of #190: pair the existing bottom safe-area padding with a
@@ -104,14 +105,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         tabIndex={-1}
         className="flex-1 min-w-0 min-h-0 max-w-full overflow-x-hidden flex flex-col pt-[env(safe-area-inset-top)] outline-none"
       >
-        <HealthBanner />
+        <HealthBanner onSearch={() => {
+          setPaletteForced(true);
+          setPaletteOpen(true);
+        }} />
         <UpdateBanner />
-        <div ref={contentRef} data-testid="app-main-scroll" className="flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">{children}</div>
+        <div ref={contentRef} data-testid="app-main-scroll" className="flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">{children}</div>
       </main>
       <MobileNav />
       {(idle || paletteForced) && <CommandPalette open={paletteOpen} setOpen={setPaletteOpen} />}
       <HelpOverlay />
-      <ServersDrawer />
     </div>
   );
 }

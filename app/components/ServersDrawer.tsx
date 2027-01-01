@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useNodeLifecycle } from '../lib/hooks';
@@ -438,47 +439,29 @@ export function ServersDrawer() {
   const { servers, onlineCount } = useServers(open);
 
   return (
-    <aside
-      className={`fixed right-0 z-40 hidden lg:flex flex-col rounded-l-xl border border-r-0 shadow-xl shadow-black/30 anet-fade-in ${
-        // `.577`：折叠态原本钉在 top-20，正好压在多数页面的右上角主操作按钮上
-        // （截图实拍：/providers 的「新增供应商」、/requirements 的「刷新」都被它贴住）。
-        // 折叠时改到视口垂直中点，避开所有页面的头部操作区；展开时仍从顶部展开。
-        open ? 'top-20' : 'top-1/2 -translate-y-1/2'
-      }`}
-      style={{
-        background: 'var(--bg-secondary)',
-        borderColor: 'var(--border)',
-        width: open ? 296 : 40,
-        maxHeight: 'calc(100vh - 6rem)',
-        transition: 'width 200ms ease-out',
-      }}
-      aria-label="服务器面板"
-      data-servers-drawer
-    >
-      <button
-        onClick={toggle}
-        aria-expanded={open}
-        aria-label={open ? 'Collapse servers panel' : 'Expand servers panel'}
-        className="flex items-center gap-2 px-2.5 py-2 border-b text-[11px] font-semibold tracking-wide select-none"
-        style={{ color: 'var(--fg)', borderColor: 'var(--border)' }}
-      >
-        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <>
+      <button type="button" onClick={toggle}
+        className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--hover-tint)]"
+        aria-expanded={open} title="服务器面板" aria-label={open ? 'Collapse servers panel' : 'Expand servers panel'}>
+        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
           <rect x="3" y="4" width="18" height="6" rx="1.5" />
           <rect x="3" y="14" width="18" height="6" rx="1.5" />
           <circle cx="7" cy="7" r="0.7" fill="currentColor" />
           <circle cx="7" cy="17" r="0.7" fill="currentColor" />
         </svg>
-        {open && (
-          <>
-            <span className="flex-1 text-left">服务器</span>
-            <span className="text-[11px] text-[var(--fg-muted)] font-mono">{onlineCount}/{servers.length}</span>
-          </>
-        )}
       </button>
-
-      {open && (
-        <ServersPanel enabled={open} className="flex-1" />
+      {open && createPortal(
+        <aside className="fixed right-0 top-20 z-40 hidden lg:flex flex-col w-72 max-h-[calc(100dvh-6rem)] rounded-l-xl border border-r-0 border-[var(--border)] bg-[var(--bg-secondary)] shadow-xl anet-fade-in"
+          aria-label="服务器面板" data-servers-drawer>
+          <button type="button" onClick={toggle} aria-label="收起服务器面板"
+            className="flex items-center gap-2 px-4 py-3 border-b border-[var(--border)] text-sm font-semibold">
+            <span className="flex-1 text-left">服务器</span>
+            <span className="text-xs tabular-nums text-[var(--fg-muted)]">{onlineCount}/{servers.length}</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M6 6l12 12M6 18 18 6"/></svg>
+          </button>
+          <ServersPanel enabled={open} className="flex-1" />
+        </aside>, document.body
       )}
-    </aside>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useT } from '../lib/ui-lang';
 import { relativeAgo } from '../lib/time';
 import useSWR from 'swr';
 import { AliasAvatar } from './AliasAvatar';
@@ -113,6 +114,7 @@ export function TaskDetail({
   /** After a successful retry so the parent list can refetch. */
   onRetried?: () => void;
 }) {
+  const t = useT();
   const { networkId, ready } = useNetworkId();
   const scope = networkId && networkId !== 'all' ? '&network_id=' + encodeURIComponent(networkId) : '';
   // 🔴 Poll intervals are part of parity: 5s task, 10s events. Do not widen
@@ -381,10 +383,10 @@ export function TaskDetail({
               className="bg-[var(--bg-secondary)] border border-[var(--border)] rounded-2xl p-4"
             >
               <h2 className="text-sm font-semibold text-[var(--fg)] mb-3">
-                Events {events.length > 0 && <span className="text-[var(--fg-muted)]">({events.length})</span>}
+                {t('事件', 'Events')} {events.length > 0 && <span className="text-[var(--fg-muted)]">({events.length})</span>}
               </h2>
               {events.length === 0 ? (
-                <div className="text-xs text-[var(--fg-dim)] italic">暂无事件。</div>
+                <div className="text-xs text-[var(--fg-dim)] italic">{t('暂无事件', 'No events yet')}</div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {events.map((e, i) => (

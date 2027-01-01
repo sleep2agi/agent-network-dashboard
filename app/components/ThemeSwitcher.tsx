@@ -1,77 +1,79 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import {
+  DEFAULT_STYLE, DEFAULT_THEME, styleChoice, themeChoice, type Theme, type ThemeStyle,
+} from '../lib/theme-model';
 
-// #217 S6 — verified themes: cyber (dark), light (white), and slack
-// (Vincent 2026-07-16 via api channel: "其他的就搞成那种 Slack 方式吧…快速搞一个"
-// — Slack-style is now the DEFAULT look; the network/topology page keeps its
-// showcase visuals, see TopoGraph's data-skin exemption).
-//
-// Mechanism: `slack` is implemented as a SKIN on top of the light theme —
-// applyTheme sets `data-theme="light"` (so every existing light compat-shim
-// in globals.css applies unchanged) plus `data-skin="slack"` which the
-// slack-only overrides key on (aubergine rail, Slack-blue accent, de-noise).
-// This keeps the fast first version to globals.css + three tiny component
-// touches instead of a full hex→token sweep (that sweep stays scheduled as
-// redesign Phase 0 next version).
+const changed = 'anet-appearance-change';
+const mediaQuery = '(prefers-color-scheme: dark)';
 
-export const THEMES = new Set(['cyber', 'light', 'slack', 'system']);
-
-/** `system` 是「模式」不是外观：按操作系统的明暗偏好解析成具体主题。
- *  和客户端对齐（`agent-network-app/src/system-color-scheme-core.ts` 里
- *  web 用 matchMedia('(prefers-color-scheme: dark)')）。 */
-export function resolveTheme(t: string): string {
-  if (t !== 'system') return t;
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'cyber';
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'cyber' : 'light';
+function subscribe(listener: () => void) {
+  window.addEventListener(changed, listener);
+  return () => window.removeEventListener(changed, listener);
 }
 
-/** Apply a theme choice to <html>. Single owner of the data-theme/data-skin
- *  contract — Settings and Cmd+K call this too, so the skin attribute can
- *  never desync from the theme attribute. */
-export function applyTheme(t: string) {
-  if (typeof document === 'undefined') return;
-  const resolved = resolveTheme(t);
-  const el = document.documentElement;
-  if (resolved === 'slack') {
-    el.setAttribute('data-theme', 'light');
-    el.setAttribute('data-skin', 'slack');
-  } else {
-    el.setAttribute('data-theme', resolved);
-    el.removeAttribute('data-skin');
-  }
+const root = () => document.documentElement;
+const mode = () => themeChoice(root().dataset.themeMode);
+const style = () => styleChoice(root().dataset.themeStyle);
+
+export function useTheme() {
+  return useSyncExternalStore(subscribe, mode, () => DEFAULT_THEME);
+}
+
+export function useThemeStyle() {
+  return useSyncExternalStore(subscribe, style, () => DEFAULT_STYLE);
+}
+
+// Remember the preference separately from the resolved palette. This keeps
+// the sidebar, settings and command palette in sync even with storage blocked.
+function paint(preference: Theme, palette: ThemeStyle) {
+  const el = root();
+  el.dataset.themeMode = preference;
+  el.dataset.themeStyle = palette;
+  el.dataset.theme = preference === 'system'
+    ? (window.matchMedia?.(mediaQuery).matches ?? true) ? 'cyber' : 'light'
+    : preference === 'slack' ? 'light' : preference;
+  el.dataset.skin = preference === 'slack' ? 'slack' : palette;
+  window.dispatchEvent(new Event(changed));
+}
+
+export function applyTheme(preference: Theme) {
+  try { localStorage.setItem('anet-theme', preference); } catch {}
+  paint(preference, style());
+}
+
+export function applyThemeStyle(palette: ThemeStyle) {
+  try { localStorage.setItem('anet-theme-style', palette); } catch {}
+  paint(mode(), palette);
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    // ROLLBACK (Vincent 07-20): the classic dark theme is the default again
-    // — he prefers the original look and doesn't want a Slack copy as the
-    // face of the product. 'slack' stays available as an explicit Settings
-    // choice until the original agent-network theme replaces it. Users who
-    // explicitly picked a theme keep their pick; everyone else returns to
-    // cyber automatically (the slack-default window never wrote storage).
-    let t = 'cyber';
-    try {
-      const saved = localStorage.getItem('anet-theme');
-      if (saved && THEMES.has(saved)) t = saved;
-    } catch {}
-    applyTheme(t);
-    // 「跟随系统」的监听必须常驻：用户可能在设置页中途才选 System，
-    // 只在挂载时判断 t === 'system' 会漏掉这种情况（实测：选完后改 OS 不跟随）。
-    // 回调里再读一次当前选择，只有仍是 system 才应用，避免覆盖用户手动选的主题。
-    if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => {
-      let saved = 'cyber';
-      try { saved = localStorage.getItem('anet-theme') || 'cyber'; } catch {}
-      if (saved === 'system') applyTheme('system');
+    const restore = () => {
+      let preference = DEFAULT_THEME;
+      let palette = DEFAULT_STYLE;
+      try {
+        preference = themeChoice(localStorage.getItem('anet-theme'));
+        palette = styleChoice(localStorage.getItem('anet-theme-style'));
+      } catch {}
+      paint(preference, palette);
     };
-    if (mq.addEventListener) mq.addEventListener('change', onChange);
-    else mq.addListener(onChange);  // 老 Safari
+    restore();
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === 'anet-theme' || e.key === 'anet-theme-style') restore();
+    };
+    const onChange = () => {
+      if (mode() === 'system') paint('system', style());
+    };
+    const mq = window.matchMedia?.(mediaQuery);
+    window.addEventListener('storage', onStorage);
+    if (mq?.addEventListener) mq.addEventListener('change', onChange);
+    else mq?.addListener(onChange);
     return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
-      else mq.removeListener(onChange);
+      window.removeEventListener('storage', onStorage);
+      if (mq?.removeEventListener) mq.removeEventListener('change', onChange);
+      else mq?.removeListener(onChange);
     };
   }, []);
   return <>{children}</>;

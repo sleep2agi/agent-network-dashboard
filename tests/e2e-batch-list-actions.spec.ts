@@ -160,7 +160,9 @@ test.describe('Batch — list actions (07-31)', () => {
     // the button and press the key with no interceding await so no
     // subsequent focus event can preempt.
     await page.waitForTimeout(500);
-    await page.locator('[data-node-list-item]').first().focus();
+    // Each row wraps two buttons. Focus the selected conversation, not
+    // the non-interactive wrapper or the separate profile trigger.
+    await page.locator('[data-node-list-item][data-selected=true] button[aria-current=true]').focus();
     const activeTag = await page.evaluate(() => document.activeElement?.tagName);
     expect(activeTag).toBe('BUTTON');
 

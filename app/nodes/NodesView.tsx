@@ -30,7 +30,7 @@ import type { Session } from '../components/types';
 import { SESSION_STATUS_TEXT_CLASS } from '../lib/status';
 import { SESSION_STATUS_DOT_HEX } from '../lib/status';
 import { useChatUnread } from '../lib/chat-unread';
-import { t, useT } from '../lib/ui-lang';
+import { useT } from '../lib/ui-lang';
 
 
 
@@ -447,7 +447,7 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
       ref={rootRef}
       data-testid="nodes-layout"
       data-rail-visible={showRail ? 'true' : 'false'}
-      className="h-full max-w-full overflow-hidden bg-[var(--bg)] text-gray-100 flex"
+      className="h-full max-w-full overflow-hidden bg-[var(--bg)] text-[var(--fg)] flex"
     >
       {profile?.network === networkId && <EmployeeCard key={profile.employee.alias} anchor={profile.anchor} employee={profile.employee} onClose={()=>setProfile(null)} onChat={selectNode}/>}
       {/* #Stage A rail — only mounted when showRail is true AND we're
@@ -461,7 +461,7 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
       {(mobileListLevel || (isDesktop && (showRail || chatOpenDesktop) && sessions.length > 0)) && (
         <aside
           data-testid="node-list-rail"
-          className="flex flex-col w-full md:w-[280px] shrink-0 h-full min-h-0 bg-[var(--col-list)]"
+          className="flex flex-col w-full md:w-[280px] shrink-0 h-full min-h-0 bg-[var(--col-list)] md:border-r md:border-[var(--col-line)]"
         >
           <NodeList
             sessions={railSessions}
@@ -479,9 +479,13 @@ export function NodesView({ initialAlias = null, initialSessions = null }: { ini
             type="button"
             onClick={toggleManageView}
             data-testid="manage-view-toggle"
-            className="shrink-0 border-t border-[var(--col-line)] bg-[var(--col-list)] px-3 py-2 text-left text-[11px] text-gray-500 hover:text-gray-200 transition-colors"
+            className="flex shrink-0 items-center justify-center gap-2 mx-2 my-2 min-h-10 rounded-xl px-3 text-sm text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--row-hover)] transition-colors"
           >
-            {manageView ? t('≡ 对话视图', '≡ Conversation view') : t('☷ 管理视图', '☷ Manage view')}
+            <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              {manageView ? <path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z" /> :
+                <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M4 10h16M9 10v10"/></>}
+            </svg>
+            {manageView ? t('对话视图', 'Conversation view') : t('管理视图', 'Manage view')}
           </button>
         </aside>
       )}

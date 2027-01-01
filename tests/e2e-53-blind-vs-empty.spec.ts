@@ -147,6 +147,8 @@ async function login(context: Page['context'] extends () => infer C ? C : never)
 }
 
 async function mockCommon(page: Page, statusBody: object, healthBody: object) {
+  await page.route('**/api/hub/networks', route =>
+    route.fulfill({ json: { networks: [{ network_id: 'net_x', network_name: 'default' }] } }));
   await page.route('**/api/hub/status**', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(statusBody) }));
   await page.route('**/api/hub/health', route =>
@@ -241,7 +243,7 @@ test.describe('#53 blind vs empty — different UIs', () => {
     await page.goto(`${BASE}/`);
     // Wait for the page to settle. Something needs to render — pick a
     // stable, non-count anchor.
-    await expect(page.locator('h1', { hasText: 'Agent Network' }).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Workspace overview' })).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(1500);
 
     const bodyText = await page.locator('body').innerText();

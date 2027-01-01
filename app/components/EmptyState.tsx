@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useT } from '../lib/ui-lang';
 
 export type EmptyVariant = 'nodes' | 'tasks' | 'messages' | 'logs' | 'tokens' | 'networks' | 'generic';
 
@@ -139,7 +140,7 @@ export function EmptyState({ variant = 'generic', title, sub, cta, compact = fal
 
   return (
     <div className={`text-center ${compact ? 'py-8' : 'py-16'} px-4`} role="status">
-      <div className="anet-empty-glyph inline-flex items-center justify-center mb-4 text-gray-500" aria-hidden>
+      <div className="anet-empty-glyph inline-flex items-center justify-center mb-4 text-[var(--accent-text)] rounded-2xl bg-[var(--tonal-bg)] p-2" aria-hidden>
         <Glyph variant={variant} size={iconSize} />
       </div>
       <h3 className={`font-medium text-gray-300 ${compact ? 'text-sm' : 'text-base'}`}>{headline}</h3>
@@ -172,7 +173,7 @@ export function EmptyState({ variant = 'generic', title, sub, cta, compact = fal
  *  floating in the content column. */
 function EmptyCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-2xl mx-auto rounded-xl border border-[#26262b] bg-[#161618] shadow-lg shadow-black/20">
+    <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--border)] bg-[var(--bg-secondary)] shadow-sm">
       {children}
     </div>
   );
@@ -193,13 +194,14 @@ export function NodesEmptyState({
   hint?: { global_count?: number; filtered_network?: string };
   taskHistoryCount?: number;
 }) {
+  const t = useT();
   if (hint?.global_count) {
     return (
       <EmptyCard>
         <EmptyState
           variant="nodes"
-          title="该网络暂无 Agent"
-          sub={`Server has ${hint.global_count} nodes globally, but none are registered to the current network. Switch network or contact admin.`}
+          title={t('该网络暂无 Agent', 'No agents in this network')}
+          sub={t(`服务器已有 ${hint.global_count} 个节点，当前网络尚未注册节点。请切换网络或联系管理员。`, `This server has ${hint.global_count} nodes. Switch networks or contact an administrator to add one here.`)}
         />
       </EmptyCard>
     );
@@ -213,9 +215,9 @@ export function NodesEmptyState({
       <EmptyCard>
         <EmptyState
           variant="nodes"
-          title="暂无在线 Agent"
-          sub={`Every agent in this network is currently offline. ${taskHistoryCount.toLocaleString()} task${taskHistoryCount === 1 ? '' : 's'} in history — they may have finished their work or disconnected.`}
-          cta={{ label: 'View task history', href: '/tasks' }}
+          title={t('暂无在线 Agent', 'No agents online')}
+          sub={t(`当前网络有 ${taskHistoryCount.toLocaleString()} 条任务记录。节点可能已完成工作或断开连接。`, `There are ${taskHistoryCount.toLocaleString()} historical tasks in this network. Agents may have finished their work or disconnected.`)}
+          cta={{ label: t('查看任务记录', 'View task history'), href: '/tasks' }}
         />
       </EmptyCard>
     );
@@ -226,8 +228,8 @@ export function NodesEmptyState({
   // to figure out how to spin up their first agent.
   return (
     <EmptyCard>
-      <div className="text-center py-16 px-4" role="status">
-        <div className="anet-empty-glyph inline-flex items-center justify-center mb-4 text-gray-500" aria-hidden>
+      <div className="text-center py-10 sm:py-14 px-4" role="status">
+        <div className="anet-empty-glyph inline-flex items-center justify-center mb-4 text-[var(--accent-text)] rounded-2xl bg-[var(--tonal-bg)] p-2" aria-hidden>
           <svg viewBox="0 0 64 64" width={56} height={56}>
             <g stroke="currentColor" strokeWidth="1.5" fill="none">
               <rect x="10" y="20" width="44" height="28" rx="2" />
@@ -239,29 +241,28 @@ export function NodesEmptyState({
             </g>
           </svg>
         </div>
-        <h3 className="font-medium text-gray-300 text-base">创建你的第一个 Agent</h3>
-        <p className="text-gray-500 text-sm mt-2 max-w-md mx-auto leading-relaxed">
-          Run this in a fresh terminal to register an agent with this CommHub:
+        <h3 className="font-semibold text-[var(--fg)] text-lg">{t('创建你的第一个 Agent', 'Spin up your first agent')}</h3>
+        <p className="text-[var(--fg-muted)] text-sm mt-2 max-w-md mx-auto leading-relaxed">
+          {t('打开终端，运行下方命令将节点接入当前网络。', 'Run this command in a new terminal to connect an agent.')}
         </p>
-        <div className="mt-4 inline-block">
+        <div className="mt-4 inline-block max-w-full">
           <QuickstartCommand cmd="npx --yes @sleep2agi/agent-network init" />
         </div>
         {/* #214 F6: expectation management — without this line, users
             copy the command and stare at an empty screen not knowing
             what to wait for. The page polls every 5s, so the node
             really does appear by itself. */}
-        <p className="text-gray-600 text-xs mt-3 max-w-md mx-auto">
-          Once the agent connects, it appears here automatically within a
-          few seconds — no refresh needed.
+        <p className="text-[var(--fg-muted)] text-xs mt-3 max-w-md mx-auto">
+          {t('连接成功后，节点会在几秒内自动出现在这里。', 'Connected agents appear here automatically within a few seconds.')}
         </p>
         <div className="mt-3">
           <a
             href="https://anet.sh"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-cyan-300"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent-text)] hover:underline min-h-11"
           >
-            Full quickstart guide
+            {t('快速上手指南', 'Full quickstart guide')}
             <span aria-hidden>→</span>
           </a>
         </div>
@@ -273,6 +274,7 @@ export function NodesEmptyState({
 /** Code block + inline copy button used by the empty-Overview first-run
  *  CTA. State lives here so the parent stays stateless. */
 function QuickstartCommand({ cmd }: { cmd: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const onCopy = async () => {
     try {
@@ -282,7 +284,7 @@ function QuickstartCommand({ cmd }: { cmd: string }) {
     } catch {}
   };
   return (
-    <div className="anet-empty-cmd flex items-start sm:items-center gap-2 bg-[#0e0e10] border border-[#26262b] rounded-lg pl-4 pr-1.5 py-1.5 text-xs sm:text-sm">
+    <div className="anet-empty-cmd flex items-start sm:items-center gap-2 bg-[var(--col-inset)] border border-[var(--border)] rounded-xl pl-4 pr-1.5 py-1.5 text-xs sm:text-sm">
       {/* #209 R44: long quickstart commands (e.g. the `npm install -g …`
           variant) overflowed the empty-state card horizontally on phones
           because <code> defaults to white-space:pre. break-all on mobile
@@ -290,19 +292,19 @@ function QuickstartCommand({ cmd }: { cmd: string }) {
           so desktop monospace lines stay clean. items-start on phones
           aligns the Copy button to the top so a wrapped 2-line command
           doesn't bottom-anchor the button. */}
-      <code className="text-cyan-300 font-mono select-all min-w-0 break-all sm:break-normal">{cmd}</code>
+      <code className="text-[var(--fg)] font-mono select-all min-w-0 break-all text-left">{cmd}</code>
       <button
         type="button"
         onClick={onCopy}
-        aria-label={copied ? 'Copied' : 'Copy command'}
-        className="shrink-0 rounded-lg px-2 py-1.5 text-[11px] text-gray-500 hover:text-gray-200 hover:bg-[#1c1c1f] transition-colors"
+        aria-label={copied ? t('已复制', 'Copied') : t('复制命令', 'Copy command')}
+        className="shrink-0 rounded-lg px-2 py-1.5 text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors"
       >
         {copied ? (
           <span className="flex items-center gap-1 text-green-400">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 6 9 17l-5-5" />
             </svg>
-            Copied
+            {t('已复制', 'Copied')}
           </span>
         ) : (
           <span className="flex items-center gap-1">
@@ -310,7 +312,7 @@ function QuickstartCommand({ cmd }: { cmd: string }) {
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
             </svg>
-            Copy
+            {t('复制', 'Copy')}
           </span>
         )}
       </button>

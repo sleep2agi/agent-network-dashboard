@@ -22,7 +22,7 @@ function Entry({ network, label }: { network: string; label: string }) {
   return <>
     <button type="button" data-testid="command-open" aria-haspopup="dialog" aria-expanded={open}
       onClick={() => setOpen(true)}
-      className="shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium min-h-8 px-2 rounded-lg text-[var(--accent-text)] bg-[var(--hover-tint)] hover:bg-[var(--hover-tint-strong)]">
+      className="shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium min-h-9 px-2.5 rounded-xl text-[var(--accent-text)] bg-[var(--tonal-bg)] hover:bg-[var(--rail-active)] transition-colors">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 10.5 18 4v15L3 14zM7 16l1.5 5h3L10 17M21 10v3" />

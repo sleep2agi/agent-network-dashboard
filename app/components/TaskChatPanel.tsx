@@ -6,6 +6,7 @@ import { validId, running, unfinished } from '../lib/task-progress';
 import { useChatSessions } from './useChatSessions';
 import { primaryCommand } from '../lib/chat-sessions';
 import NextMessage from './NextMessage';
+import styles from './Conversation.module.css';
 import { nextMessage, type AutoHint, type Upload } from '../lib/next-message';
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Fragment } from 'react';
 import { AliasAvatar } from './AliasAvatar';
@@ -140,7 +141,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       onClick={copy}
       aria-label={label}
       title={label}
-      className="shrink-0 rounded p-0.5 text-[11px] leading-none transition-opacity opacity-50 sm:opacity-0 sm:group-hover/bubble:opacity-70 hover:!opacity-100 text-[var(--fg-dim)] hover:text-[var(--accent-text)]"
+      className={styles.copy}
     >
       {copied ? <span className="text-[var(--success)]">✓</span> : (
         <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -430,7 +431,7 @@ function StatusBar({ status, result }: { status: string; result?: string }) {
       data-status-key={status}
       data-status-known={known ? 'true' : 'false'}
       data-status-label={label}
-      className="inline-flex flex-col gap-0.5 mt-1.5"
+      className="inline-flex flex-col gap-0.5"
     >
       <span
         title={hoverText}
@@ -534,7 +535,7 @@ import { markChatRead } from '../lib/chat-unread';
 import { readDraft, writeDraft } from '../lib/chat-drafts';
 import { pinyinMatch, usePinyinReady } from '../lib/pinyin-match';
 import { formatWeChatTime } from '../lib/time';
-import { isZh, t } from '../lib/ui-lang';
+import { isZh, t, useT } from '../lib/ui-lang';
 import { chatOutboxForAlias, chatPrivateScope, putChatOutbox, removeChatOutbox } from '../lib/chat-outbox';
 import { formatChatSendError, newDashboardRequestId, normalizeChatSendResult, requestIdFromTaskMeta } from '../lib/chat-send-state';
 import { isOwnSender, senderLabelFor } from '../lib/chat-sender';
@@ -607,6 +608,8 @@ interface TaskChatPanelProps {
   onClose: () => void;
   /** When true, renders without outer panel chrome (for use inside CommandCenter) */
   inline?: boolean;
+  /** Host headers can open search via chat:open-search. */
+  hasSearchButton?: boolean;
   /** Available nodes for @ mention */
   availableNodes?: string[];
   /** Loop R11: false for background CommandCenter tabs — pauses the 15s
@@ -671,7 +674,8 @@ function CollapsibleText({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, keyboardActive, autoFocus = true, scopeNetworkId, callNodeId }: TaskChatPanelProps) {
+export function TaskChatPanel({ alias, onClose, inline, hasSearchButton, availableNodes, active, keyboardActive, autoFocus = true, scopeNetworkId, callNodeId }: TaskChatPanelProps) {
+  const t = useT();
   const isActive = active !== false;
   const ownsKeyboard = isActive && keyboardActive !== false;
   const { networkId } = useNetworkId();
@@ -1100,6 +1104,19 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
     // messagesEndRef stays as a layout marker only.
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior });
   }, [messages]);
+
+  // The parallel-session picker can arrive after the first scroll. Keep
+  // the latest message in view as the composer or work panel changes size.
+  // A reader who scrolled back or opened search owns their scroll position.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !isActive || searchOpen || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (anchoredRef.current && atBottomRef.current && !loadingOlder) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isActive, loadingOlder, searchOpen]);
 
   // SSE-driven task updates: the server pushes new_reply events to the
   // sender's alias channel (/events/<from_session>), so we just listen for
@@ -1811,18 +1828,18 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
   // Inline mode: just the chat content, no panel chrome
   const chatContent = (
     <>
-        {isActive && ((!!callScope && !callOpen) || hasWork) && <div className="flex items-center min-h-11 shrink-0 border-b border-[var(--border)]">
+        {isActive && ((!!callScope && !callOpen) || hasWork) && <div className="flex items-center min-h-11 shrink-0 border-b border-[var(--border)] bg-[var(--bg-secondary)]/55">
         {hasWork && (
           <button type="button" data-testid="chat-work-open" aria-haspopup="dialog"
             aria-expanded={work?.scope === workScope}
             onClick={() => work?.scope === workScope && !work.id ? setWork(null) : showWork('')}
-            className="flex flex-1 min-w-0 items-center gap-1.5 md:gap-2 px-2 md:px-4 min-h-11 text-xs md:text-[14px] text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
+            className="flex flex-wrap flex-1 min-w-0 items-center gap-x-2 px-3 md:px-5 min-h-11 text-xs md:text-sm text-[var(--fg-muted)] hover:bg-[var(--hover-tint)]">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
               <path d="m3 6 2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M3 20h18"/>
             </svg>
             <span className="font-medium text-[var(--fg)]">{t('对话任务', 'Chat tasks')}</span>
             {parallel ? <>
-              <span className="text-[var(--accent-text)] tabular-nums">
+              <span className="text-[var(--accent-text)] bg-[var(--tonal-bg)] font-medium px-2 py-0.5 rounded-full tabular-nums">
                 {parallel.slots.some(s => s.slot > parallel.limit) ? t('收尾', 'Finishing') : t('并行', 'Active')} {parallel.slots.length}/{parallel.limit}
               </span>
               {parallel.waiting > 0 && <span>{parallel.waiting} {t('排队', 'queued')}</span>}
@@ -1836,7 +1853,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
         )}
         {callScope && !callOpen && <button type="button" data-testid="chat-call-open"
           disabled={recording || requestingMic} title={recording || requestingMic ? t('请先结束录音', 'Finish recording first') : t('语音通话', 'Voice call')}
-          className="inline-flex items-center justify-center shrink-0 ml-auto gap-1.5 min-h-11 px-3 text-[var(--accent-text)] hover:bg-[var(--hover-tint)] text-xs md:text-[14px] font-medium"
+          className="inline-flex items-center justify-center shrink-0 ml-auto gap-1.5 min-h-11 px-3 text-[var(--accent-text)] hover:bg-[var(--hover-tint)] text-xs md:text-sm font-medium"
           onClick={() => setInCall(callScope)}>
           <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2C10 21 3 14 3 5a2 2 0 0 1 2-2Z"/>
@@ -1848,16 +1865,9 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
           <VoiceCall key={callScope} network={workNetwork} node={callNodeId!} alias={alias} close={() => setInCall('')}
             refresh={() => void runFetch(HISTORY_PAGE, 12_000)} show={showWork} />}
         {/* Messages area */}
-        {/* R12 of #190 mobile polish: the chat scroll surface used
-            space-y-3 between task+reply pairs at mobile = 12 px, which
-            in a long thread (the panel's bread-and-butter use case)
-            adds up to a significant scroll length. Drop to space-y-2 at
-            mobile and the per-pair grouping (line 540) from space-y-2
-            to space-y-1.5 so messages read denser without losing the
-            speaker-turn rhythm. Desktop unchanged at sm: and up. */}
-        <div ref={scrollRef} onScroll={onMessagesScroll} data-testid="chat-messages-scroll" className="flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4 space-y-2 sm:space-y-4">
+        <div ref={scrollRef} onScroll={onMessagesScroll} data-testid="chat-messages-scroll" className={styles.history}>
           {searchOpen ? (
-            <div className="sticky top-0 z-20 -mx-1 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)]/95 px-2 py-1.5 shadow-lg shadow-black/30 backdrop-blur">
+            <div className="sticky top-0 z-20 -mx-1 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/95 px-3 py-1.5 shadow-sm backdrop-blur">
               <input
                 ref={searchInputRef}
                 value={searchQuery}
@@ -1877,7 +1887,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               <button type="button" onClick={() => stepMatch(1)} aria-label={t('下一条（更新）', 'Next (newer)')} className="shrink-0 rounded px-1 text-[var(--fg-dim)] hover:text-[var(--accent-text)]">↓</button>
               <button type="button" onClick={closeSearch} aria-label={t('关闭搜索', 'Close search')} className="shrink-0 rounded px-1 text-[var(--fg-dim)] hover:text-[var(--fg)]">×</button>
             </div>
-          ) : (
+          ) : hasSearchButton ? null : (
             <div className="sticky top-0 z-20 flex justify-end pointer-events-none -mb-8">
               <button
                 type="button"
@@ -1909,12 +1919,12 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               {loadingOlder ? (
                 <span className="w-4 h-4 border-2 border-[var(--accent)]/30 border-t-cyan-500 rounded-full animate-spin" />
               ) : (
-                <span>↑ 加载更早的消息</span>
+                <span>↑ {t('加载更早的消息', 'Load earlier messages')}</span>
               )}
             </button>
           )}
           {historyLoaded && !hasOlder && messages.length > 0 && (
-            <div className="text-center text-[11px] text-[var(--fg-dim)] py-1">— beginning of history —</div>
+            <div className="text-center text-[11px] text-[var(--fg-dim)] py-1">{t('已到达最早的消息', 'Beginning of history')}</div>
           )}
           {historyLoaded && !historyError && messages.length === 0 && (
             <div className="text-center py-12">
@@ -1923,11 +1933,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               <svg aria-hidden className="mx-auto mb-3 h-8 w-8 text-[var(--fg-dim)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
               </svg>
-              <div className="text-[var(--fg-muted)] text-sm">开始对话</div>
+              <div className="text-[var(--fg-muted)] text-sm">{t('开始对话', 'Start a conversation')}</div>
               {/* `.586`：无消息节点的空态副标题一直是英文（"Send a task to <alias>"），
                   只有"没有历史消息的节点"才会渲染 → 文案门扫的样本通常有消息，从未覆盖到这里。
                   加 data-composer-hint 让门在渲染时能取样。 */}
-              <div data-composer-hint className="text-[var(--fg-dim)] text-xs mt-1">给 {alias} 派个任务</div>
+              <div data-composer-hint className="text-[var(--fg-dim)] text-xs mt-1">{t(`给 ${alias} 派个任务`, `Send a task to ${alias}`)}</div>
             </div>
           )}
           {/* Vincent tg923 + timeout-degrade: both bounded attempts failed —
@@ -1955,8 +1965,8 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
             const prevAt = i > 0 ? chatEvents[i - 1].at : null;
             const showSep = !prevAt || eventTime(event.at) - eventTime(prevAt) > TIME_GROUP_GAP_MS;
             const sepEl = showSep ? (
-              <div className="flex justify-center py-1.5">
-                <span className="text-[11px] text-[var(--fg-dim)] bg-[var(--bg-elevated)] rounded px-2 py-0.5">{formatWeChatTime(event.at)}</span>
+              <div className="flex justify-center py-1">
+                <span className="text-xs tabular-nums text-[var(--fg-dim)] px-2">{formatWeChatTime(event.at)}</span>
               </div>
             ) : null;
             // Distinguish task source so users can tell when a peer agent
@@ -1972,25 +1982,21 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               return (
                 <Fragment key={`${m.task_id}:reply`}>
                 {sepEl}
-                <div className="flex justify-start" data-ev={`${m.task_id}:reply`}>
-                  <div title={event.at} className={`group/bubble ${tableStyles.bubble} bg-[var(--bg-secondary)] border border-[var(--border)] rounded-2xl rounded-bl-[4px] px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {m.to_name && <AliasAvatar alias={m.to_name} size={20} />}
-                        <span className="text-[11px] text-[var(--fg)] font-medium truncate">{m.to_name}</span>
-                        <span className="text-[12px] text-[var(--success)]">{t('已回复', 'Replied')}</span>
-                      </div>
+                <div className="flex items-start gap-2 sm:gap-3" data-ev={`${m.task_id}:reply`}>
+                  {m.to_name && <span className="shrink-0"><AliasAvatar alias={m.to_name} size={32} /></span>}
+                  <div title={event.at} className={`${styles.incoming} ${tableStyles.bubble} bg-[var(--bubble-in)] rounded-2xl rounded-tl-sm px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:reply` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs text-[var(--fg)] font-semibold truncate">{m.to_name}</span>
                       <CopyButton text={m.result || ''} label={t('复制回复', 'Copy reply')} />
                     </div>
-                    <div className="mb-2 rounded-lg border-l-2 border-[var(--accent)]/40 bg-[var(--bg)]/60 px-2.5 py-1.5">
-                      <div className="text-[11px] text-[var(--accent-text)]">
-                        {t('引用 ' + senderLabel + ' 的任务', 'Task from ' + senderLabel)} · {formatTimestamp(m.created_at)}
+                    {/* Keep the original request visible when concurrent replies interleave. */}
+                    {chatEvents[i - 1]?.task.task_id !== m.task_id && (
+                      <div className="mb-2 truncate border-l-2 border-[var(--accent)]/55 pl-2 text-xs text-[var(--fg-muted)]"
+                        title={`${t('引用 ' + senderLabel + ' 的任务', 'Task from ' + senderLabel)} · ${formatTimestamp(m.created_at)}`}>
+                        {senderLabel} · {quotePreview(m.content) || t('无内容', 'No content')}
                       </div>
-                      <div className="mt-0.5 max-h-10 overflow-hidden text-[11px] leading-5 text-[var(--fg-muted)]">
-                        {quotePreview(m.content) || 'No content'}
-                      </div>
-                    </div>
-                    <div className="text-[14px] leading-[1.65] text-[var(--fg)]">
+                    )}
+                    <div className="text-sm leading-[1.65] text-[var(--fg)]">
                       {secretCard ? (
                         <ChatSecretCard request={secretCard} alreadySaved={secretSavedAfter(secretConfirmRows.filter(row => row.target === m.to_name), secretCard.key, m.completed_at || m.created_at)} onSaved={message => sendPlainText(message, m.to_name)} />
                       ) : (<>
@@ -2058,16 +2064,14 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                     !
                   </button>
                 )}
-                <div title={m.created_at} className={`group/bubble ${tableStyles.bubble} bg-[var(--accent)]/8 rounded-2xl rounded-br-[4px] px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
-                  <div className="flex items-center gap-2 mb-1">
+                <div title={m.created_at} className={`${tableStyles.bubble} bg-[var(--bubble-out)] rounded-2xl rounded-tr-sm px-3 py-2.5 sm:px-4 ${currentMatchKey === `${m.task_id}:task` ? 'ring-2 ring-yellow-400/60' : ''}`}>
+                  <div className={fromUser && !primary ? 'sr-only' : 'flex items-center gap-2 mb-1'}>
                     {!fromUser && <AliasAvatar alias={m.from_name} size={20} />}
                     <span className="text-[12px] text-[var(--accent-text)] font-medium truncate">{senderLabel}</span>
                     {primary && <span className="text-xs text-[var(--fg-muted)]">{t('指定主会话', 'Primary requested')}</span>}
                     {!fromUser && <span className="text-[12px] text-[var(--fg-muted)] truncate">→ {m.to_name}</span>}
-                    <span className="flex-1" />
-                    <CopyButton text={m.content || ''} label={t('复制内容', 'Copy message')} />
                   </div>
-                  <div className="text-[14px] leading-[1.65] text-[var(--fg)]">
+                  <div className="text-sm leading-[1.65] text-[var(--fg)]">
                     <CollapsibleText><MarkdownContent text={primary ? m.content.replace(primaryCommand, '') : m.content} onImageClick={openLightbox} /></CollapsibleText>
                     <AttachmentPreviews text={m.content} onOpen={openLightbox} />
                     {/* #492: outbound-task attachments render too — user
@@ -2078,11 +2082,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                       <AttachmentBlock key={`att-t-${att.file_id ?? att.path ?? i}`} attachment={att} />
                     ))}
                   </div>
-                  <div className="flex flex-wrap items-center justify-between mt-1.5 gap-2 sm:gap-3">
+                  <div className={styles.meta}>
                     <StatusBar status={m.status} result={m.result} />
                     {workIds.has(m.task_id) && (
                       <button type="button" aria-haspopup="dialog" data-testid={'chat-progress-' + m.task_id}
-                        className="text-[12px] text-[var(--accent-text)] min-h-8 px-1 hover:underline"
+                        className="text-[12px] text-[var(--accent-text)] px-1 hover:underline"
                         onClick={() => showWork(m.task_id)}>{t('进度', 'Progress')} ›</button>
                     )}
                     <div className="flex items-center gap-2 shrink-0">
@@ -2113,6 +2117,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                         </button>
                       )}
                     </div>
+                    <CopyButton text={m.content || ''} label={t('复制内容', 'Copy message')} />
                   </div>
                   {(() => {
                     const frontState = resolveQueueFrontUiState(m);
@@ -2178,13 +2183,11 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
 
               {/* Typing indicator when running */}
               {m.status === 'running' && !m.result && (
-                <div className="flex justify-start">
-                  <div className="bg-[var(--bg-secondary)] rounded-2xl rounded-bl-md px-4 py-3">
-                    <div className="flex gap-1">
-                      <span className="w-2 h-2 rounded-full bg-[var(--fg-muted)] animate-bounce" style={{ animationDelay: '0s' }} />
-                      <span className="w-2 h-2 rounded-full bg-[var(--fg-muted)] animate-bounce" style={{ animationDelay: '0.15s' }} />
-                      <span className="w-2 h-2 rounded-full bg-[var(--fg-muted)] animate-bounce" style={{ animationDelay: '0.3s' }} />
-                    </div>
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <AliasAvatar alias={m.to_name} size={32} />
+                  <div className="flex items-center gap-1 bg-[var(--bubble-in)] rounded-2xl rounded-tl-sm px-3 py-2.5 text-xs text-[var(--fg-muted)]">
+                    <span className="mr-1">{t('处理中', 'Working')}</span>
+                    {[0, 1, 2].map(i => <span key={i} aria-hidden className="w-1 h-1 rounded-full bg-current animate-pulse" style={{ animationDelay: `${i * .2}s` }} />)}
                   </div>
                 </div>
               )}
@@ -2211,7 +2214,7 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
         </div>
 
         {/* Input area */}
-        <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-4">
+        <div className={styles.dock} style={inline ? undefined : { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
           {authExpiredMessage && (
             <div
               role="alert"
@@ -2239,8 +2242,10 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
               <button type="button" onClick={() => setRecallError(null)} aria-label={t('关闭提示', 'Dismiss')} className="text-[var(--fg-dim)] hover:text-[var(--fg)] cursor-pointer">×</button>
             </div>
           )}
-          <div className="flex items-end gap-2">
-            <div className="flex-1 relative">
+          {next && parallel && <NextMessage plan={next} busy={parallel.slots.some(s => s.slot === 1)}
+            setPrimary={on => setPrimaryFor(on ? callScope : '')} />}
+          <div className={styles.composer}>
+            <div className="relative col-span-2 min-w-0">
               {/* @ mention dropdown */}
               {showMentions && filteredMentions.length > 0 && (
                 <div className="absolute bottom-full left-0 right-0 mb-1 bg-[var(--bg-secondary)] border border-[var(--border)] rounded-lg shadow-xl shadow-black/50 overflow-hidden z-10 max-h-48 overflow-y-auto">
@@ -2261,20 +2266,21 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                 onChange={e => { handleInputChange(e.target.value); autoResize(e.target); }}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
-                placeholder={`发消息给 ${alias}…`}
-                aria-label={`发消息给 ${alias}`}
+                placeholder={t(`发消息给 ${alias}…`, `Message ${alias}…`)}
+                aria-label={t(`发消息给 ${alias}`, `Message ${alias}`)}
                 rows={1}
-                className="w-full bg-[var(--bg-secondary)] border border-[var(--border)] rounded-2xl px-3 py-2.5 pr-[6.75rem] text-base sm:px-4 sm:pr-24 sm:text-sm text-[var(--fg)] placeholder-[var(--fg-dim)] focus:border-[var(--accent)]/40 focus:outline-none resize-none transition-colors"
               />
-              <div className="absolute right-2 bottom-1.5 flex items-center gap-1">
-                <label className="inline-flex min-h-[44px] min-w-[44px] -my-3 items-center justify-center sm:min-h-0 sm:min-w-0 sm:m-0 sm:p-1 text-[var(--fg-dim)] hover:text-[var(--accent-text)] cursor-pointer rounded hover:bg-[var(--accent)]/10" title={t('附加文件', 'Attach file')}>
+            </div>
+            <div className={styles.tools}>
+                <label className={styles.tool} title={t('附加文件', 'Attach file')}>
                   <input
                     type="file"
                     multiple
-                    className="hidden"
+                    aria-label={t('附加文件', 'Attach file')}
+                    className="sr-only"
                     onChange={e => { if (e.target.files) addFiles(e.target.files); e.currentTarget.value = ''; }}
                   />
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 6.5l-7.78 7.78a3 3 0 104.24 4.24l8.49-8.49a5 5 0 00-7.07-7.07L5.89 11.45a7 7 0 109.9 9.9l7.07-7.07" />
                   </svg>
                 </label>
@@ -2286,42 +2292,35 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
                   data-testid="chat-voice-toggle"
                   disabled={callOpen || requestingMic}
                   title={callOpen ? t('请先挂断通话', 'End your call first') : recording ? t('停止录音', 'Stop recording') : t('录一段语音', 'Record voice message')}
-                  className={`inline-flex min-h-[44px] min-w-[44px] -my-3 items-center justify-center rounded sm:min-h-0 sm:min-w-0 sm:m-0 sm:p-1 relative before:absolute before:-inset-1 before:content-[''] cursor-pointer hover:bg-[var(--accent)]/10 ${recording ? 'text-[var(--danger)]' : 'text-[var(--fg-dim)] hover:text-[var(--accent-text)]'}`}
+                  className={styles.tool}
                 >
                   {recording ? (
-                    <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <rect x="7" y="7" width="10" height="10" rx="1.5" />
                     </svg>
                   ) : (
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.5a6 6 0 006-6V11m-12 1.5v.5a6 6 0 0012 0M12 18.5V22m0-19a3 3 0 013 3v6a3 3 0 11-6 0V6a3 3 0 013-3z" />
                     </svg>
                   )}
                 </button>
-                {/* 窄屏隐藏：44px 的附件与语音按钮之后，这个下拉会把输入区再压掉一截
-                    （实测 320 下按钮块占 125px，输入框 212px，留给文本的只剩几十像素）。 */}
                 <select value={priority} onChange={e => setPriority(e.target.value)}
-                  aria-label="优先级"
-                  title="优先级"
-                  className="hidden bg-transparent text-[11px] text-[var(--fg-dim)] focus:outline-none cursor-pointer sm:block sm:min-h-6">
-                  <option value="normal">N</option>
-                  <option value="high">H</option>
-                  <option value="low">L</option>
+                  aria-label={t('优先级', 'Priority')} title={t('优先级', 'Priority')}>
+                  <option value="normal">{t('普通', 'Normal')}</option>
+                  <option value="high">{t('高优先级', 'High')}</option>
+                  <option value="low">{t('低优先级', 'Low')}</option>
                 </select>
-              </div>
             </div>
-            {/* R17 of #190: send button was p-2.5 + w-5 icon = ~40 x 40
-                hit zone, 4 px short of the iOS 44 px guideline on
-                the short axis. Bump to inline-flex + min-h/w 44. */}
-            <button onClick={send} aria-label="发送消息" disabled={sending || (!input.trim() && attachedFiles.length === 0)}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center bg-[var(--accent)] hover:opacity-90 disabled:bg-[var(--border)] disabled:text-[var(--fg-dim)] text-[var(--accent-fg)] rounded-xl transition-all shrink-0 active:scale-95">
+            <button type="button" onClick={send} aria-label={t('发送消息', 'Send message')}
+              disabled={sending || (!input.trim() && attachedFiles.length === 0)} className={styles.send}>
               {sending ? (
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
               ) : (
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+                <svg aria-hidden fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m3 3 18 9-18 9 3-9-3-9Zm3 9h8" />
                 </svg>
               )}
+              <span>{sending ? t('发送中', 'Sending') : t('发送', 'Send')}</span>
             </button>
           </div>
           {(recording || recError) && (
@@ -2362,11 +2361,9 @@ export function TaskChatPanel({ alias, onClose, inline, availableNodes, active, 
           {/* `.574` 逐页双档体检抓到：这两句提示一直是英文（输入区下方，1366 最显眼）。
               文案门此前扫不到它 —— SEL 只覆盖 nav/aside/header/button/h1-h4/label，
               正文区里的提示语不在集合内。现加 data-composer-hint 让门能精确取样。 */}
-          {next && parallel ? <NextMessage plan={next} busy={parallel.slots.some(s => s.slot === 1)}
-            setPrimary={on => setPrimaryFor(on ? callScope : '')} /> :
-          <div className="hidden sm:flex justify-between text-[11px] text-[var(--fg-dim)] mt-1.5">
-            <span data-composer-hint>{input.includes('@') ? `发送给：${alias}` : '输入 @ 可提及另一个节点'}</span>
-            <span data-composer-hint>回车发送 · 可直接粘贴图片</span>
+          {!(next && parallel) && <div className="hidden lg:flex flex-wrap justify-between text-[11px] text-[var(--fg-muted)] mt-2 px-1">
+            <span data-composer-hint>{input.includes('@') ? t(`发送给：${alias}`, `Sending to ${alias}`) : t('输入 @ 可提及另一个节点', 'Type @ to mention another node')}</span>
+            <span data-composer-hint>{t('回车发送 · 可直接粘贴图片', 'Enter to send · Paste images here')}</span>
           </div>}
         </div>
         {lightbox && <ImageLightbox urls={lightbox.urls} initialIndex={lightbox.idx} opener={lightboxOpenerRef.current} onClose={() => setLightbox(null)} />}

@@ -21,7 +21,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useAnetConfig, useHealth } from '../lib/hooks';
-import { applyTheme } from '../components/ThemeSwitcher';
+import { STYLES, type ThemeStyle } from '../lib/theme-model';
+import { applyTheme, applyThemeStyle, useTheme, useThemeStyle } from '../components/ThemeSwitcher';
 import { DENSITY_OPTIONS, applyDensity, useDensity } from '../lib/density';
 import { FONT_OPTIONS, applyFontScale, useFontScale } from '../lib/font-scale';
 import { PALETTE_OPTIONS, applyLegionPalette, useLegionPalette } from '../lib/legion-palette';
@@ -60,10 +61,8 @@ function setNotifyPreference(enabled: boolean): boolean {
 export default function SettingsPage() {
   const { config } = useAnetConfig();
   const { health, error: healthError } = useHealth();
-  // 首帧必须和 SSR 一致（cyber），否则浅色/Slack 用户一进 /settings 就报
-  // hydration 不匹配：服务端渲染 cyber，客户端首帧读 localStorage 得到 light。
-  // 挂载后再同步到真实选择（这时已经 hydrate 完，不会打架）。
-  const [theme, setTheme] = useState<string>('cyber');
+  const theme = useTheme();
+  const palette = useThemeStyle();
   const density = useDensity();
   const fontScale = useFontScale();
   const legionPalette = useLegionPalette();
@@ -89,14 +88,6 @@ export default function SettingsPage() {
     return () => { cancelled = true; };
   }, []);
   const notifyOn = useSyncExternalStore(subscribeNotify, notifySnapshot, () => false);
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('anet-theme');
-      // Hydration-safe restore, as in UserBar: keep the first render identical to SSR.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setTheme(saved);
-    } catch {}
-  }, []);
   const [oldPwd, setOldPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [pwdResult, setPwdResult] = useState('');
@@ -332,11 +323,7 @@ export default function SettingsPage() {
                 {SETTINGS_THEMES.map(t => (
                   <button
                     key={t.id}
-                    onClick={() => {
-                      try { localStorage.setItem('anet-theme', t.id); } catch {}
-                      applyTheme(t.id);
-                      setTheme(t.id);
-                    }}
+                    onClick={() => applyTheme(t.id)}
                     aria-pressed={theme === t.id}
                     className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm transition-colors ${
                       theme === t.id
@@ -358,6 +345,23 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
+              <h3 className="mt-6 mb-3 text-sm font-semibold" id="style-heading">主题风格</h3>
+              {theme === 'slack' ? <p className="text-sm text-[var(--fg-muted)]">
+                Slack 紫使用独立配色。切换到浅色、深色或跟随系统后，将恢复「{STYLES[palette]}」。
+              </p> : (
+                <div role="group" aria-labelledby="style-heading" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {(Object.keys(STYLES) as ThemeStyle[]).map(key => (
+                    <button type="button" key={key} data-style-choice={key} aria-pressed={key === palette}
+                      onClick={() => applyThemeStyle(key)}
+                      className="flex flex-col gap-2 items-center p-2 rounded-xl border border-[var(--border)] hover:bg-[var(--hover-tint)] aria-pressed:border-[var(--accent)] aria-pressed:font-semibold text-xs">
+                      <span aria-hidden data-swatch={key} className="anet-style-swatch">
+                        {key === palette && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 6"/></svg>}
+                      </span>
+                      {STYLES[key]}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* 军团 3D 配色：品牌级审美取向，交给使用者选，默认深空 */}

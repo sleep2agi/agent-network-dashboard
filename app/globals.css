@@ -137,19 +137,6 @@ but
    pale-mud on white) {
   border-top-width: 2px;
   box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04), 0 4px 12px -8px rgba(15, 23, 42, 0.08);
-}/* ─────────────────────────────────────────────────────────────────────
-   Login surface (round 1 polish)
-   Restrained,
-minimal — first impression for new Agent Network users.
-   ─────────────────────────────────────────────────────────────────── */
-.anet-login-bg {
-  background:
-    radial-gradient(circle at 50% 30%, rgba(34, 211, 238, 0.05), transparent 55%),
-    radial-gradient(circle at 33% 75%, rgba(59, 130, 246, 0.045), transparent 55%);
-}/* Health banner — sticky thin strip above content {
-  background-color: rgba(16, 185, 129, 0.08) !important;
-  color: #047857 !important;
-  border-color: rgba(16, 185, 129, 0.25) !important;
 }/* Sidebar brand "online" pulse — slow,
 restrained,
 NO glow.
@@ -231,22 +218,14 @@ nothing blurs. */
 }
 /* 侧栏是「图标轨」：44×44 的方块，改高度只会让图标错位，不纳入密度作用面。 */
 
-/* Command palette modal surface — bumped depth so it sits clearly above
-   the page content in both themes. Light/mint: white shell with a real
-   shadow (not the dark navy that the CSS shim would normally translate
-   `bg-[#111113]` into). */
+/* Keep key hints legible on every palette. */
 .anet-cmdk kbd {
   font-size: 11px;
   line-height: 1;
   padding: 1px 4px;
   border: 1px solid currentColor;
   border-radius: 4px;
-  opacity: 0.6;
-}/* Round 20 — matched-char highlight inside cmdk titles/hints. Inherits
-   line color (`color`) instead of forcing one — keeps text readable on
-   both inactive (gray) and active (cyan-300) rows. <mark> default is a
-   garish yellow block,
-which we override. */
+}
 .anet-cmdk-mark {
   background: transparent;
   color: inherit;
@@ -1903,84 +1882,22 @@ joining the R145
    v0.4.3 light-theme polish — Phase 3 P0 fixes
    ─────────────────────────────────────────────────────────────────── */
 
-/* P0-1: Sidebar gets its own surface in light themes (not page-colored).
-   In Cyber (dark) the sidebar already feels separate via depth; in
-   light/mint the page bg == sidebar bg so only the right border separates
-   them. Switch sidebar to bg-secondary (white) + a hairline shadow. */
-[data-theme="light"] aside[data-anet-sidebar="true"],
-[data-theme="mint"] aside[data-anet-sidebar="true"] {
-  background-color: var(--bg-secondary) !important;
-  /* Right edge: solid hairline border + a soft 16px halo so the sidebar
-     reads as a card hovering over the page, not "part of the page". */
-  box-shadow:
-    1px 0 0 var(--border),
-    8px 0 20px -10px rgba(15, 23, 42, 0.10),
-    0 0 0 1px rgba(15, 23, 42, 0.02);
-  border-right-color: transparent !important;
+/* Use the same surface for expanded and compact navigation. */
+[data-sidebar-nav] [data-group-start] {
+  margin-top: clamp(6px, 1.4vh, 16px);
 }
-
-/* Also tint page bg slightly cooler so the white sidebar pops more */
-[data-theme="light"] {
-  --bg: #f3f5f8; /* was #f6f7f9 — bumped 3pt cooler for sidebar contrast */
+[data-sidebar-nav] [data-group-start]::before {
+  content: '';
+  position: absolute;
+  top: calc(clamp(6px, 1.4vh, 16px) / -2);
+  inset-inline: 10px;
+  border-top: 1px solid var(--col-line-strong);
 }
-
-/* P0-2: Active nav — collapse the 4-emerald stack (bg + border + text + ring)
-   to a single accent cue: 3px left bar + medium-weight text. Dark themes
-   keep the existing tinted-pill look. */
-/* Active nav = ONE calm cue for ALL themes (design-polish #17 R3): a 4px left
-   bar + brightened text, NO bg billboard. Light/mint override below with their
-   emerald accent; the default-dark + cyber themes previously fell through to
-   the heavier inline cyan tint+border+cyan-text (the "competing surface" the
-   final spec dropped) — this brings them to the same calm treatment, in cyan. */
-.anet-nav-active {
-  background-color: transparent !important;
-  border-color: transparent !important;
-  border-left: 4px solid #22d3ee !important;
-  border-radius: 0 8px 8px 0 !important;
-  padding-left: calc(0.75rem - 4px) !important;
-  color: #e5e7eb !important;
-  font-weight: 600;
+@media (min-width: 1024px) and (max-height: 890px) {
+  [data-sidebar-mode="expanded"] [data-nav-item] { padding-block: 6px; }
 }
-.anet-nav-active:hover {
-  background-color: #1c1c1f !important;
-}
-aside.w-16 .anet-nav-active {
-  border-radius: 8px !important;
-  padding-left: 0 !important;
-  border-left: 0 !important;
-  background-color: rgba(34, 211, 238, 0.08) !important;
-  color: #67e8f9 !important;
-}
-
-[data-theme="light"] .anet-nav-active,
-[data-theme="mint"] .anet-nav-active {
-  /* 通信龙 final spec (Q1 + 3-piece lockdown): active nav = ONE cue.
-     4px left bar emerald, text in --fg (NOT emerald), NO bg tint.
-     Reads as a calm "current page" indicator without competing emerald
-     surfaces. (Earlier 0.4.3 had 3px + faint tint + emerald text.) */
-  background-color: transparent !important;
-  border-color: transparent !important;
-  border-left: 4px solid var(--accent) !important;
-  border-radius: 0 8px 8px 0 !important;
-  padding-left: calc(0.75rem - 4px) !important;
-  color: var(--fg) !important;
-  font-weight: 600;
-}
-
-[data-theme="light"] .anet-nav-active:hover,
-[data-theme="mint"] .anet-nav-active:hover {
-  background-color: var(--bg-elevated) !important;
-}
-
-/* When sidebar is collapsed (w-16, justify-center) the left bar would look
-   weird against a centered icon — switch to a left-bg accent instead. */
-[data-theme="light"] aside.w-16 .anet-nav-active,
-[data-theme="mint"] aside.w-16 .anet-nav-active {
-  border-radius: 8px !important;
-  padding-left: 0 !important;
-  border-left: 0 !important;
-  background-color: var(--bg-elevated) !important;
-  color: var(--accent) !important;
+@media (max-width: 1023px) {
+  [data-sidebar-nav] [data-nav-item] { min-height: 44px; }
 }
 
 /* Q6: native <select> theming for light/mint.
@@ -2012,49 +1929,6 @@ aside.w-16 .anet-nav-active {
 /* Mint reuses the same chevron — color picker would need its own gray, but
    accent is similar enough that the default chevron color reads OK. */
 
-/* Dark-theme KPI cards: parity with light/mint's hover lift (design-polish
-   #17 R2). Light/mint had a tactile hover; the default dark cards were flat
-   (the inline `transition-all` had nothing to animate). Pure interaction
-   feedback — a subtle border-brighten + 1px rise, no resting color (keeps the
-   #217 D2 restraint). The more-specific light/mint rules below still win. */
-.anet-stat-card {
-  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
-}
-.anet-stat-card:hover {
-  border-color: #34343c;
-  box-shadow: 0 10px 26px -18px rgba(0, 0, 0, 0.7);
-  transform: translateY(-1px);
-}
-
-/* KPI stat cards in light mode: kill the gradient wash (which reads as
-   pale-mud on white), replace with a 2px top accent strip per color
-   family + real elevation shadow. Dark themes keep the gradient. */
-[data-theme="light"] .anet-stat-card,
-[data-theme="mint"] .anet-stat-card {
-  border-top-width: 2px;
-  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04), 0 4px 12px -8px rgba(15, 23, 42, 0.08);
-}
-
-[data-theme="light"] .anet-stat-card:hover,
-[data-theme="mint"] .anet-stat-card:hover {
-  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06), 0 12px 24px -12px rgba(15, 23, 42, 0.16);
-}
-
-/* Top-strip colors per stat family */
-[data-theme="light"] .anet-stat-card[data-anet-stat-card="green"] { border-top-color: #10b981; }
-
-[data-theme="light"] .anet-stat-card[data-anet-stat-card="cyan"] { border-top-color: var(--accent); }
-
-[data-theme="light"] .anet-stat-card[data-anet-stat-card="gray"] { border-top-color: #94a3b8; }
-
-[data-theme="light"] .anet-stat-card[data-anet-stat-card="white"] { border-top-color: #3b82f6; }
-
-/* Drop the gradient wash in light themes — looks like dust on white. */
-[data-theme="light"] .anet-stat-card > .pointer-events-none,
-[data-theme="mint"] .anet-stat-card > .pointer-events-none {
-  display: none;
-}
-
 /* Generic card hover elevation — every white card on light bg gets a
    subtle lift on hover so clickability is obvious. */
 [data-theme="light"] .bg-\[\#161618\]:hover,
@@ -2065,28 +1939,14 @@ aside.w-16 .anet-nav-active {
 /* Task row hover bg (round 19) — dark hex would land on a white card and
    look like a stripe. Re-map to a faint accent tint per theme. */
 [data-theme="light"] .anet-task-row:hover {
-  background-color: #f5f7fb !important;
+  background-color: var(--row-hover) !important;
 }
 
 /* Open state — slightly stronger fill so users can see "this one is the
    open row" while scrolling. */
 [data-theme="light"] .anet-task-row[aria-expanded="true"] {
-  background-color: #fafbfd !important;
+  background-color: var(--tonal-bg) !important;
   box-shadow: 0 4px 14px -10px rgba(15, 23, 42, 0.14) !important;
-}
-
-[data-theme="light"] .anet-login-bg,
-[data-theme="mint"] .anet-login-bg {
-  background-image:
-    radial-gradient(circle at 50% 35%, rgba(0, 158, 126, 0.06), transparent 60%),
-    radial-gradient(circle, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
-}
-
-[data-theme="light"] .anet-login-mark,
-[data-theme="mint"] .anet-login-mark {
-  background: var(--bg-secondary) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px var(--border);
 }
 
 /* Health banner — sticky thin strip above content, with theme-aware
@@ -2117,29 +1977,6 @@ aside.w-16 .anet-nav-active {
 [data-theme="light"] .anet-skeleton-bar,
 [data-theme="mint"] .anet-skeleton-bar {
   background-color: #d4d8df;
-}
-
-[data-theme="light"] .anet-cmdk > div:not([aria-hidden]),
-[data-theme="mint"]  .anet-cmdk > div:not([aria-hidden]) {
-  background-color: var(--bg-secondary) !important;
-  box-shadow: 0 10px 30px -8px rgba(15, 23, 42, 0.18),
-              0 2px 6px -2px rgba(15, 23, 42, 0.10);
-}
-
-[data-theme="light"] .anet-cmdk-row.bg-cyan-500\/10,
-[data-theme="mint"]  .anet-cmdk-row.bg-cyan-500\/10 {
-  background-color: rgba(0, 158, 126, 0.08) !important;
-}
-
-/* Light/mint: use the brand teal — undertone matches the active row. */
-[data-theme="light"] .anet-cmdk-mark,
-[data-theme="mint"]  .anet-cmdk-mark {
-  color: #0d9488;
-}
-
-[data-theme="light"] .anet-cmdk-row.bg-cyan-500\/10 .anet-cmdk-mark,
-[data-theme="mint"]  .anet-cmdk-row.bg-cyan-500\/10 .anet-cmdk-mark {
-  color: #064e3b;
 }
 
 /* Help overlay — same white-card-with-shadow treatment as cmdk on light */
@@ -2210,6 +2047,9 @@ aside.w-16 .anet-nav-active {
 /* ── Aubergine rail. html[data-skin] + double attribute beats the
    light shim's [data-theme="light"] .bg-\[\#111113\] (0,2,0 vs 0,2,1). */
 html[data-skin="slack"] aside[data-anet-sidebar][data-anet-sidebar] {
+  --rail-active: rgb(255 255 255 / .16);
+  --bg-secondary: #522053;
+  --row-hover: #643165;
   background-color: #3f0e40 !important;
   border-color: #4d2650 !important;
 }
@@ -2307,7 +2147,7 @@ html[data-skin="slack"] [data-topo-showcase] [class*="bg-cyan"] { background-col
    virtualization — no library, no markup change, fully reversible. */
 .anet-agent-card {
   content-visibility: auto;
-  contain-intrinsic-size: auto 160px;
+  contain-intrinsic-size: auto 66px;
 }
 
 /* ════════════════════════════════════════════════════════════

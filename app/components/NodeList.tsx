@@ -13,7 +13,7 @@ import { useMuted } from '../lib/chat-mute';
 import { useNodeLifecycle } from '../lib/hooks';
 import { NodeListContextMenu } from './NodeListContextMenu';
 import type { Session } from './types';
-import { t } from '../lib/ui-lang';
+import { useT } from '../lib/ui-lang';
 
 // Batch (07-31 通信龙): wire chat-pin / chat-mute into the rail. Pattern
 // copied from AgentCard.tsx (usePinned + useMuted per row) so behavior
@@ -81,6 +81,7 @@ interface NodeListRowProps {
 function NodeListRow({ session: s, height, selected, unread, description, onSelect, onProfile, onContextMenu }: NodeListRowProps) {
   const pinned = usePinned(s.alias);
   const muted = useMuted(s.alias);
+  const t = useT();
   const density = useDensity();
   return (
     <div
@@ -107,34 +108,30 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
           onContextMenu(s.alias, { preventDefault() {}, clientX: r.left + 24, clientY: r.top + r.height / 2 } as React.MouseEvent);
         }
       }}
-      // SPEC §11.1: pinned row = whole-row light background
-      // rgba(125,211,252,0.04) (hover 0.08); no pin ICON (Feishu
-      // pattern). Selected wins over both.
+      // Keep selection stronger than the subtle tint on pinned rows.
       style={{ height, minHeight: height }}
-      className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors border-b border-[var(--col-hairline)] ${
+      className={`w-full flex items-center gap-3 px-2.5 rounded-xl text-left transition-colors ${
         selected
-          ? 'bg-cyan-500/8'
+          ? 'bg-[var(--bg-elevated)]'
           : pinned
-            ? 'bg-[rgba(125,211,252,0.04)] hover:bg-[rgba(125,211,252,0.08)]'
-            : 'hover:bg-[var(--bg-elevated)]'
+            ? 'bg-[var(--tonal-bg)] hover:bg-[var(--rail-active)]'
+            : 'hover:bg-[var(--row-hover)]'
       }`}
     >
-      <button type="button" className="relative shrink-0 rounded-full" aria-label={onProfile ? `查看${s.alias}的名片` : s.alias}
+      <button type="button" className="inline-flex shrink-0 items-center justify-center rounded-full"
+        aria-label={onProfile ? t(`查看${s.alias}的名片`, `View ${s.alias}'s profile`) : s.alias}
         onClick={e => onProfile ? onProfile(s, e.currentTarget.getBoundingClientRect()) : onSelect(s.alias)}>
-        <AliasAvatar alias={s.alias} size={densityAvatarSize(density, 32)} />
-        {s.online && (
-          <span
-            aria-hidden
-            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 ring-2 ring-[var(--col-list)]"
-          />
-        )}
+        <span className="relative inline-flex">
+          <AliasAvatar alias={s.alias} size={densityAvatarSize(density, 38)} />
+          {s.online && (
+            <span aria-hidden className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[var(--success)] ring-2 ring-[var(--col-list)]" />
+          )}
+        </span>
       </button>
-      <button type="button" className="flex-1 min-w-0 text-left" onClick={() => onSelect(s.alias)}>
+      <button type="button" className="flex-1 min-w-0 text-left" onClick={() => onSelect(s.alias)}
+        aria-current={selected ? 'true' : undefined}>
         <div className="flex items-center justify-between gap-2">
-          {/* SPEC §11: alias + optional bell-slash icon at RIGHT of
-              alias when muted (12×12, #64748B). NO pin icon — pinned
-              state is signaled by row background per §11.1. */}
-          <span className={`text-[12px] flex items-center gap-1.5 min-w-0 flex-1 ${selected ? 'text-cyan-200 font-medium' : 'text-gray-200'}`}>
+          <span className="text-sm font-semibold flex items-center gap-1.5 min-w-0 flex-1 text-[var(--fg)]">
             <span className={description ? 'shrink-0 max-w-[60%] truncate' : 'truncate'}>{s.alias}</span>
             {muted && (
               <svg
@@ -144,11 +141,11 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
                 height="12"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#64748B"
+                stroke="currentColor"
                 strokeWidth={1.5}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="shrink-0"
+                className="shrink-0 text-[var(--fg-muted)]"
               >
                 <path d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 00-4-5.7" />
                 <path d="M6 8v3.2c0 .5-.2 1-.6 1.4L4 14h9" />
@@ -201,12 +198,12 @@ function NodeListRow({ session: s, height, selected, unread, description, onSele
 // Rows have an explicit fixed height so a large fleet can be windowed without
 // measuring every mounted node. Six rows of overscan keep wheel/touch scrolling
 // smooth while bounding a 100+ node rail to a small DOM working set.
-const NODE_ROW_HEIGHT = 53;
-/** 密度档对应的行高：紧凑 44 / 标准 53 / 宽松 62。
+const NODE_ROW_HEIGHT = 60;
+/** 密度档对应的行高：紧凑 48 / 标准 60 / 宽松 68。
  *  虚拟化是按行高算窗口的，所以行高必须与样式同步改，否则会「滚到空白」。 */
 function nodeRowHeight(pref: 'compact' | 'standard' | 'comfortable'): number {
-  if (pref === 'compact') return 44;
-  if (pref === 'comfortable') return 62;
+  if (pref === 'compact') return 48;
+  if (pref === 'comfortable') return 68;
   return NODE_ROW_HEIGHT;
 }
 const NODE_ROW_OVERSCAN = 6;
@@ -232,6 +229,7 @@ export function nodeListWindow(
 }
 
 function LastLine({ alias, session }: { alias: string; session: SessionRow }) {
+  const t = useT();
   const draft = useHasDraft(alias);
   // `.609`：模型可观测性 —— 手机行只有两行，任务文本优先；当没有任务时
   // （空闲/离线）这一行是空的，正好放模型短名，不挤占任务预览。
@@ -241,22 +239,23 @@ function LastLine({ alias, session }: { alias: string; session: SessionRow }) {
   const modelTitle = session.model ? `模型 / Model: ${session.model}` : undefined;
   if (draft) {
     return (
-      <span className="text-[11px] text-red-400/90 truncate" aria-label={t('有未发送草稿', 'Unsent draft')}>
+      <span className="text-xs text-[var(--danger)] truncate" aria-label={t('有未发送草稿', 'Unsent draft')}>
         {t('[草稿]', '[draft]')} {session.task ? session.task.slice(0, 40) : ''}
       </span>
     );
   }
   if (session.task) {
-    return <span className="text-[11px] text-gray-500 truncate">{session.task}</span>;
+    return <span className="text-xs text-[var(--fg-muted)] truncate">{session.task}</span>;
   }
   if (!session.online) {
-    return <span title={modelTitle} className="text-[11px] text-gray-600 italic">{t('离线', 'offline')}{modelSuffix}</span>;
+    return <span title={modelTitle} className="text-xs text-[var(--fg-muted)] truncate">{t('离线', 'offline')}{modelSuffix}</span>;
   }
-  return <span title={modelTitle} className="text-[11px] text-gray-600">{t('空闲', 'idle')}{modelSuffix}</span>;
+  return <span title={modelTitle} className="text-xs text-[var(--fg-muted)] truncate">{t('空闲', 'idle')}{modelSuffix}</span>;
 }
 
 export function NodeList({ sessions, selectedAlias, onSelect, onProfile, search, onSearchChange }: NodeListProps) {
   const { unreadCount } = useChatUnread();
+  const t = useT();
   const density = useDensity();
   const fontScale = useFontScale();
   // 字号放大时固定行高会把字裁掉：行高按同一倍率放大（虚拟化窗口同步用这个值）。
@@ -381,23 +380,31 @@ export function NodeList({ sessions, selectedAlias, onSelect, onProfile, search,
     <div
       data-node-list-rail
       data-node-list-count={sessions.length}
-      className="flex flex-col w-full overflow-hidden bg-[var(--col-list)] border-r border-[var(--col-line)]"
+      className="flex flex-1 min-h-0 flex-col w-full overflow-hidden bg-[var(--col-list)]"
       aria-label={t('节点列表', 'Node list')}
     >
-      <div className="flex items-center gap-2 p-2 border-b border-[var(--col-hairline)] shrink-0">
-        <input
-          type="search"
-          value={search}
-          onChange={e => onSearchChange(e.target.value)}
-          placeholder={t('搜索节点（拼音可）', 'Search nodes (pinyin ok)')}
-          aria-label={t('搜索节点', 'Search nodes')}
-          data-testid="rail-search"
-          className="min-w-0 w-full rounded-lg bg-[var(--col-inset)] border border-[rgba(255,255,255,0.08)] px-2.5 py-1.5 text-[12px] text-gray-200 placeholder:text-gray-600 focus:outline-none focus:border-cyan-500/40"
-        />
-        <CommandEntry />
-      </div>
-      <div className="px-3 py-2 text-[11px] text-gray-500 tracking-wide uppercase border-b border-[var(--col-hairline)] shrink-0">
-        {t(`节点 ${sessions.length}`, `Nodes · ${sessions.length}`)}
+      <div className="shrink-0 px-4 pt-3 pb-2.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h1 className="flex items-baseline gap-2 text-lg font-semibold text-[var(--fg)]">
+            {t('会话', 'Chats')}
+            <span className="text-xs font-medium text-[var(--fg-muted)] tabular-nums">{sessions.length}</span>
+          </h1>
+          <CommandEntry />
+        </div>
+        <label className="flex items-center gap-2 px-3 rounded-xl bg-[var(--col-inset)] text-[var(--fg-muted)] focus-within:ring-2 focus-within:ring-[var(--accent)]">
+          <svg aria-hidden width="16" height="16" className="shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5"/>
+          </svg>
+          <input
+            type="search"
+            value={search}
+            onChange={e => onSearchChange(e.target.value)}
+            placeholder={t('搜索节点或拼音', 'Search nodes or pinyin')}
+            aria-label={t('搜索节点', 'Search nodes')}
+            data-testid="rail-search"
+            className="min-w-0 w-full h-11 sm:h-9 bg-transparent text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus-visible:outline-none!"
+          />
+        </label>
       </div>
       {menu && (
         <NodeListContextMenu
@@ -413,26 +420,26 @@ export function NodeList({ sessions, selectedAlias, onSelect, onProfile, search,
         data-virtual-start={virtualWindow.start}
         data-virtual-end={virtualWindow.end}
         onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
-        className="flex-1 min-h-0 overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0"
+        className="flex-1 min-h-0 overflow-y-auto px-2"
       >
         {sessions.length === 0 ? (
           search ? (
             /* #Stage D (Vincent ③ 判据): a no-match search MUST look
                different from "search broke and returned nothing" — echo
                the query so the user sees their input was applied. */
-            <div className="p-4 text-[11px] text-gray-500" data-testid="rail-search-empty">
+            <div className="p-4 text-xs text-[var(--fg-muted)] break-all" data-testid="rail-search-empty">
               {t(`没有节点匹配 “${search}”`, `No match — no nodes named "${search}"`)}
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="ml-2 text-cyan-400/80 hover:text-cyan-300 underline-offset-2 hover:underline"
+                className="ml-2 text-[var(--accent-text)] underline-offset-2 hover:underline"
               >
                 {t('清除', 'Clear')}
               </button>
             </div>
           ) : (
-          <div className="p-4 text-[11px] text-gray-600">
-            {t('列表为空 —— 右侧的筛选控件或空态说明会告诉你原因。', 'Rail is empty — the filter controls or empty state on the right explain why.')}
+          <div className="p-4 text-xs text-[var(--fg-muted)]">
+            {t('暂无可用节点', 'No available nodes')}
           </div>
           )
         ) : (

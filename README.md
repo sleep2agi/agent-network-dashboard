@@ -40,7 +40,9 @@ See your entire human + AI organization at a glance: the network core sits at th
 
 ### 2. 2D Real-Time Agent Topology (`/legion` & `/`)
 
-![Live topology showing five collaborating AI agents and their active links](docs/images/dashboard-topology.png)
+![The light workspace overview shows live counts, a network map and a filterable team list](docs/images/dashboard-topology.png)
+
+- On desktop, keep the map in view while scrolling through the team. Hide it for a wider list. Narrow screens open directly to the member list.
 
 - Track live `working`, `idle`, and `offline` presence across every connected node over Server-Sent Events (SSE).
 - Soft status halos and active task links surface cross-agent collaboration and queue pressure in real time.
@@ -58,7 +60,9 @@ A minimalist, dual-theme global LLM token audit dashboard designed for full-flee
 
 ### 4. Command Agents Through Conversation (`/nodes` & `/node`)
 
-![Conversation view showing tasks and replies between an operator and an AI agent](docs/images/dashboard-chat.png)
+![The dark chat workspace shows an active conversation, queued work and a draft](docs/images/dashboard-chat.png)
+
+- Use the conversation header to search a thread. The composer keeps attachment, voice, priority and send controls below the draft. The Tasks page summarizes the filtered list and links to up to five items for follow-up.
 
 - Three-column real-time chat workspace with live task execution streams, attachment rendering, unread tracking, and keyboard navigation (`⌘K` Command Palette).
 - In chat, use the arrows or swipe to see more columns in a wide table. Expand the five-row preview or open the table full screen. Markdown and CSV copy the entire table, including hidden rows.
@@ -152,7 +156,7 @@ The Dashboard is completely stateless — CommHub owns users, nodes, tasks, mess
 
 ## Design Language
 
-Dark and light themes adopt ANet's canonical palette, paired accent fills/foregrounds, and contrast gates. See [DESIGN.md](DESIGN.md) for token mapping and design-system guidelines.
+Open **Settings → Appearance** (`/settings#appearance`) to choose Warm Glow, Neutral, Mist, Sage or Dusk. Each style has a light and dark palette. New installations follow the system and start with Warm Glow. Existing mode choices, including Slack, are preserved. Appearance changes apply across tabs in the same browser. See [DESIGN.md](DESIGN.md) for the token mapping and contrast checks.
 
 ## Quality & Security Gates
 

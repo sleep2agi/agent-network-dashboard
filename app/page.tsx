@@ -5,10 +5,11 @@ import { normalizeSessions } from './lib/session-normalize';
 import { projectLiteSessions } from './lib/lite-status';
 import type { Session } from './components/types';
 import { LoadingSkeleton } from './components/LoadingSkeleton';
-import {HomeKpis, KpiPlaceholder} from './HomeKpis';
+import { HomeHeader, HomeKpis, KpiPlaceholder } from './HomeKpis';
 import HomeView from './HomeView';
 
-import {HomeTaskStats, type Counts} from './HomeTaskStats';
+import { HomeTaskStats, type Counts } from './HomeTaskStats';
+import styles from './Home.module.css';
 
 async function read(path: string, network: string, timeout: number) {
   if (!network) return null;
@@ -24,11 +25,15 @@ export default async function HomePage() {
   const rows = stats?.tasks?.by_status;
   const counts: Counts = stats?.ok && Array.isArray(rows) && rows.every(r => r && typeof r.status === 'string' && Number.isFinite(r.count))
     ? rows.map(({status, count}: {status:string;count:number}) => ({status, count})) : null;
-  return <div className="min-h-full bg-[var(--bg)] text-[var(--fg)] p-4 sm:p-6">
-    <h1 className="mb-4 text-2xl font-bold tracking-tight text-center lg:text-left">Agent Network</h1>
-    <Suspense fallback={<KpiPlaceholder />}><ScopedKpis network={network} /></Suspense>
-    <HomeTaskStats network={network} counts={counts} />
-    <Suspense fallback={<LoadingSkeleton />}><ScopedNodes network={network} counts={counts} /></Suspense>
+  return <div className={styles.page}>
+    <div className={styles.workspace}>
+      <HomeHeader />
+      <section className={styles.summary}>
+        <Suspense fallback={<KpiPlaceholder />}><ScopedKpis network={network} /></Suspense>
+        <HomeTaskStats network={network} counts={counts} />
+      </section>
+      <Suspense fallback={<LoadingSkeleton />}><ScopedNodes network={network} counts={counts} /></Suspense>
+    </div>
   </div>;
 }
 

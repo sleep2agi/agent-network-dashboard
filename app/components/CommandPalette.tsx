@@ -5,6 +5,7 @@ import { applyTheme } from './ThemeSwitcher';
 import { useRouter } from 'next/navigation';
 import { clearPrivateChatStorage } from '../lib/chat-outbox';
 import { useNetworkId } from '../lib/network-context';
+import { useT } from '../lib/ui-lang';
 import { useFocusTrap } from '../lib/focus-trap';
 
 /** Command palette — ⌘K / Ctrl+K / `/` opens; Esc closes;
@@ -187,7 +188,6 @@ const COMMANDS: Command[] = [
       const isDark = (document.documentElement.getAttribute('data-theme') || 'cyber') === 'cyber';
       const next = isDark ? 'light' : 'cyber';
       applyTheme(next);
-      try { localStorage.setItem('anet-theme', next); } catch {}
     } },
   { id: 'act-copy-url', title: '复制当前链接', hint: '把页面链接复制到剪贴板', group: '操作',
     icon: <NavIcon d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />,
@@ -318,6 +318,7 @@ const COMMANDS: Command[] = [
 ];
 
 export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
+  const t = useT();
   // 当前网络：命令面板取数必须带作用域（否则会列出其它网络的 Agent）
   const { networkId } = useNetworkId();
   const router = useRouter();
@@ -487,40 +488,47 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label="命令面板"
+      aria-label={t('命令面板', 'Command palette')}
       tabIndex={-1}
-      className="anet-cmdk fixed inset-0 z-[100] flex items-start justify-center pt-[10vh] sm:pt-[15vh] px-4"
+      className="anet-cmdk fixed inset-0 z-[100] flex items-start justify-center pt-[calc(12px+env(safe-area-inset-top))] sm:pt-[15dvh] px-2 sm:px-4"
       onClick={() => setOpen(false)}
       onKeyDown={onModalKey}
     >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" aria-hidden />
       <div
-        className="relative w-full max-w-xl rounded-xl border border-[#26262b] bg-[#111113] shadow-2xl shadow-black/40 overflow-hidden"
+        className="relative w-full max-w-xl rounded-2xl border border-[var(--border)] bg-[var(--menu-bg)] shadow-2xl overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 border-b border-[#26262b] px-3 py-2.5">
-          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5" className="text-gray-500 shrink-0">
+        <div className="flex items-center gap-2 border-b border-[var(--border)] pl-4 pr-1.5 py-1 sm:pr-3 sm:py-3">
+          <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" aria-hidden className="text-[var(--fg-muted)] shrink-0">
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
             ref={inputRef}
             value={query}
             onChange={e => { setQuery(e.target.value); setSelected(0); }}
-            placeholder="Type a command or search…"
-            className="flex-1 bg-transparent text-base sm:text-sm text-gray-200 placeholder-gray-600 focus:outline-none"
+            aria-label={t('全局搜索', 'Search all')}
+            placeholder={t('搜索节点、任务或命令', 'Type a command or search…')}
+            className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus:outline-none"
           />
-          <kbd className="text-[11px] text-gray-600 border border-[#26262b] rounded px-1.5 py-0.5 font-mono">esc</kbd>
+          <kbd className="hidden sm:block text-[var(--fg-muted)]">esc</kbd>
+          <button type="button" className="sm:hidden w-11 h-11 text-[var(--fg-muted)] rounded-xl"
+            onClick={() => setOpen(false)} aria-label={t('关闭搜索', 'Close search')}>
+            <svg aria-hidden width="18" height="18" className="mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto py-2">
+        <div className="max-h-[65dvh] overflow-y-auto p-2">
           {results.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-gray-600">
-              No commands match &quot;{query}&quot;
+            <div className="px-4 py-8 text-center text-xs text-[var(--fg-dim)]">
+              {t(`没有找到与“${query}”匹配的命令`, `No commands match “${query}”`)}
             </div>
           ) : (
             Object.entries(grouped).map(([groupName, items]) => (
               <div key={groupName} className="mb-2 last:mb-0">
-                <div className="text-[11px] uppercase tracking-[0.12em] text-gray-600 px-3 py-1">{groupName}</div>
+                <div className="text-[11px] uppercase tracking-[0.12em] text-[var(--fg-dim)] px-3 py-1">{groupName}</div>
                 {items.map(c => {
                   const idx = runningIdx++;
                   const isActive = idx === selected;
@@ -530,22 +538,22 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
                       data-command-id={c.id}
                       onMouseEnter={() => setSelected(idx)}
                       onClick={() => { pushRecent(c.id); c.perform(router); setOpen(false); }}
-                      className={`anet-cmdk-row w-full flex items-center gap-3 px-3 py-2 text-left text-sm ${
-                        isActive ? 'bg-cyan-500/10 text-cyan-300' : 'text-gray-300 hover:bg-[#1c1c1f]/50'
+                      className={`anet-cmdk-row w-full min-h-11 rounded-xl flex items-center gap-3 px-3 py-2 text-left text-sm ${
+                        isActive ? 'bg-[var(--rail-active)] text-[var(--accent-text)]' : 'text-[var(--fg)] hover:bg-[var(--row-hover)]'
                       }`}
                     >
-                      <span className={isActive ? 'text-cyan-400' : 'text-gray-500'}>{c.icon}</span>
+                      <span className={isActive ? 'text-[var(--accent-text)]' : 'text-[var(--fg-muted)]'}>{c.icon}</span>
                       <span className="flex-1 min-w-0">
                         <span className="block truncate">
                           <Highlight text={c.title} indices={c._titleHi || []} />
                         </span>
                         {c.hint && (
-                          <span className="block text-[11px] text-gray-600 truncate">
+                          <span className="block text-[11px] text-[var(--fg-dim)] truncate">
                             <Highlight text={c.hint} indices={c._hintHi || []} />
                           </span>
                         )}
                       </span>
-                      {isActive && <span className="text-[11px] text-gray-500">↵</span>}
+                      {isActive && <span className="hidden sm:block text-[var(--fg-muted)]">↵</span>}
                     </button>
                   );
                 })}
@@ -554,13 +562,13 @@ export function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (ope
           )}
         </div>
 
-        <div className="border-t border-[#26262b] px-3 py-1.5 flex items-center justify-between text-[11px] text-gray-600">
+        <div className="border-t border-[var(--border)] px-4 py-2.5 hidden sm:flex items-center justify-between text-[11px] text-[var(--fg-dim)]">
           <span className="flex items-center gap-3">
-            <span><kbd className="font-mono">↑↓</kbd> navigate</span>
-            <span><kbd className="font-mono">↵</kbd> select</span>
-            <span><kbd className="font-mono">esc</kbd> close</span>
+            <span><kbd className="font-mono">↑↓</kbd> {t('移动', 'navigate')}</span>
+            <span><kbd className="font-mono">↵</kbd> {t('确认', 'select')}</span>
+            <span><kbd className="font-mono">esc</kbd> {t('关闭', 'close')}</span>
           </span>
-          <span><kbd className="font-mono">⌘K</kbd> toggle</span>
+          <span><kbd className="font-mono">⌘K</kbd> {t('切换', 'toggle')}</span>
         </div>
       </div>
     </div>

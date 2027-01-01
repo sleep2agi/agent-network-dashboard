@@ -19,7 +19,7 @@ import { NodeSecretsDialog } from './NodeSecretsDialog';
 import { useNodeLifecycle, useSessions } from '../lib/hooks';
 import type { Session } from './types';
 import { shortModel, shortServer } from '../lib/node-format';
-import { t } from '../lib/ui-lang';
+import { useT } from '../lib/ui-lang';
 import { useNetworkId } from '../lib/network-context';
 
 // #Stage B (dashboard 3-col): the persistent right chat column on /nodes.
@@ -59,6 +59,7 @@ export interface ChatPaneProps {
 }
 
 export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPaneProps) {
+  const t = useT();
   // 2026-11-10：菜单里的「规则文件/技能」曾按能力旗决定是否渲染，而能力旗随会话数据异步到达，
   // 线上实测 1440 直达时 5 次里 2 次「菜单里没有这两项」（本地 6/6 正常，属时序）。
   // 现在改为「只要拿到会话就渲染」，能力在对话框内即时判定（不支持直接说明，不发门铃、不等 25 秒）。
@@ -96,6 +97,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
     <aside
       data-testid="chat-pane"
       data-chat-alias={alias}
+      style={{ backgroundImage: 'var(--window-glow)' }}
       // `relative` so the settings drawer (positioning='absolute')
       // scopes to this <aside>, not the viewport. Without this the
       // drawer would cover the whole page — the exact regression
@@ -107,30 +109,30 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
         ? 'relative flex flex-col w-full min-w-0 h-full bg-[var(--col-chat)]'
         : 'relative hidden md:flex md:flex-col flex-1 min-w-0 h-full bg-[var(--col-chat)]'}
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--col-line)] bg-[var(--col-chat)] shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--col-line)] bg-[var(--bg-secondary)]/80 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {variant === 'page' && (
             <button
               type="button"
               onClick={onBack ?? onClose}
               aria-label={t('返回列表', 'Back to list')}
               data-testid="chat-back"
-              className="inline-flex h-8 w-8 -ml-1 items-center justify-center rounded-lg text-gray-400 hover:text-gray-100 hover:bg-[var(--bg-elevated)] transition-colors shrink-0"
+              className="inline-flex h-8 w-8 -ml-1 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
             </button>
           )}
-          <AliasAvatar alias={alias} size={26} />
+          <AliasAvatar alias={alias} size={36} />
           <div className="min-w-0">
             <div className="flex items-baseline gap-2 min-w-0">
-              <div className={nodeDescription ? 'shrink-0 max-w-[55%] truncate text-sm font-semibold text-white' : 'truncate text-sm font-semibold text-white'}>{alias}</div>
+              <div className={nodeDescription ? 'shrink-0 min-[370px]:max-w-[55%] max-w-full truncate text-base font-semibold text-[var(--fg)]' : 'truncate text-base font-semibold text-[var(--fg)]'}>{alias}</div>
               {nodeDescription && (
                 <span
                   title={nodeDescription}
                   data-testid="chat-pane-desc"
-                  className="flex-1 min-w-0 truncate text-[11px] text-[var(--fg-muted)]"
+                  className="hidden min-[370px]:inline flex-1 min-w-0 truncate text-[11px] text-[var(--fg-muted)]"
                 >
                   {nodeDescription}
                 </span>
@@ -144,7 +146,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
                 **末尾的版本**——那正是这一行要显示的东西。现在 <640 允许换行，
                 ≥640 维持单行 truncate。 */}
             {session && (
-              <div className="mt-0.5 text-[11px] leading-4 text-[var(--fg-muted)] sm:truncate" data-testid="chat-pane-meta">
+              <div className="mt-0.5 text-xs leading-4 text-[var(--fg-muted)] sm:truncate [overflow-wrap:anywhere]" data-testid="chat-pane-meta">
                 {session.agent || '—'}
                 {/* 窄屏让位：手机上一行只有约 148px，主机名是最长且最不常用的一项。
                     桌面保持「运行时 · 主机 · 模型 · 版本」四件套（对齐客户端 APP 头部），
@@ -155,7 +157,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
                 {shortModel(session.model) && (
                   <>
                     <span className="text-[var(--fg-dim)] mx-1">·</span>
-                    <span title={`模型 / Model: ${session.model}`} data-testid="chat-pane-model">{shortModel(session.model)}</span>
+                    <span className="inline-block" title={`模型 / Model: ${session.model}`} data-testid="chat-pane-model">{shortModel(session.model)}</span>
                   </>
                 )}
                 {/* 版本：客户端 APP 的节点详情头部就是「运行时 / 模型 / 版本 / 主机」四个 chip
@@ -164,7 +166,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
                 {session.version && (
                   <>
                     <span className="text-[var(--fg-dim)] mx-1">·</span>
-                    <span title={`运行时版本 / Version: ${session.version}`} data-testid="chat-pane-version">{session.version}</span>
+                    <span className="inline-block" title={`运行时版本 / Version: ${session.version}`} data-testid="chat-pane-version">{session.version}</span>
                   </>
                 )}
               </div>
@@ -179,7 +181,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             - 🔍 chat-pane-search  dispatches CustomEvent
                 'chat:open-search' which TaskChatPanel listens for
                 (search infra already existed; needed a header trigger)
-            - ✕ chat-pane-close    unchanged
+            - ✕ chat-pane-close    mobile uses the back button
             NodeSettingsPanel is now inside the overflow menu as
             'chat-pane-settings' (same testid preserved), NOT the
             direct handler of ⋮. */}
@@ -194,9 +196,9 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             title={t('更多', 'More')}
             data-testid="chat-pane-more"
             data-menu-open={overflowOpen ? 'true' : 'false'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-[var(--bg-elevated)] transition-colors"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <circle cx="12" cy="5" r="1.5" fill="currentColor" />
               <circle cx="12" cy="12" r="1.5" fill="currentColor" />
               <circle cx="12" cy="19" r="1.5" fill="currentColor" />
@@ -207,9 +209,9 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             aria-label={t(`查看 ${alias} 的任务`, `View ${alias} tasks`)}
             title={t('查看任务', 'View tasks')}
             data-testid="chat-pane-view-tasks"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-[var(--bg-elevated)] transition-colors"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3M16 7V3M4 11h16M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
           </a>
@@ -220,9 +222,9 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             title={t('搜索（⌘/Ctrl+F）', 'Search (⌘/Ctrl+F)')}
             data-testid="chat-pane-search"
             data-search-enabled="true"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-[var(--bg-elevated)] transition-colors"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </button>
@@ -231,9 +233,9 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             onClick={onClose}
             aria-label={t('关闭会话', 'Close chat')}
             data-testid="chat-pane-close"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:text-gray-200 hover:bg-[var(--bg-elevated)] transition-colors"
+            className="hidden md:inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
@@ -244,7 +246,7 @@ export function ChatPane({ alias, onClose, variant = 'column', onBack }: ChatPan
             it's a SIBLING of the settings drawer, not a child. React
             preserves its state (draft / scroll / SSE) across drawer
             toggle because the tree position doesn't change. */}
-        {ready && <TaskChatPanel key={JSON.stringify([networkId, alias])} alias={alias} onClose={onClose} inline
+        {ready && <TaskChatPanel key={JSON.stringify([networkId, alias])} alias={alias} onClose={onClose} inline hasSearchButton
           callNodeId={session?.network_id === networkId ? session.node_id : undefined}
           scopeNetworkId={networkId && networkId !== 'all' ? networkId : undefined} />}
       </div>

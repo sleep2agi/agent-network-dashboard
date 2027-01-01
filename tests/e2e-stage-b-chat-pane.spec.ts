@@ -379,7 +379,9 @@ test.describe('Stage B — persistent chat pane + /nodes/[alias] routing', () =>
 const WIDE_N = 60;
 async function expectFirstWindow(page: Page) {
   const rail = page.getByTestId('node-list-rail');
-  await expect(rail.getByText(new RegExp(`^(?:节点|Nodes ·) ${WIDE_N}$`, 'i'))).toBeVisible({ timeout: 15000 });
+  const heading = rail.getByRole('heading', { level: 1 });
+  await expect(heading).toBeVisible({ timeout: 15000 });
+  await expect(heading).toHaveText(new RegExp(`^(?:会话|Chats)\\s*${WIDE_N}$`, 'i'));
   await expect(rail.locator('[data-node-list-alias="stage-d-1"]')).toBeInViewport();
   expect(await rail.locator('[data-node-list-item]').count()).toBeLessThan(WIDE_N);
 }
@@ -501,7 +503,8 @@ test.describe('Stage D — per-column scrolling, page never scrolls', () => {
     expect(railBg).toBe('rgb(15, 19, 32)'); // #0F1320
     const paneBg = await pane(page).evaluate(el => getComputedStyle(el).backgroundColor);
     expect(paneBg).toBe('rgb(20, 24, 38)'); // #141826
-    const railBorder = await page.locator('[data-node-list-rail]').evaluate(el => {
+    // The shared divider also runs alongside the manage-view button.
+    const railBorder = await page.getByTestId('node-list-rail').evaluate(el => {
       const cs = getComputedStyle(el);
       return { color: cs.borderRightColor, width: cs.borderRightWidth };
     });
@@ -783,7 +786,10 @@ test.describe('SPEC §2 light mode columns', () => {
     const chat = page.locator('[data-testid="chat-pane"]');
     await expect(rail).toHaveCSS('background-color', want.rail);
     await expect(chat).toHaveCSS('background-color', want.pane);
-    await expect(rail).toHaveCSS('border-right-color', want.line);
+    const column = page.getByTestId('node-list-rail');
+    await expect(column).toHaveCSS('border-right-color', want.line);
+    await expect(column).toHaveCSS('border-right-width', '1px');
+    await expect(rail).toHaveCSS('border-right-width', '0px');
   }
   const setTheme = (page: Page, t: string) => page.evaluate(th => {
     const el = document.documentElement;
@@ -807,6 +813,21 @@ test.describe('SPEC §2 light mode columns', () => {
     await expectCols(page, colLight);       // SPEC §2 light
     await setTheme(page, 'cyber');
     await expectCols(page, colDark);        // round-trip exact
+  });
+
+  test('the client default uses the warm conversation surfaces in both modes', async ({ page, context }) => {
+    await login(context);
+    await mockCommon(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('anet-theme', 'system');
+      localStorage.setItem('anet-theme-style', 'warm-glow');
+    });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`${BASE}/nodes/stage-b-1`);
+    await expect(pane(page)).toBeVisible({ timeout: 15000 });
+    await expectCols(page, { rail: 'rgb(253, 250, 246)', pane: 'rgb(250, 246, 240)', line: colLight.line });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectCols(page, { rail: 'rgb(20, 18, 16)', pane: 'rgb(20, 18, 16)', line: colDark.line });
   });
 
   test('slack skin (light + data-skin) keeps the light column values', async ({ page, context }) => {

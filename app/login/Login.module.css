@@ -1,0 +1,64 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  background-color: var(--bg);
+  background-image: var(--window-glow);
+}
+.card {
+  width: min(100%, 448px);
+  min-width: 0;
+  padding: clamp(24px, 6vw, 36px);
+  background: var(--bg-secondary);
+  border-radius: 20px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .05), 0 14px 44px rgb(0 0 0 / .09);
+}
+.card header, .card footer { text-align: center; }
+.card h1 { margin: 14px 0 6px; font-size: calc(1.5rem * var(--font-scale, 1)); font-weight: 600; }
+.card p { font-size: calc(.875rem * var(--font-scale, 1)); color: var(--fg-muted); }
+.card form { margin: 24px 0 12px; }
+.card label { display: block; margin: 16px 0 6px; font-size: calc(.75rem * var(--font-scale, 1)); color: var(--fg-muted); font-weight: 600; }
+.field {
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--fg-muted);
+  background: var(--col-inset);
+}
+.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--tonal-bg); }
+.field input {
+  min-width: 0;
+  flex: 1;
+  padding: 12px 10px;
+  min-height: 48px;
+  color: var(--fg);
+  font-size: calc(.875rem * var(--font-scale, 1));
+}
+.field input:focus-visible { outline: 0; }
+.field input::placeholder { color: var(--fg-dim); }
+.field button { display: grid; place-items: center; width: 46px; min-height: 44px; border-radius: 12px; }
+.field button:hover { color: var(--fg); }
+.card button:not(:disabled) { cursor: pointer; }
+.card p[role="alert"] { color: var(--danger); margin-top: 16px; overflow-wrap: anywhere; }
+.submit, .mode {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: 12px;
+  font-size: calc(.875rem * var(--font-scale, 1));
+  font-weight: 600;
+  transition: filter .15s;
+}
+.submit { margin-top: 20px; background: var(--accent); color: var(--accent-fg); }
+.submit:disabled { background: var(--bg-elevated); color: var(--fg-muted); }
+.mode { color: var(--accent-text); background: var(--tonal-bg); }
+.submit:enabled:hover, .mode:enabled:hover { filter: brightness(.94); }
+.card footer { margin-top: 20px; color: var(--fg-dim); font-size: calc(.75rem * var(--font-scale, 1)); }
+.card a:hover { text-decoration: underline; }
+@media (max-width: 480px) {
+  .card { padding: 24px 20px; }
+  .field input { font-size: max(16px, calc(1rem * var(--font-scale, 1))); }
+}

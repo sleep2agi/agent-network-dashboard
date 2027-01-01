@@ -46,14 +46,14 @@ export function TaskList({
   return (
     <div
       data-testid="task-list-rail"
-      className="flex flex-col h-full max-h-screen max-lg:max-h-none max-lg:min-h-0 max-lg:flex-1 overflow-y-auto"
+      className="h-full min-h-0 overflow-y-auto p-2"
     >
       {tasks.length === 0 ? (
         <div className="px-4 py-6 text-center text-xs text-[var(--fg-muted)]">
           没有匹配的任务
         </div>
       ) : (
-        <ul className="flex flex-col divide-y divide-[var(--border)]">
+        <ul className="flex flex-col gap-1">
           {tasks.map((t) => {
             const active = t.task_id === selectedId;
             return (
@@ -63,21 +63,22 @@ export function TaskList({
                   data-task-row
                   data-task-id={t.task_id}
                   data-selected={active ? 'true' : 'false'}
+                  aria-current={active ? 'true' : undefined}
                   onClick={() => onSelect(t.task_id)}
-                  className={`w-full px-3 py-2.5 text-left transition-colors ${
+                  className={`w-full min-w-0 px-3 py-3 rounded-xl text-left transition-colors ${
                     active
                       ? 'bg-[var(--bg-elevated)]'
-                      : 'hover:bg-[var(--hover-tint)]'
+                      : 'hover:bg-[var(--row-hover)]'
                   }`}
                 >
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1.5">
                     {/* status dot + label */}
                     <span
                       aria-hidden
                       className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: STATUS_DOT_HEX[t.status] || '#6b7280' }}
+                      style={{ backgroundColor: STATUS_DOT_HEX[t.status] || 'var(--accent)' }}
                     />
-                    <span className="text-[11px] text-[var(--fg-muted)]">{STATUS_LABEL[t.status] ?? t.status}</span>
+                    <span className="text-xs text-[var(--fg-muted)]">{STATUS_LABEL[t.status] ?? t.status}</span>
                     {t.priority === 'high' && (
                       <span className="text-[11px] text-red-400 shrink-0">高优</span>
                     )}
@@ -85,18 +86,18 @@ export function TaskList({
                       {timeAgo(t.created_at)}
                     </span>
                   </div>
-                  <div className="mb-1 flex min-w-0 items-center gap-1 text-xs text-[var(--fg-muted)]">
-                    {t.from_name && <AliasAvatar alias={t.from_name} size={14} />}
-                    <span className="truncate max-w-[35%]">{t.from_name || '--'}</span>
-                    <span className="shrink-0 text-[var(--fg-muted)]" aria-hidden="true">→</span>
-                    {t.to_name && <AliasAvatar alias={t.to_name} size={14} />}
-                    <span className="truncate max-w-[35%]">{t.to_name || '--'}</span>
-                  </div>
                   <div
-                    className="line-clamp-2 text-[11px] leading-snug text-[var(--fg-muted)]"
+                    className="line-clamp-2 break-words text-sm font-medium leading-snug text-[var(--fg)]"
                     title={t.content}
                   >
-                    {previewContent(t.content) || <span className="italic">(no content)</span>}
+                    {previewContent(t.content) || <span className="italic">暂无内容</span>}
+                  </div>
+                  <div className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-[var(--fg-muted)]">
+                    {t.from_name && <AliasAvatar alias={t.from_name} size={20} />}
+                    <span className="truncate max-w-[35%]">{t.from_name || '--'}</span>
+                    <span className="shrink-0 text-[var(--fg-muted)]" aria-hidden="true">→</span>
+                    {t.to_name && <AliasAvatar alias={t.to_name} size={20} />}
+                    <span className="truncate max-w-[35%]">{t.to_name || '--'}</span>
                   </div>
                 </button>
               </li>

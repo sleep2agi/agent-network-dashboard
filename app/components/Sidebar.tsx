@@ -1,14 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { applyTheme } from './ThemeSwitcher';
+import { BrandMark } from './BrandMark';
+import { ServersDrawer } from './ServersDrawer';
+import { useT } from '../lib/ui-lang';
+import { MODES } from '../lib/theme-model';
+import { applyTheme, useTheme } from './ThemeSwitcher';
 import { usePathname } from 'next/navigation';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { chromeDeferMs, useDeferredKey } from '../lib/chrome-defer';
 import { useNetworkId } from '../lib/network-context';
-import { isOnline as presenceIsOnline, presenceStatus } from '../lib/presence';
-import { useHealth } from '../lib/hooks';
 import { useChatUnread, badgeLabel } from '../lib/chat-unread';
 import { clearPrivateChatStorage } from '../lib/chat-outbox';
 
@@ -52,31 +54,23 @@ const networkFetcher = async (url: string) => {
   return res.json();
 };
 
-// Cleanup (issue #4): sidebar collapsed to the 6 core destinations. The
-// low-frequency / unverified entries (Messages, Networks, Audit Log,
-// Server Logs) were removed from primary nav — those pages still exist
-// and stay reachable via direct URL and the command palette (⌘K); they
-// were just cluttering the main rail. Restore here if usage warrants.
 const NAV_ITEMS = [
-  { href: '/nodes', label: '节点', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' },
-  // 军团拓扑（2D `/legion` + 3D `/legion/3d`）。作者 通信Dash欧；此处只补导航入口。
-  { href: '/legion', label: '军团', icon: 'M12 3l7 4v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V7l7-4zM12 8v5m0 0l3 2m-3-2l-3 2' },
-  { href: '/studio', label: '协同作战台', icon: 'M2 12h5l3-9 4 18 3-9h5' },
-  { href: '/versions', label: '版本', icon: 'M7 7h10M7 12h10M7 17h6' },
-  { href: '/token-usage', label: 'Token 盘点', icon: 'M3 17l5-5 4 3 6-7 3 2M3 20h18' },
-  { href: '/changelog', label: '变更记录', icon: 'M6 4h9l4 4v12H6zM15 4v4h4' },
-  { href: '/', label: '概览', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
-  { href: '/scheduled-tasks', label: '定时任务', icon: 'M12 6v6l4 2m5-2a9 9 0 11-18 0 9 9 0 0118 0z' },
-  { href: '/skillhub', label: 'SkillHub', icon: 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5s3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18s-3.332.477-4.5 1.253' },
-  { href: '/tasks', label: '任务', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
-  // #1633 — 需求池/进行中/完成。Tasks 是「谁派给谁」，这里是「大家在做的需求」。
-  { href: '/requirements', label: '需求', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 9h6M9 13h6M9 17h3' },
-  // #1635 — 人 + 部门 + 名下 Agent（数据源与 MCP requirements_people 同源）。
-  { href: '/org', label: '组织', icon: 'M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a3 3 0 10-2.6-4.5M9 7a3 3 0 10-2.6 4.5' },
-  { href: '/servers', label: '服务器', icon: 'M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v1A2.5 2.5 0 0117.5 10h-11A2.5 2.5 0 014 7.5v-1zM4 16.5A2.5 2.5 0 016.5 14h11a2.5 2.5 0 012.5 2.5v1a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-1zM7 7h.01M7 17h.01' },
-  { href: '/providers', label: 'Providers', icon: 'M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z' },
-  { href: '/admin', label: '管理台', icon: 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z' },
-  { href: '/settings', label: '设置', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z' },
+  { href: '/', label: '概览', en: 'Overview', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
+  { href: '/nodes', label: '节点', en: 'Nodes', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' },
+  { href: '/tasks', label: '任务', en: 'Tasks', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
+  { href: '/scheduled-tasks', label: '定时任务', en: 'Schedules', icon: 'M12 6v6l4 2m5-2a9 9 0 11-18 0 9 9 0 0118 0z' },
+  { href: '/requirements', label: '需求', en: 'Projects', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 9h6M9 13h6M9 17h3' },
+  { href: '/org', label: '组织', en: 'Organization', divider: true, icon: 'M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a3 3 0 10-2.6-4.5M9 7a3 3 0 10-2.6 4.5' },
+  { href: '/studio', label: '协同作战台', en: 'Studio', icon: 'M2 12h5l3-9 4 18 3-9h5' },
+  { href: '/legion', label: '军团', en: 'Legion', icon: 'M12 3l7 4v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V7l7-4zM12 8v5m0 0l3 2m-3-2l-3 2' },
+  { href: '/skillhub', label: 'SkillHub', en: 'SkillHub', divider: true, icon: 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5s3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18s-3.332.477-4.5 1.253' },
+  { href: '/providers', label: '模型服务', en: 'Providers', icon: 'M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z' },
+  { href: '/servers', label: '服务器', en: 'Servers', icon: 'M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v1A2.5 2.5 0 0117.5 10h-11A2.5 2.5 0 014 7.5v-1zM4 16.5A2.5 2.5 0 016.5 14h11a2.5 2.5 0 012.5 2.5v1a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-1zM7 7h.01M7 17h.01' },
+  { href: '/token-usage', label: 'Token 盘点', en: 'Token usage', icon: 'M3 17l5-5 4 3 6-7 3 2M3 20h18' },
+  { href: '/versions', label: '版本', en: 'Versions', divider: true, icon: 'M7 7h10M7 12h10M7 17h6' },
+  { href: '/changelog', label: '变更记录', en: 'Changelog', icon: 'M6 4h9l4 4v12H6zM15 4v4h4' },
+  { href: '/admin', label: '管理台', en: 'Admin', icon: 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z' },
+  { href: '/settings', label: '设置', en: 'Settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z' },
 ];
 
 interface SidebarNetwork {
@@ -89,46 +83,58 @@ interface SidebarNetwork {
   displayName?: string;
 }
 
-const ROLE_ICON: Record<string, string> = { owner: '⭐', admin: '🔧', member: '👤', viewer: '👁' };
+// Keep role information readable without relying on an emoji font.
+function RoleIcon({ role }: { role?: string }) {
+  const icons = {
+    owner: 'm12 3 3 6 6 .8-4.5 4.5 1 6L12 17.5l-5.5 2.8 1-6L3 9.8 9 9Z',
+    admin: 'M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6Zm-3 9 2 2 4-5',
+    viewer: 'M2 12S6 5 12 5s10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+    member: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 8 0 0 1 16 0',
+  };
+  const key = role && Object.hasOwn(icons, role) ? role as keyof typeof icons : 'member';
+  return <svg width="17" height="17" viewBox="0 0 24 24" className="shrink-0" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={key}>
+    <path d={icons[key]}/>
+  </svg>;
+}
+
+function readSidebarMode(): SidebarMode {
+  try {
+    const saved = localStorage.getItem(SIDEBAR_MODE_STORAGE);
+    return SIDEBAR_MODES.find(value => value === saved) ?? 'expanded';
+  } catch { return 'expanded'; }
+}
+
+function subscribeSidebarMode(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  window.addEventListener('anet-sidebar-changed', onChange);
+  return () => {
+    window.removeEventListener('storage', onChange);
+    window.removeEventListener('anet-sidebar-changed', onChange);
+  };
+}
 
 export function Sidebar() {
+  const t = useT();
   const pathname = usePathname();
-  // Default = 'icon-rail' per Vincent 07-31 "飞书同版体验": nobody clicks
-  // a toggle to make their sidebar narrow — the narrow form IS the
-  // experience. Existing user preferences (whoever has already picked
-  // expanded or collapsed via the cycle button) are preserved via the
-  // useEffect below, which is the ONLY thing standing between "sane
-  // new-user default" and "silently overwriting an existing choice" —
-  // the second failure is the one that reads to users as "the app
-  // forgot my setting" and it has no error surface, so it needs its
-  // own witnessed-red assertion (see e2e-sidebar-default.spec.ts).
-  // 08-09 (Vincent「左侧标签栏要显示完全/都没有展开」): default back to
-  // 'expanded' so first-visit users see icons + labels in full. This reverses
-  // the 07-31 'icon-rail' default; the cycle button + localStorage still let
-  // anyone pick icon-rail/collapsed and that choice is preserved (useEffect below).
-  const [mode, setMode] = useState<SidebarMode>('expanded');
-  useEffect(() => {
-    try {
-      const v = localStorage.getItem(SIDEBAR_MODE_STORAGE);
-      if (v && (SIDEBAR_MODES as readonly string[]).includes(v)) setMode(v as SidebarMode);
-    } catch {}
-  }, []);
+  const savedMode = useSyncExternalStore(subscribeSidebarMode, readSidebarMode, () => 'expanded' as const);
+  const [temporaryMode, setTemporaryMode] = useState<SidebarMode>();
+  const mode = temporaryMode ?? savedMode;
   const cycleMode = () => {
-    setMode(current => {
-      const idx = SIDEBAR_MODES.indexOf(current);
-      const next = SIDEBAR_MODES[(idx + 1) % SIDEBAR_MODES.length];
-      try { localStorage.setItem(SIDEBAR_MODE_STORAGE, next); } catch {}
-      return next;
-    });
+    const next = SIDEBAR_MODES[(SIDEBAR_MODES.indexOf(mode) + 1) % SIDEBAR_MODES.length];
+    try {
+      localStorage.setItem(SIDEBAR_MODE_STORAGE, next);
+      setTemporaryMode(undefined);
+      window.dispatchEvent(new Event('anet-sidebar-changed'));
+    } catch { setTemporaryMode(next); }
   };
-  // Derived: existing markup uses `collapsed` (any non-expanded state
+  // The phone drawer always has labels even if the desktop rail is compact.
+  // Existing markup uses `collapsed` (any non-expanded state
   // hides text + narrows). icon-rail behaves like collapsed by default
   // but adds badges + narrower width class further down.
-  const collapsed = mode !== 'expanded';
-  const iconRail = mode === 'icon-rail';
-  // Only pulled in icon-rail mode so the SWR fetch cost (which happens
-  // anyway on other pages via useChatUnread) isn't duplicated for
-  // no visual gain when badges aren't drawn.
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const collapsed = !mobileOpen && mode !== 'expanded';
+  const iconRail = !mobileOpen && mode === 'icon-rail';
   const { totalUnread } = useChatUnread();
   // Which nav entries carry a badge in icon-rail mode. Kept as an
   // exact map (not a fuzzy lookup) so a future nav-item rename can't
@@ -136,23 +142,9 @@ export function Sidebar() {
   const NAV_BADGE: Partial<Record<string, number>> = {
     '/nodes': totalUnread,
   };
-  // Theme switcher (Vincent 07-20 "主题还不能切换吗" — the Settings entry was
-  // too buried; a sidebar control is findable from every page). Cycle order
-  // matches Settings: 深色(默认) → 浅色 → Slack.
-  const THEME_CYCLE = ['cyber', 'light', 'slack', 'system'] as const;
-  const THEME_LABEL: Record<string, string> = { cyber: '深色', light: '浅色', slack: 'Slack', system: '跟随系统' };
-  const [theme, setTheme] = useState('cyber');
-  useEffect(() => {
-    try { const t = localStorage.getItem('anet-theme'); if (t && THEME_LABEL[t]) setTheme(t); } catch {}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const cycleTheme = () => {
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(theme as typeof THEME_CYCLE[number]) + 1) % THEME_CYCLE.length];
-    applyTheme(next);
-    try { localStorage.setItem('anet-theme', next); } catch {}
-    setTheme(next);
-  };
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const THEME_LABEL = { cyber: t('深色', 'Dark'), light: t('浅色', 'Light'), slack: 'Slack', system: t('跟随系统', 'System') };
+  const theme = useTheme();
+  const cycleTheme = () => applyTheme(MODES[(MODES.indexOf(theme) + 1) % MODES.length]);
   const [netOpen, setNetOpen] = useState(false);
   const netRef = useRef<HTMLDivElement | null>(null);
   const { networkId, setNetworkId } = useNetworkId();
@@ -219,6 +211,24 @@ export function Sidebar() {
     };
   }, [netOpen]);
 
+  const menuRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const close = () => setMobileOpen(false);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || netOpen) return;
+      close();
+      menuRef.current?.focus();
+    };
+    wide.addEventListener('change', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      wide.removeEventListener('change', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [mobileOpen, netOpen]);
+
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
     if (href === '/settings') return pathname === '/settings';
@@ -227,12 +237,13 @@ export function Sidebar() {
 
   const nav = (
     <nav
-      className={`flex flex-col ${iconRail ? 'gap-2 px-0 py-2 items-center' : 'gap-1 px-2 py-4'}`}
+      className={`flex flex-col ${iconRail ? 'gap-2 px-0 py-2 items-center' : 'gap-0.5 px-2.5 py-2'}`}
       data-sidebar-nav
     >
       {NAV_ITEMS.map(item => {
         const badge = iconRail ? (NAV_BADGE[item.href] ?? 0) : 0;
         const active = isActive(item.href);
+        const label = t(item.label, item.en);
         if (iconRail) {
           // Dashboard UI SPEC v1 §3 (设计负责人, 07-31):
           //   - Container: 44×44 tap area (icon 24 + 10px padding all sides)
@@ -247,8 +258,9 @@ export function Sidebar() {
               href={item.href}
               prefetch={false}
               onClick={() => setMobileOpen(false)}
-              title={item.label}
-              aria-label={item.label}
+              title={label}
+              aria-label={label}
+              aria-current={active ? 'page' : undefined}
               data-nav-item
               data-nav-href={item.href}
               data-nav-active={active ? 'true' : undefined}
@@ -270,8 +282,8 @@ export function Sidebar() {
               <span
                 className={`flex items-center justify-center w-10 h-10 rounded-lg transition-colors ${
                   active
-                    ? 'bg-[rgba(125,211,252,0.12)] text-[var(--hl)]'
-                    : 'text-[var(--fg-dim)] hover:text-[var(--fg)] hover:bg-[rgba(255,255,255,0.04)]'
+                    ? 'bg-[var(--rail-active)] text-[var(--accent-text)]'
+                    : 'text-[var(--fg-dim)] hover:text-[var(--fg)] hover:bg-[var(--hover-tint)]'
                 }`}
               >
                 <svg className="w-6 h-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -297,21 +309,24 @@ export function Sidebar() {
             href={item.href}
             prefetch={false}
             onClick={() => setMobileOpen(false)}
-            title={collapsed ? item.label : undefined}
-            aria-label={item.label}
+            title={collapsed ? label : undefined}
+            aria-label={label}
+            aria-current={active ? 'page' : undefined}
+            data-group-start={item.divider}
             data-nav-item
             data-nav-href={item.href}
             data-nav-active={active ? 'true' : undefined}
-            className={`relative flex items-center gap-3 rounded-lg text-sm transition-colors active:bg-[var(--bg-elevated)] ${
-              active
-                ? 'bg-[var(--accent)]/10 text-[var(--accent-text)] border border-cyan-500/20 anet-nav-active'
-                : 'text-[var(--fg-muted)] hover:text-gray-200 hover:bg-[var(--bg-elevated)]'
-            } ${collapsed ? 'justify-center px-0 py-3' : 'px-3 py-3'}`}
+            className={`relative flex items-center gap-3 rounded-xl text-sm transition-colors ${collapsed ? 'justify-center py-2.5' : 'px-3 py-2'} ${
+              active ? 'bg-[var(--rail-active)] text-[var(--accent-text)] font-semibold'
+                : 'text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--hover-tint)]'
+            }`}
           >
             <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
             </svg>
-            {!collapsed && <span>{item.label}</span>}
+            {!collapsed && <span>{label}</span>}
+            {!collapsed && item.href === '/nodes' && totalUnread > 0 &&
+              <span className="ml-auto rounded-full bg-[var(--accent)] text-[var(--accent-fg)] px-1.5 text-[11px] font-semibold">{badgeLabel(totalUnread)}</span>}
           </Link>
         );
       })}
@@ -324,8 +339,12 @@ export function Sidebar() {
           just below the iOS 44px guideline. Bump padding and add an
           explicit min-w/min-h so it can never be miss-tapped. */}
       <button
+        ref={menuRef}
         onClick={() => setMobileOpen(!mobileOpen)}
-        className="fixed top-3 left-3 z-50 lg:hidden bg-[var(--bg-secondary)] border border-[var(--border)] rounded-lg p-3 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[var(--fg-muted)] hover:text-white active:bg-[var(--bg-elevated)]"
+        aria-expanded={mobileOpen}
+        aria-controls="dashboard-menu"
+        className={`fixed top-[calc(env(safe-area-inset-top)+2px)] z-50 lg:hidden rounded-xl w-11 h-11 inline-flex items-center justify-center text-[var(--fg)] hover:bg-[var(--hover-tint)] ${mobileOpen ? 'left-[13.25rem] bg-[var(--bg-secondary)]' : 'left-1'}`}
+        data-app-shell-nav="menu"
         aria-label="切换菜单"
       >
         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -339,48 +358,37 @@ export function Sidebar() {
           matching the TaskDrawer / TaskChatPanel backdrop. */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden anet-fade-in"
+          className="fixed inset-0 bg-[var(--scrim)] z-40 lg:hidden anet-fade-in"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
-      {/* Sidebar — `bg-[var(--bg)]` resolves to var(--bg) in dark themes,
-          but in light/mint we want a distinct surface, so we layer
-          `lg:bg-white` / `lg:dark:bg-[var(--bg)]` via the theme attribute.
-          The CSS shim in globals.css upgrades sidebar bg to bg-secondary
-          in light themes so the sidebar reads as its own card.
-          Round 47: explicit ease-out curve + slight shadow so the drawer
-          edge "leaves a trail" as it slides in. */}
       <aside
+        id="dashboard-menu"
         data-app-shell-nav="sidebar"
         data-anet-sidebar="true"
-        data-sidebar-mode={mode}
+        data-sidebar-mode={mobileOpen ? 'expanded' : mode}
         data-total-unread={totalUnread}
         className={`
         fixed top-0 left-0 h-full z-40 flex flex-col
         transition-transform duration-200 ease-out
-        ${mode === 'expanded' ? 'w-52 bg-[var(--bg)] border-r border-[var(--border)]' : mode === 'icon-rail' ? 'w-14 bg-[#0A0C14]' : 'w-16 bg-[var(--bg)] border-r border-[var(--border)]'}
-        ${mobileOpen ? 'translate-x-0 shadow-2xl shadow-black/40 lg:shadow-none' : '-translate-x-full'}
+        bg-[var(--col-nav)] pt-[env(safe-area-inset-top)] lg:pt-0 border-r border-[var(--col-line)]
+        ${!collapsed ? 'w-52' : iconRail ? 'w-14' : 'w-16'}
+        ${mobileOpen ? 'translate-x-0 shadow-2xl shadow-black/40 lg:shadow-none' : '-translate-x-full invisible lg:visible'}
         lg:translate-x-0 lg:static lg:shrink-0 lg:shadow-none lg:h-[100dvh]
         /* 手机底部有固定的 Tab 栏（约 56px + 安全区），抽屉若占满 100dvh，
            最底部的「Sign out」会被它压住、点不到。这里留出同样的高度。 */
         pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0
       `}>
-        {/* Brand header — round 4: 3-node mesh mark matches /login,
-            with an inline live "online" pulse so every page surfaces
-            fleet health without leaving for /nodes. */}
-        <SidebarBrand collapsed={collapsed} />
-        <div className={`border-b border-[var(--border)]`} />
-
+        <SidebarBrand collapsed={collapsed} onSelect={() => setMobileOpen(false)} />
         {/* Scrollable middle: networks + nav grow and scroll together so
             nothing is cut off when there are many networks / short viewports
             (goal: 左侧标签栏「显示完全」). Brand stays pinned top, footer bottom. */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
 
         {/* Network list */}
         {!collapsed && networks.length > 0 && (
-          <div className="px-2 py-3 border-b border-[var(--border)]">
-            <div className="px-3 text-[11px] text-[var(--fg-dim)] uppercase mb-2">网络</div>
+          <div className="px-2.5 pb-2">
             <div className="relative" ref={netRef}>
               <button
                 type="button"
@@ -389,9 +397,9 @@ export function Sidebar() {
                 aria-haspopup="listbox"
                 aria-expanded={netOpen}
                 title={activeNetwork?.network_id}
-                className="w-full flex items-center gap-2 px-3 py-2.5 lg:py-1.5 rounded-lg text-xs text-left transition-colors bg-[var(--bg-elevated)] text-[var(--fg)] hover:text-gray-100"
+                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs text-left transition-colors bg-[var(--bg-secondary)] text-[var(--fg)] hover:bg-[var(--row-hover)]"
               >
-                <span>{ROLE_ICON[activeNetwork?.role || 'member'] || '👤'}</span>
+                <RoleIcon role={activeNetwork?.role} />
                 <span className="truncate flex-1">
                   {activeNetwork?.displayName || activeNetwork?.network_name || '—'}
                 </span>
@@ -401,7 +409,7 @@ export function Sidebar() {
                 {activeNetwork?.agentCount ? (
                   <span className="shrink-0 tabular-nums text-[11px] text-[var(--fg-dim)]">{activeNetwork.agentCount}</span>
                 ) : null}
-                <span className={`shrink-0 text-[11px] text-[var(--fg-dim)] transition-transform ${netOpen ? 'rotate-180' : ''}`}>▼</span>
+                <span className={`shrink-0 text-[11px] text-[var(--fg-dim)] transition-transform ${netOpen ? 'rotate-180' : ''}`}><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 8 5 5 5-5"/></svg></span>
               </button>
 
               {netOpen && (
@@ -424,7 +432,7 @@ export function Sidebar() {
                           : 'text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--bg-elevated)]'
                       }`}
                     >
-                      <span>{ROLE_ICON[n.role || 'member'] || '👤'}</span>
+                      <RoleIcon role={n.role} />
                       <span className="truncate flex-1">{n.displayName || n.network_name}</span>
                       {n.agentCount ? (
                         <span className="shrink-0 tabular-nums text-[11px] text-[var(--fg-dim)]">{n.agentCount}</span>
@@ -437,81 +445,70 @@ export function Sidebar() {
           </div>
         )}
 
-        {/* #209 R26 (Vincent msg 540 screenshot — "设置页面没展示全"): the
-            absolute-bottom footer below stacks 3 rows (Quick search /
-            Sign out / collapse) ≈ 92-100px tall, but this spacer was
-            pb-20 (80px), so the last nav entry (Settings on /settings)
-            was being eaten by the footer overlay. Bump to pb-28 (112px)
-            to clear the actual footer height. */}
-        <div className="pb-3">
-          {nav}
+        {nav}
         </div>
-        </div>{/* end scrollable middle */}
 
-        {/* Sign out + collapse — round 27: collapsed-state gets icon-only
-            variants so users still have Sign out / Quick search access at
-            56px width, plus title= tooltips. Pinned bottom of the flex column
-            (shrink-0) so it never overlaps content; the middle region above
-            scrolls instead of hiding tabs behind it. */}
-        <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg)]">
+        <div className="shrink-0 border-t border-[var(--col-line)] py-1">
           <button
             onClick={cycleTheme}
             title={collapsed ? `主题：${THEME_LABEL[theme]}（点击切换）` : undefined}
-            className={`w-full flex items-center text-[11px] text-[var(--fg-dim)] hover:text-[var(--fg-muted)] hover:bg-[var(--bg-elevated)] transition-colors ${
+            className={`w-full flex items-center text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--hover-tint)] transition-colors ${
               collapsed ? 'justify-center px-0 py-2.5' : 'justify-between gap-2 px-5 py-3 lg:py-2'
             }`}
-            aria-label={`切换主题（当前：${THEME_LABEL[theme]}）`}
+            aria-label={t(`切换主题（当前：${THEME_LABEL[theme]}）`, `Switch theme (current: ${THEME_LABEL[theme]})`)}
           >
             <span className={`flex items-center ${collapsed ? '' : 'gap-2'}`}>
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4.098 19.902a3.75 3.75 0 005.304 0l6.401-6.402M6.75 21A3.75 3.75 0 013 17.25V4.125C3 3.504 3.504 3 4.125 3h5.25c.621 0 1.125.504 1.125 1.125v4.072M6.75 21a3.75 3.75 0 003.75-3.75V8.197M6.75 21h13.125c.621 0 1.125-.504 1.125-1.125v-5.25c0-.621-.504-1.125-1.125-1.125h-4.072M10.5 8.197l2.88-2.88c.438-.439 1.15-.439 1.59 0l3.712 3.713c.44.44.44 1.152 0 1.59l-2.879 2.88" />
               </svg>
-              {!collapsed && '主题'}
+              {!collapsed && t('主题', 'Theme')}
             </span>
-            {!collapsed && <span className="text-[11px] border border-current rounded px-1.5 py-0.5">{THEME_LABEL[theme]}</span>}
+            {!collapsed && <span className="text-[11px] text-[var(--fg-muted)]">{THEME_LABEL[theme]}</span>}
           </button>
           <button
             onClick={() => {
               window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true }));
             }}
-            title={collapsed ? '快速搜索（⌘K）' : undefined}
-            className={`w-full flex items-center text-[11px] text-[var(--fg-dim)] hover:text-[var(--fg-muted)] hover:bg-[var(--bg-elevated)] transition-colors ${
+            title={collapsed ? t('快速搜索（⌘K）', 'Quick search (⌘K)') : undefined}
+            className={`w-full flex items-center text-xs text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--hover-tint)] transition-colors ${
               collapsed ? 'justify-center px-0 py-2.5' : 'justify-between gap-2 px-5 py-3 lg:py-2'
             }`}
-            aria-label="打开命令面板"
+            aria-label={t('打开命令面板', 'Open command palette')}
           >
             <span className={`flex items-center ${collapsed ? '' : 'gap-2'}`}>
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
-              {!collapsed && '快速搜索'}
+              {!collapsed && t('快速搜索', 'Quick search')}
             </span>
-            {!collapsed && <kbd className="text-[11px] border border-current rounded px-1 py-0.5 font-mono">⌘K</kbd>}
+            {!collapsed && <kbd className="text-[11px] rounded bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono">⌘K</kbd>}
           </button>
-          <button
-            onClick={async () => {
-              await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-              clearPrivateChatStorage();
-              sessionStorage.removeItem('anet_v3_auth');
-              window.location.assign('/login');
-            }}
-            title={collapsed ? '退出登录' : undefined}
-            className={`w-full flex items-center text-xs text-[var(--fg-muted)] hover:text-red-400 hover:bg-red-500/5 transition-colors ${
-              collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-5 py-3'
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
-            </svg>
-            {!collapsed && '退出登录'}
-          </button>
-          <div className={`flex items-center ${collapsed ? 'flex-col px-0 py-2' : 'px-3 py-2 justify-end'}`}>
+          <div className={`flex items-center ${collapsed ? 'flex-col' : 'px-2'}`}>
+            <button
+              onClick={async () => {
+                await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                clearPrivateChatStorage();
+                sessionStorage.removeItem('anet_v3_auth');
+                window.location.assign('/login');
+              }}
+              title={t('退出登录', 'Sign out')}
+              aria-label={t('退出登录', 'Sign out')}
+              className={`flex items-center text-xs text-[var(--fg-muted)] hover:text-[var(--danger)] hover:bg-[var(--hover-tint)] rounded-xl transition-colors ${
+                collapsed ? 'justify-center w-10 h-10' : 'gap-2 pl-3 py-2.5 flex-1'
+              }`}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+              </svg>
+              {!collapsed && t('退出登录', 'Sign out')}
+            </button>
+            <ServersDrawer />
             <button
               onClick={cycleMode}
               title={`当前：${SIDEBAR_MODE_LABEL[mode]} — 点击切换（展开 → 折叠 → 图标）`}
               data-testid="sidebar-mode-cycle"
-              className="hidden lg:flex p-1.5 rounded text-[var(--fg-dim)] hover:text-[var(--fg-muted)] transition-colors items-center gap-1"
-              aria-label={`Cycle sidebar mode (current: ${mode})`}
+              className="hidden lg:flex w-9 h-9 justify-center rounded-lg text-[var(--fg-dim)] hover:text-[var(--fg-muted)] transition-colors items-center gap-1"
+              aria-label={t(`切换侧栏（当前：${SIDEBAR_MODE_LABEL[mode]}）`, `Cycle sidebar mode (current: ${mode})`)}
             >
               {/* Chevron rotates to hint at direction — expanded →
                   points left (will collapse); collapsed → left too
@@ -553,7 +550,8 @@ const statusFetcher = async (url: string) => {
   return res.json() as Promise<StatusData>;
 };
 
-function SidebarBrand({ collapsed }: { collapsed: boolean }) {
+function SidebarBrand({ collapsed, onSelect }: { collapsed: boolean; onSelect: () => void }) {
+  const t = useT();
   const { networkId, ready } = useNetworkId();
   // 网络未解析完不发请求（否则先打一枪无作用域的，见 .383 的修复）。
   // `.542`：hook 必须无条件调用（放三元里会触发 React #311「hook 数量变化」，整页白屏）
@@ -584,7 +582,7 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
 
   if (collapsed) {
     return (
-      <Link href="/" className="block px-3 py-4 flex justify-center hover:opacity-80 transition-opacity" aria-label="Agent Network — 首页">
+      <Link href="/" onClick={onSelect} className="px-3 py-4 flex justify-center hover:opacity-80 transition-opacity" aria-label={t('Agent Network — 首页', 'Agent Network — Home')}>
         <BrandMark size={32} />
       </Link>
     );
@@ -593,12 +591,13 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
   return (
     <Link
       href="/"
-      className="block px-4 py-4 flex items-center gap-3 hover:bg-[var(--bg-secondary)]/40 transition-colors rounded-r-xl"
-      aria-label="Agent Network — 首页"
+      onClick={onSelect}
+      className="px-5 py-4 flex items-center gap-3 hover:bg-[var(--bg-secondary)]/40 transition-colors rounded-r-xl"
+      aria-label={t('Agent Network — 首页', 'Agent Network — Home')}
     >
       <BrandMark size={32} />
       <div className="min-w-0">
-        <div className="text-white text-[12px] font-semibold leading-tight">Agent Network</div>
+        <div className="text-[var(--fg)] text-sm font-semibold leading-tight">Agent Network</div>
         <div className="text-[11px] text-[var(--fg-muted)] flex items-center gap-1.5 mt-0.5">
           <span
             className={`inline-block w-1.5 h-1.5 rounded-full ${isLoading && total === 0 ? 'bg-[var(--fg-dim)]/60' : statusError && total === 0 ? 'bg-[var(--danger)]' : online > 0 ? 'bg-emerald-400 anet-brand-pulse' : 'bg-gray-600'}`}
@@ -606,32 +605,17 @@ function SidebarBrand({ collapsed }: { collapsed: boolean }) {
           />
           {isLoading && total === 0 ? (
             // 数据还没到：既不是「空」也不是「挂」，只是一个尚未知的状态。
-            <span aria-live="polite">loading…</span>
+            <span aria-live="polite">{t('正在连接…', 'loading…')}</span>
           ) : statusError && total === 0 ? (
             // 取失败：必须说清是「读不到」，不能伪装成空舰队。
-            <span className="text-[var(--danger)]" title={String(statusError?.message || '')}>status unavailable</span>
+            <span className="text-[var(--danger)]" title={String(statusError?.message || '')}>{t('暂时无法读取状态', 'status unavailable')}</span>
           ) : total === 0 ? (
-            <span>waiting for agents</span>
+            <span>{t('等待节点加入', 'waiting for agents')}</span>
           ) : (
-            <span><span className="text-[var(--fg)] font-medium tabular-nums">{onlineDisplay}</span><span className="text-[var(--fg-dim)]">/{total}</span> {/* `.645`：原来这里写 "online"，而客户端把 idle/working 也算"在线"（同一时刻 78 vs 130）。同一个词不能指两个数：这里显式标注是"实时在线"（presence 口径）。 */}<span title="实时在线：此刻真的连着（SSE/心跳）；与客户端「非离线」（最近一次状态）不是同一口径">在线（实时）</span></span>
+            <span><span className="text-[var(--fg)] font-medium tabular-nums">{onlineDisplay}</span><span className="text-[var(--fg-dim)]">/{total}</span> {/* `.645`：原来这里写 "online"，而客户端把 idle/working 也算"在线"（同一时刻 78 vs 130）。同一个词不能指两个数：这里显式标注是"实时在线"（presence 口径）。 */}<span title={t('按当前连接统计在线人数', 'Counted from live connections')}>{t('实时在线', 'online')}</span></span>
           )}
         </div>
       </div>
     </Link>
-  );
-}
-
-/** 3-node mesh mark — same SVG as /login, reusable. */
-function BrandMark({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden className="shrink-0">
-      <circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.2" className="text-[var(--accent-text)]" />
-      <line x1="16" y1="10" x2="10" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.45" className="text-[var(--accent-text)]" />
-      <line x1="16" y1="10" x2="22" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.45" className="text-[var(--accent-text)]" />
-      <line x1="10" y1="20" x2="22" y2="20" stroke="currentColor" strokeWidth="1" opacity="0.45" className="text-[var(--accent-text)]" />
-      <circle cx="16" cy="10" r="2.5" fill="currentColor" className="text-[var(--accent-text)]" />
-      <circle cx="10" cy="20" r="2.5" fill="currentColor" className="text-green-400" />
-      <circle cx="22" cy="20" r="2.5" fill="currentColor" className="text-[var(--accent-text)]" />
-    </svg>
   );
 }

@@ -130,11 +130,6 @@
 .bar strong { font-size: 16px; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bar button { width: 44px; color: var(--fg); border-radius: 8px; }
 .scroll { min-height: 0; flex: 1; padding: 12px 20px max(24px, env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
-/* Keep row actions clear of the 40px floating server switcher. */
-@media (min-width: 1024px) {
-  .dialog[data-docked=true] .scroll { padding-right: 48px; }
-  .tree { padding-right: 32px; }
-}
 .scroll > .tree { padding: 0; border: none; }
 .sheet .item {
   display: flex;
