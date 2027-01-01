@@ -84,6 +84,7 @@ A minimalist, dual-theme global LLM token audit dashboard designed for full-flee
 | **3D & 2D Legion** | `/legion/3d`, `/legion` | 3D/2D organization topology, department focus, presentation & seamless-loop export |
 | **Token Inventory** | `/token-usage` | 24h curve, 30d GitHub heatmap wall, model/department attribution, top-node ranking |
 | **Requirements** | `/requirements` | List, Kanban board (`view=board`), and parent/child tree (`tree=1`) with P0–P3 priorities, drag-and-drop columns, tag trees, checklists, bulk edits & GitHub issue links. Open **Organization goals** above the filters to read the current goal and priorities, even without access to a project. |
+| **Task dashboard** | `/requirements?view=dashboard` | Switch between today, this week (default), this month and all time. Filter by project, inspect daily completions, open recent cards and drill into the current backlog by tag. Completion rate counts only tasks created in the selected period. Older Hubs show a labeled sample of up to 1,000 loaded cards. |
 | **Tasks & Schedules** | `/tasks`, `/scheduled-tasks` | Task history, failure triage, recurring cron & one-shot schedules with run history |
 | **SkillHub & Providers** | `/skillhub`, `/providers` | Shared network skill catalog and LLM provider registry |
 | **Fleet & Admin** | `/servers`, `/versions`, `/org`, `/admin`, `/settings` | Host daemon servers, version alignment, people/department directory, audit logs & network settings |
