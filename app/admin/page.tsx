@@ -6,6 +6,8 @@ import { useSessions, useHealth, useStats } from '../lib/hooks';
 import { timeAgo } from '../components/utils';
 import { AliasAvatar } from '../components/AliasAvatar';
 import { SESSION_STATUS_LABEL, SESSION_STATUS_CHIP_CLASS } from '../lib/status';
+import { AuthProvidersPanel } from './AuthProvidersPanel';
+import { UserGovernancePanel } from './UserGovernancePanel';
 
 export default function AdminPage() {
   // `.614`：加载期间 sessions 为空，在线/离线两格会显示 0 —— 那是"还不知道"被写成了 0。
@@ -102,7 +104,8 @@ export default function AdminPage() {
         {[
           { href: '#status',  label: '状态' },
           { href: '#actions', label: '操作' },
-          { href: '#users',   label: '用户' },
+          { href: '#auth',    label: '认证与 OAuth' },
+          { href: '#users',   label: '用户治理' },
         ].map(a => (
           <a key={a.href} href={a.href}
             className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 px-3 py-2 text-[var(--fg-muted)] hover:border-[var(--accent)]/50 hover:text-[var(--accent-text)] hover:bg-[var(--accent)]/10 transition-colors">
@@ -285,12 +288,22 @@ export default function AdminPage() {
           )}
         </div>
 
+        {/* ── Group: Auth & OAuth Settings (#65) ─────────────────── */}
+        <div id="auth" className="space-y-4 scroll-mt-6">
+          <div className="flex items-center gap-2 px-1">
+            <div className="text-xs uppercase tracking-wider text-[var(--fg-muted)] font-semibold">认证与 OAuth</div>
+            <div className="flex-1 h-px bg-[var(--bg-elevated)]" />
+          </div>
+          <AuthProvidersPanel />
+        </div>
+
         {/* ── Group: Users ──────────────────────────────────────── */}
         <div id="users" className="space-y-4 scroll-mt-6">
           <div className="flex items-center gap-2 px-1">
-            <div className="text-[11px] uppercase tracking-[0.14em] text-[var(--fg-muted)] font-semibold">用户</div>
+            <div className="text-[11px] uppercase tracking-[0.14em] text-[var(--fg-muted)] font-semibold">用户治理</div>
             <div className="flex-1 h-px bg-[var(--bg-elevated)]" />
           </div>
+          <UserGovernancePanel />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
         {/* User Management (V3 Auth) */}

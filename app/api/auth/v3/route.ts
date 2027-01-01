@@ -28,10 +28,24 @@ export async function POST(req: Request) {
       body: JSON.stringify({ username, password }),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
 
-    if (!data.ok || (!data.token && !data.network_token)) {
-      return Response.json({ ok: false, error: data.error || 'auth failed' }, { status: 401 });
+    if (action === 'register' && res.ok && data?.ok && data?.pending_approval) {
+      return NextResponse.json(
+        {
+          ok: true,
+          pending_approval: true,
+          user: data.user || null,
+        },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    if (!res.ok || !data?.ok || (!data?.token && !data?.network_token)) {
+      return Response.json(
+        { ok: false, error: data?.error || 'auth failed' },
+        { status: res.ok ? 401 : res.status, headers: { 'Cache-Control': 'no-store' } },
+      );
     }
 
     // Prefer utok_ (user token), fallback to atok_, then ntok_
@@ -56,14 +70,17 @@ export async function POST(req: Request) {
     }
 
     // Set session cookie with V3 user token
-    const response = NextResponse.json({
-      ok: true,
-      user: data.user,
-      token: data.token,
-      network_token: data.network_token || null,
-      network_id: currentNetwork,
-      networks,
-    });
+    const response = NextResponse.json(
+      {
+        ok: true,
+        user: data.user,
+        token: data.token,
+        network_token: data.network_token || null,
+        network_id: currentNetwork,
+        networks,
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
 
     // Secure only when request is actually HTTPS (supports Docker HTTP demos)
     const proto = req.headers.get('x-forwarded-proto') || new URL(req.url).protocol.replace(':', '');
